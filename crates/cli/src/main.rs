@@ -18,6 +18,8 @@ macro_rules! out {
 mod anchor;
 mod bench;
 mod capture;
+#[cfg(test)]
+mod cli_contract;
 mod demo;
 mod doctor;
 mod drift;

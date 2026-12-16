@@ -1,0 +1,4391 @@
+[
+  {
+    "command": "sai",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai anchor",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai anchor add",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "memory_id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "symbol",
+        "long": "symbol",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "file",
+        "long": "file",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "kind",
+        "long": "kind",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [
+          "body",
+          "signature",
+          "file"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "replace",
+        "long": "replace",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "replace_file",
+        "long": "replace-file",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai anchor backfill",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai anchor explain",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "memory_id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai anchor index",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "full",
+        "long": "full",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "incremental",
+        "long": "incremental",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai anchor refresh",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "explain",
+        "long": "explain",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai anchor status",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "memory_id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai bench",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "record",
+        "long": "record",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "compare",
+        "long": "compare",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "fixtures",
+        "long": "fixtures",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "external_longmemeval",
+        "long": "external-longmemeval",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "dataset",
+        "long": "dataset",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "input",
+        "long": "input",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "limit",
+        "long": "limit",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai capture",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai capture git",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "limit",
+        "long": "limit",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "install_hook",
+        "long": "install-hook",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai check",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "paths",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "rules",
+        "long": "rule",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "strict",
+        "long": "strict",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "fix",
+        "long": "fix",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "changed",
+        "long": "changed",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai context",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "files",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai demo",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai doctor",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "deep",
+        "long": "deep",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai drift",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai drift ack",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "link_id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "reason",
+        "long": "reason",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai drift check",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "changed",
+        "long": "changed",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "strict",
+        "long": "strict",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "quiet",
+        "long": "quiet",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai drift list",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "all",
+        "long": "all",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai export",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai export obsidian",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "out",
+        "long": "out",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "all",
+        "long": "all",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai import",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai import claude-code",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "path",
+        "long": "path",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "project",
+        "long": "project",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai import claude-mem",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "path",
+        "long": "path",
+        "short": null,
+        "aliases": [
+          "db"
+        ],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "project",
+        "long": "project",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai import engram",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "path",
+        "long": "path",
+        "short": null,
+        "aliases": [
+          "db"
+        ],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "project",
+        "long": "project",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai init",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "name",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai kpi",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "project",
+        "long": "project",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "global",
+        "long": "global",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai kpi snapshot",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "existing_only",
+        "long": "existing-only",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": true
+      }
+    ]
+  },
+  {
+    "command": "sai learn",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai learn pr",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "number",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "save",
+        "long": "save",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai link",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai link check",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "strict",
+        "long": "strict",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai link list",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai link sync",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai memory",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai memory anchors",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "refresh",
+        "long": "refresh",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "limit",
+        "long": "limit",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory connect",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "from",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "to",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "relation",
+        "long": "relation",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory context",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "limit",
+        "long": "limit",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "source",
+        "long": "source",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [
+          "startup",
+          "resume",
+          "clear",
+          "compact"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "max_bytes",
+        "long": "max-bytes",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory disconnect",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "a",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "b",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory dupes",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "all",
+        "long": "all",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory edit",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "title",
+        "long": "title",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "content",
+        "long": "content",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "kind",
+        "long": "kind",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "topic",
+        "long": "topic",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "triggers",
+        "long": "trigger",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "no_triggers",
+        "long": "no-triggers",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "until",
+        "long": "until",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "no_until",
+        "long": "no-until",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "personal",
+        "long": "personal",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "shared",
+        "long": "shared",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory get",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory import-claude-code",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "path",
+        "long": "path",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "project",
+        "long": "project",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory import-claude-mem",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "path",
+        "long": "path",
+        "short": null,
+        "aliases": [
+          "db"
+        ],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "project",
+        "long": "project",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory import-engram",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "path",
+        "long": "path",
+        "short": null,
+        "aliases": [
+          "db"
+        ],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "project",
+        "long": "project",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory link",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "project_name",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "path",
+        "long": "path",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory list",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "kind",
+        "long": "kind",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "all",
+        "long": "all",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "limit",
+        "long": "limit",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "include_superseded",
+        "long": "include-superseded",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory merge",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "ids",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "title",
+        "long": "title",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "content",
+        "long": "content",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "kind",
+        "long": "kind",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "topic",
+        "long": "topic",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory normalize-topics",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai memory nudge",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai memory orphans",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai memory pin",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory purge",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "yes",
+        "long": "yes",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory relink",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai memory rm",
+    "aliases": [
+      "delete"
+    ],
+    "hidden": false,
+    "args": [
+      {
+        "id": "id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory save",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "title",
+        "long": "title",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "content",
+        "long": "content",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "kind",
+        "long": "kind",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "topic",
+        "long": "topic",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "global",
+        "long": "global",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "triggers",
+        "long": "trigger",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "until",
+        "long": "until",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "personal",
+        "long": "personal",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "supersedes",
+        "long": "supersedes",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "files",
+        "long": "file",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory search",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "query",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "all",
+        "long": "all",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "limit",
+        "long": "limit",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "include_superseded",
+        "long": "include-superseded",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory stale",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "days",
+        "long": "days",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "keep_sessions",
+        "long": "keep-sessions",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "all",
+        "long": "all",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "prune_sessions",
+        "long": "prune-sessions",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory tidy",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "apply",
+        "long": "apply",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "days",
+        "long": "days",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "all",
+        "long": "all",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai memory unpin",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai migrate",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "to",
+        "long": "to",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai plan",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai plan complete",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai plan done",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai plan goal",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "title",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "criteria",
+        "long": "criteria",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "tasks",
+        "long": "task",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai plan task",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "title",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "goal",
+        "long": "goal",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai rule",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai rule add",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "id",
+        "long": "id",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "description",
+        "long": "description",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "files",
+        "long": "files",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": true,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "exclude",
+        "long": "exclude",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "forbid",
+        "long": "forbid",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "stop_at",
+        "long": "stop-at",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "require",
+        "long": "require",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "max_lines",
+        "long": "max-lines",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "fix",
+        "long": "fix",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "guide",
+        "long": "guide",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "severity",
+        "long": "severity",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [
+          "error",
+          "warn"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "force",
+        "long": "force",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai rule list",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai rule rm",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai rule show",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai secret",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai secret list",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai secret request",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "name",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "reason",
+        "long": "reason",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai secret rm",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "name",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai secret run",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "secrets",
+        "long": "secret",
+        "short": "s",
+        "aliases": [],
+        "positional": false,
+        "required": true,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "reason",
+        "long": "reason",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "command",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai secret set",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "name",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "description",
+        "long": "description",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai setup amp",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup antigravity",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup antigravity-hooks",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup claude",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup claude-desktop",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup cline",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup codex",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup codex-hooks",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup continue",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup crush",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup cursor",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup cursor-hooks",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup deepseek-harness",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup devin",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup droid",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup gemini-cli",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup gemini-cli-hooks",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup grok",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup hermes",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup junie",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup kilo-code",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup kiro",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup lm-studio",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup manual",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai setup manus",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup openclaw",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup opencode",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "force",
+        "long": "force",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup pi",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup qwen-code",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup qwen-code-hooks",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup roo-code",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup rules",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "from",
+        "long": "from",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup vscode",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup windsurf",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup zed",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai skills",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai skills sync",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "global",
+        "long": "global",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "check",
+        "long": "check",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai sync",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai sync export",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai sync import",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai sync import-jsonl",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "path",
+        "long": "path",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai sync jsonl",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "out",
+        "long": "out",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "all",
+        "long": "all",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai tui",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "lang",
+        "long": "lang",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai upgrade",
+    "aliases": [
+      "update"
+    ],
+    "hidden": false,
+    "args": [
+      {
+        "id": "check",
+        "long": "check",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  }
+]
