@@ -229,7 +229,7 @@ sai migrate [--dry-run] [--to VERSION]  # apply schema migrations, or print thei
 sai doctor [--deep] [--json]  # database, index, vault key and connected agents
 sai kpi                       # daily memory and learning KPIs
 sai demo [--json]             # search, error recall, checks and secrets on a throwaway database
-sai upgrade [--check]         # install the latest GitHub release
+sai upgrade [--check]         # install the latest GitHub release, or restore missing parts
 sai tui [--lang en|es]        # browse memories, links, plan, history and status (needs a terminal)
 ```
 
