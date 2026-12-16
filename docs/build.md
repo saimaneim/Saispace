@@ -103,8 +103,10 @@ not collide with the `saispace` formula.
 
 `sai upgrade` (alias `update`) installs the latest release next to the running
 `sai` by running the release's `install.sh`; `install.sh` also replaces the
-macOS app bundle. `sai upgrade --check` only reports the version; `sai --version`
-prints the version and commit.
+macOS app bundle. When `sai` is already current but `saispace-mcp` or, on
+macOS, `saispace.app` is missing, it reinstalls the same release to bring them
+back. `sai upgrade --check` only reports the version and anything missing;
+`sai --version` prints the version and commit.
 
 ## macOS app
 

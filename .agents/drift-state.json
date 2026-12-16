@@ -3,8 +3,7 @@
     "link_id": "cli-docs-drift",
     "source_hash": "77b83ace1ab9f8fd",
     "target_ref": "docs/cli.md##CLI reference",
-    "status": "acked",
-    "ack_reason": "docs/cli.md already documents the Cursor dialect pin; removing duplicates is internal"
+    "status": "updated"
   },
   {
     "link_id": "mcp-docs-drift",
@@ -17,8 +16,7 @@
     "link_id": "release-docs-drift",
     "source_hash": "bcdfcdc45e893e11",
     "target_ref": "docs/build.md##Releases",
-    "status": "acked",
-    "ack_reason": "Formula and cask were updated by the v0.2.3 release workflow; docs/build.md already describes that flow"
+    "status": "updated"
   },
   {
     "link_id": "rules-docs-drift",
