@@ -3,7 +3,8 @@
     "link_id": "cli-docs-drift",
     "source_hash": "77b83ace1ab9f8fd",
     "target_ref": "docs/cli.md##CLI reference",
-    "status": "updated"
+    "status": "acked",
+    "ack_reason": "docs/cli.md already documents the Cursor dialect pin; removing duplicates is internal"
   },
   {
     "link_id": "mcp-docs-drift",
@@ -14,9 +15,10 @@
   },
   {
     "link_id": "release-docs-drift",
-    "source_hash": "bcdfcdc45e893e11",
+    "source_hash": "b6a4481ba33082b8",
     "target_ref": "docs/build.md##Releases",
-    "status": "updated"
+    "status": "acked",
+    "ack_reason": "glibc build only changes how its public base image is pulled; release assets and install steps are unchanged"
   },
   {
     "link_id": "rules-docs-drift",
