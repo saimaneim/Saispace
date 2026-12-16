@@ -3756,7 +3756,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "saispace-cli"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "clap",
@@ -3776,7 +3776,7 @@ dependencies = [
 
 [[package]]
 name = "saispace-core"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "blake3",
  "chacha20poly1305",
@@ -3807,7 +3807,7 @@ dependencies = [
 
 [[package]]
 name = "saispace-desktop"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -3825,7 +3825,7 @@ dependencies = [
 
 [[package]]
 name = "saispace-mcp"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "rmcp",
@@ -3843,7 +3843,7 @@ dependencies = [
 
 [[package]]
 name = "saispace-rules"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "globset",
  "ignore",
@@ -3858,7 +3858,7 @@ dependencies = [
 
 [[package]]
 name = "saispace-tui"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "crossterm",

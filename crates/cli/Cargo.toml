@@ -14,10 +14,10 @@ name = "sai"
 path = "src/main.rs"
 
 [dependencies]
-saispace-core = { path = "../core", version = "0.2.3" } # x-release-please-version
-saispace-mcp = { path = "../mcp", version = "0.2.3" } # x-release-please-version
-saispace-rules = { path = "../rules", version = "0.2.3" } # x-release-please-version
-saispace-tui = { path = "../tui", version = "0.2.3" } # x-release-please-version
+saispace-core = { path = "../core", version = "0.3.0" } # x-release-please-version
+saispace-mcp = { path = "../mcp", version = "0.3.0" } # x-release-please-version
+saispace-rules = { path = "../rules", version = "0.3.0" } # x-release-please-version
+saispace-tui = { path = "../tui", version = "0.3.0" } # x-release-please-version
 chrono = { workspace = true }
 clap = { version = "4.6", features = ["derive"] }
 serde = { workspace = true }
