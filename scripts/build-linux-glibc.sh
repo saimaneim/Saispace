@@ -21,6 +21,28 @@ command -v docker >/dev/null 2>&1 || {
   exit 1
 }
 
+# The image is public: pull it with an empty Docker config, so stale Docker Hub
+# credentials on a runner cannot fail it with "unauthorized". If Docker Hub
+# still refuses the default image, take the same official image from its
+# public ECR mirror.
+anonymous_pull() {
+  local config
+  config=$(mktemp -d)
+  DOCKER_CONFIG="$config" docker pull -q "$1" >/dev/null
+  local status=$?
+  rm -rf "$config"
+  return "$status"
+}
+if ! anonymous_pull "$image"; then
+  if [ -n "${SAISPACE_LINUX_IMAGE:-}" ]; then
+    echo "build-linux-glibc: cannot pull $image" >&2
+    exit 1
+  fi
+  image="public.ecr.aws/docker/library/ubuntu:20.04"
+  echo "build-linux-glibc: Docker Hub refused the pull, using $image" >&2
+  anonymous_pull "$image"
+fi
+
 mkdir -p "$out" "$target_dir" "$cargo_cache"
 out=$(cd "$out" && pwd)
 

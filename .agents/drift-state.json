@@ -15,10 +15,10 @@
   },
   {
     "link_id": "release-docs-drift",
-    "source_hash": "bcdfcdc45e893e11",
+    "source_hash": "b6a4481ba33082b8",
     "target_ref": "docs/build.md##Releases",
     "status": "acked",
-    "ack_reason": "Formula and cask were updated by the v0.2.3 release workflow; docs/build.md already describes that flow"
+    "ack_reason": "glibc build only changes how its public base image is pulled; release assets and install steps are unchanged"
   },
   {
     "link_id": "rules-docs-drift",
