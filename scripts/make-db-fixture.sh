@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
-# Regenerates tests/fixtures/db/v0_2_0.sqlite from the v0.2.0 tag.
+# Regenerates tests/fixtures/db/v<X>_<Y>_<Z>.sqlite from a release tag (0.2.0 or
+# later), e.g. `scripts/make-db-fixture.sh 0.2.2`.
 #
 # The fixture is committed so CI does not need an old toolchain. Run this only
-# when the fixture itself must change; upgrade_from_v0_2_0 asserts the row
-# counts and the search results seeded here.
+# when the fixture itself must change; the matching upgrade_from_v<X>_<Y>_<Z>
+# test asserts the row counts and the search results seeded here.
 set -euo pipefail
+
+if [ $# -ne 1 ] || ! [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "usage: $0 <version>   (for example 0.2.2)" >&2
+  exit 2
+fi
+version=$1
+name="v${version//./_}"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
   GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX
 
@@ -15,7 +23,7 @@ trap 'rm -f "${tmp:-}"; git -C "$root" worktree remove --force "$work/repo" >/de
 
 mkdir -p "$work/no-hooks"
 git -C "$root" -c core.hooksPath="$work/no-hooks" \
-  worktree add --detach "$work/repo" refs/tags/v0.2.0 >/dev/null
+  worktree add --detach "$work/repo" "refs/tags/v$version" >/dev/null
 sai=$(cd "$work/repo" && CARGO_TARGET_DIR="$work/target" \
   cargo build --message-format=json -q -p saispace-cli --bin sai |
   python3 -c 'import json, sys
@@ -59,7 +67,7 @@ fi
   "$sai" memory save --global --kind note --topic release/versions \
     --title "Schema versions are timestamps" \
     --content "Migration files use a timestamp prefix, not sequential numbers." >/dev/null
-  "$sai" plan goal "Ship 0.2.0" --criteria "fixture ready" \
+  "$sai" plan goal "Ship $version" --criteria "fixture ready" \
     --task "Write migrations" "Seed memories" >/dev/null
 )
 
@@ -68,8 +76,9 @@ sqlite3 "$SAISPACE_DB_PATH" \
   "UPDATE projects SET path='/fixture/repo' WHERE name='fixture';
    PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
 mkdir -p "$root/tests/fixtures/db"
-tmp=$(mktemp "$root/tests/fixtures/db/.v0_2_0.XXXXXX")
+tmp=$(mktemp "$root/tests/fixtures/db/.$name.XXXXXX")
 cp "$SAISPACE_DB_PATH" "$tmp"
-mv "$tmp" "$root/tests/fixtures/db/v0_2_0.sqlite"
+chmod 644 "$tmp"
+mv "$tmp" "$root/tests/fixtures/db/$name.sqlite"
 
-echo "wrote tests/fixtures/db/v0_2_0.sqlite"
+echo "wrote tests/fixtures/db/$name.sqlite"
