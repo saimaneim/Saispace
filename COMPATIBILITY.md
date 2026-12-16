@@ -19,6 +19,7 @@ pattern.
 | 0.1.11 | `20261207000000` | 16 |
 | 0.1.12 | `20261210000000` | 19 |
 | 0.2.0 | `20261211000000` | 20 |
+| 0.2.1 – 0.2.3 | `20261218000000` | 27 |
 
 `sai migrate --dry-run` prints the current database version and the pending
 SQL without touching the file; `sai migrate` applies everything, and
@@ -28,7 +29,7 @@ SQL without touching the file; `sai migrate` applies everything, and
 
 - A binary reads and migrates a database created by the **previous minor
   release**. Within 0.1.x, every 0.1.x binary is expected to read a 0.1.x
-  database; the upgrade test covers 0.1.0.
+  database; upgrade tests cover 0.1.0, 0.2.0 and 0.2.2.
 - Migrations are additive: new tables, columns and indexes. A migration never
   drops or rewrites user data.
 - If the database schema is **newer** than the binary, the binary aborts
