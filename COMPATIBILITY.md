@@ -78,6 +78,42 @@ The upgrade itself is forward-only. `sai migrate --to` is for controlled
 forward rollouts, not for rolling back: a target below the current version is
 rejected.
 
+## Stability contract
+
+Three surfaces are public: the CLI, the MCP tools and the database schema.
+Each has a written rule and a test that fails when the rule is broken.
+
+| Surface | Rule | Checked by |
+| --- | --- | --- |
+| CLI commands and flags | Additive only | `tests/snapshots/cli_commands.json`, `crates/cli/src/cli_contract.rs` |
+| MCP tools | Additive only, see [`docs/mcp-contract.md`](docs/mcp-contract.md) | `tests/snapshots/mcp_tools.json`, `crates/mcp/tests/mcp_schema_snapshot.rs` |
+| Database schema | Additive migrations, previous minor release readable | `crates/core/tests/upgrade_from_*.rs` and `tests/fixtures/db/` |
+
+### CLI
+
+- Stable: command and subcommand names, their aliases, flag names (long and
+  short), positional arguments, whether an argument is required or takes a
+  value, the accepted values of an enumerated flag, and the fields of
+  `--json` output.
+- Compatible: a new command, a new optional flag, a new alias, a new accepted
+  value, a new `--json` field.
+- Breaking: renaming or removing any of the above, making an argument
+  required, or removing a `--json` field. It needs the deprecation cycle
+  below.
+- Not stable: help text and human-readable output, including colors and
+  wording. Scripts should use `--json` where a command offers it.
+- Exit codes: `0` on success, non-zero on failure.
+
+The snapshot is serialized from the clap command tree. Any change to it fails
+the test until it is regenerated on purpose:
+
+```sh
+SAISPACE_UPDATE_CLI_SNAPSHOT=1 cargo test -p saispace-cli --bin sai cli_contract
+```
+
+A diff that only adds entries is compatible; a diff that removes or changes
+one is breaking.
+
 ## Deprecation
 
 - A tool, CLI command, input field or response field is deprecated for at
