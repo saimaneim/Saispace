@@ -10,7 +10,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-saispace-core = { path = "../core", version = "0.2.3" } # x-release-please-version
+saispace-core = { path = "../core", version = "0.3.0" } # x-release-please-version
 chrono = { workspace = true }
 crossterm = "0.29"
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache", "unstable-rendered-line-info"] }

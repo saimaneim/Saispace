@@ -7,7 +7,7 @@ default-members = ["crates/core", "crates/mcp", "crates/rules", "crates/cli", "c
 
 [workspace.package]
 license = "MIT"
-version = "0.2.3"
+version = "0.3.0"
 edition = "2024"
 repository = "https://github.com/saimaneim/saispace"
 readme = "README.md"
