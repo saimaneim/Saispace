@@ -26,7 +26,7 @@ fn versions_are_sorted_unique_and_end_at_schema_version() {
     );
     assert_eq!(versions.last().copied(), Some(migrations::SCHEMA_VERSION));
     assert!(versions.windows(2).all(|pair| pair[0] < pair[1]));
-    assert_eq!(versions.len(), 29);
+    assert_eq!(versions.len(), 30);
 }
 
 #[tokio::test]
@@ -35,13 +35,13 @@ async fn fresh_database_applies_everything_once() {
 
     let first = db.migrate_to(None).await.expect("first migrate");
     assert_eq!(first.current, migrations::SCHEMA_VERSION);
-    assert_eq!(first.applied.len(), 29);
+    assert_eq!(first.applied.len(), 30);
     assert_eq!(first.adopted, 0);
 
     let state = db.migration_state().await.expect("state");
     assert_eq!(state.current(), migrations::SCHEMA_VERSION);
-    assert_eq!(state.applied.len(), 29);
-    assert_eq!(state.legacy.len(), 29);
+    assert_eq!(state.applied.len(), 30);
+    assert_eq!(state.legacy.len(), 30);
     assert_eq!(db.pending_migrations(None).await.expect("pending").len(), 0);
 
     let second = db.migrate_to(None).await.expect("second migrate");
@@ -59,11 +59,11 @@ async fn target_version_stops_there_and_the_rest_stays_pending() {
     assert_eq!(report.applied, vec![first]);
 
     let pending = db.pending_migrations(None).await.expect("pending");
-    assert_eq!(pending.len(), 28);
+    assert_eq!(pending.len(), 29);
     assert_eq!(pending[0].version, migrations::versions()[1]);
 
     let report = db.migrate_to(None).await.expect("migrate rest");
-    assert_eq!(report.applied.len(), 28);
+    assert_eq!(report.applied.len(), 29);
     assert_eq!(report.current, migrations::SCHEMA_VERSION);
 }
 
@@ -76,7 +76,7 @@ async fn pending_is_read_only() {
     let before = db.migration_state().await.expect("before");
 
     let pending = migrations::dry_run(db.pool(), None).await.expect("dry run");
-    assert_eq!(pending.len(), 28);
+    assert_eq!(pending.len(), 29);
 
     let after = db.migration_state().await.expect("after");
     assert_eq!(before, after);
@@ -93,15 +93,15 @@ async fn a_legacy_sqlx_database_is_adopted_without_replaying_ddl() {
 
     let legacy = db.migration_state().await.expect("legacy state");
     assert_eq!(legacy.applied.len(), 0);
-    assert_eq!(legacy.legacy.len(), 29);
+    assert_eq!(legacy.legacy.len(), 30);
 
     let report = db.migrate_to(None).await.expect("adopt");
-    assert_eq!(report.adopted, 29);
+    assert_eq!(report.adopted, 30);
     assert_eq!(report.applied.len(), 0);
     assert_eq!(report.current, migrations::SCHEMA_VERSION);
 
     let state = db.migration_state().await.expect("state");
-    assert_eq!(state.applied.len(), 29);
+    assert_eq!(state.applied.len(), 30);
     assert_eq!(state.current(), migrations::SCHEMA_VERSION);
 }
 
@@ -120,7 +120,7 @@ async fn a_missing_schema_row_is_re_adopted_from_the_legacy_table() {
     assert_eq!(report.adopted, 1);
     assert_eq!(report.applied.len(), 0);
     let state = db.migration_state().await.expect("state");
-    assert_eq!(state.applied.len(), 29);
+    assert_eq!(state.applied.len(), 30);
 }
 
 #[tokio::test]

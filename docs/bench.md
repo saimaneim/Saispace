@@ -87,19 +87,25 @@ session objects with a `turns` list.
 
 ## Measured: LongMemEval-S
 
-Run on 2026-12-01 against `longmemeval_s` (500 questions, 0 skipped), one
-in-memory database per question, retrieval only (not question answering):
+Run on 2026-12-17 against `longmemeval_s_cleaned.json` (500 questions, 0
+skipped), one in-memory database per question, retrieval only (not question
+answering). "Before" is v0.4.0 on the same file:
 
-| Metric | Value |
-|---|---|
-| any-hit@5 | 0.952 |
-| recall-all@5 | 0.756 |
-| query latency p50 | 4.83 ms |
-| query latency p95 | 6.23 ms |
+| Metric | Before | Now |
+|---|---|---|
+| any-hit@5 | 0.954 | 0.972 |
+| recall-all@5 | 0.758 | 0.840 |
+| query latency p50 | 6.0 ms | 4.6 ms |
+| query latency p95 | 15.8 ms | 6.5 ms |
+
+The gain comes from the search itself, not the runner: question words are
+dropped, words of four letters or more match by root ("ledgers" finds
+"ledger"), and when rows holding every word do not fill the list, rows
+holding some of them take the free slots.
 
 ## Measured: LongMemEval-M
 
-The published `longmemeval_m` file is 2.7 GB and one question indexes about
+Measured with v0.3.0 on 2026-12-01; not rerun since. The published `longmemeval_m` file is 2.7 GB and one question indexes about
 1.5M tokens, so the runner was given it in five slices of 100 questions
 (each slice a JSON array extracted from the file). All 500 questions ran:
 
@@ -122,18 +128,23 @@ file is still parsed, so the limit saves evaluation time, not memory.
 
 ## Measured: LoCoMo
 
-Run on 2026-12-01 against the published `locomo10.json` (10 conversations,
+Run on 2026-12-17 against the published `locomo10.json` (10 conversations,
 1,536 questions with evidence plus 446 adversarial, 4 skipped for having no
-evidence), retrieval only, one in-memory database per conversation:
+evidence), retrieval only, one in-memory database per conversation. "Before"
+is v0.4.0 on the same file:
 
-| Category | N | any-hit@5 | recall-all@5 | any-hit@10 | recall-all@10 |
-|---|---|---|---|---|---|
-| all | 1,536 | 0.486 | 0.398 | 0.558 | 0.460 |
-| multi-hop | 282 | 0.333 | 0.035 | 0.408 | 0.071 |
-| temporal | 321 | 0.564 | 0.511 | 0.642 | 0.576 |
-| open-domain | 92 | 0.261 | 0.130 | 0.304 | 0.152 |
-| single-hop | 841 | 0.532 | 0.505 | 0.604 | 0.579 |
-| adversarial | 446 | 0.518 | 0.504 | 0.596 | 0.583 |
+| Category | N | any-hit@5 before | any-hit@5 | recall-all@5 | any-hit@10 | recall-all@10 |
+|---|---|---|---|---|---|---|
+| all | 1,536 | 0.486 | 0.571 | 0.462 | 0.658 | 0.533 |
+| multi-hop | 282 | 0.333 | 0.461 | 0.082 | 0.606 | 0.142 |
+| temporal | 321 | 0.564 | 0.645 | 0.586 | 0.704 | 0.648 |
+| open-domain | 92 | 0.261 | 0.315 | 0.141 | 0.402 | 0.185 |
+| single-hop | 841 | 0.532 | 0.608 | 0.578 | 0.686 | 0.659 |
+| adversarial | 446 | 0.518 | 0.614 | 0.603 | 0.709 | 0.697 |
+
+LoCoMo asks about paraphrased facts ("What is Caroline's identity?" against
+a turn that never uses the word), so lexical search tops out here; closing
+the rest of the gap needs semantic retrieval.
 
 Query latency p50 3.7 ms, p95 4.3 ms. Multi-hop questions name several
 pieces of evidence, so recall-all is naturally low when every memory is a
@@ -184,19 +195,19 @@ Auto-generated from the newest `bench/history.jsonl` record; `sai check --fix` k
 | `correction_precision` | 0.990 |
 | `correction_recall` | 0.888 |
 | `dupes_precision` | 1.000 |
-| `dupes_recall` | 0.750 |
+| `dupes_recall` | 1.000 |
 | `holdout_correction_f1` | 0.652 |
 | `holdout_correction_fpr` | 0.026 |
 | `holdout_correction_precision` | 0.922 |
 | `holdout_correction_recall` | 0.504 |
-| `index_bytes` | 2414.000 |
-| `index_tokens_est` | 604.000 |
-| `mcp_surface_tokens_est` | 1763.000 |
+| `index_bytes` | 1881.000 |
+| `index_tokens_est` | 471.000 |
+| `mcp_surface_tokens_est` | 1397.000 |
 | `recall_precision` | 1.000 |
 | `recall_recall` | 1.000 |
-| `search_mrr` | 0.889 |
-| `search_precision_at_1` | 0.867 |
-| `search_recall_at_5` | 0.933 |
+| `search_mrr` | 1.000 |
+| `search_precision_at_1` | 1.000 |
+| `search_recall_at_5` | 1.000 |
 | `secret_scrub_precision` | 1.000 |
 | `secret_scrub_recall` | 1.000 |
 | `stop_accuracy` | 1.000 |

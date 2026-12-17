@@ -31,7 +31,7 @@ pub struct SearchMemoryParams {
 impl SaiSpaceServer {
     #[tool(
         name = "upsert_tech_rule",
-        description = "Create or replace a short rule for a technology and optional version prefix (e.g. tauri, 2)"
+        description = "Create or replace a short rule for a technology and optional version (e.g. tauri, 2)"
     )]
     async fn upsert_tech_rule(
         &self,
@@ -66,7 +66,7 @@ impl SaiSpaceServer {
 
     #[tool(
         name = "search_memory",
-        description = "FTS5 search over memories, project names and tech rules: current project plus global by default, all=true for every project. Falls back to any term when all terms miss"
+        description = "Search memories, projects and tech rules: this project plus global; all=true for every project"
     )]
     async fn search_memory(
         &self,

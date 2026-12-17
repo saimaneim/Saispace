@@ -24,7 +24,8 @@ remains the source of truth for property types and defaults.
 - Adding a tool, an optional input property or a response field is compatible.
 - Renaming or removing a tool, making an input required, changing a type, or
   removing a response field is a breaking change and needs a deprecation cycle
-  of at least one minor release.
+  of at least one minor release. A deprecated tool leaves the tool list (and
+  the snapshot) but still answers calls during that release.
 - The server does not declare `outputSchema`: the MCP SDK version in use
   exposes input schemas only. Response shapes below are the contract until an
   output schema is added (an additive change).
@@ -37,12 +38,12 @@ remains the source of truth for property types and defaults.
 | --- | --- | --- | --- | --- |
 | `consolidate_memories` | Merge two or more memories of one project; the survivor keeps links and triggers, the rest are archived. | `ids`, `title`, `content` | `{id, topic_key, archived: [<short id>...]}`. | Fewer than two ids, mixed projects, unknown id, invalid kind. |
 | `delete_memory` | Permanently delete a memory. | `id` | `{deleted: "<short id>"}`. | Unknown/ambiguous id, database error. |
-| `doctor` | Read-only health check of the database, index and agents. | none | `DoctorReport` JSON (paths, sizes, checks, agent status). | Database open error. |
+| `doctor` (deprecated, unlisted) | Read-only health check of the database, index and agents. | none | `DoctorReport` JSON (paths, sizes, checks, agent status). | Database open error. |
 | `get_memory` | Full memory with links and triggers. | `id` | `MemoryView`: id, kind, title, content, optional topic/project/archive, links, triggers. | Unknown/ambiguous id. |
 | `get_project_context` | Project details, re-detected stack and tech rules. | none | `ProjectContextResponse`: `project`, `stack`, `tech_rules`. | Missing project resolution. |
 | `link_memories` | Link two memories as `related` (default) or `depends_on`. | `from`, `to` | `{from, to, relation, added}` (short ids). | Unknown id, self-link, invalid relation, database constraint. |
-| `list_projects` | List every registered project. | none | Array of `Project`. | Database error. |
-| `mem_anchor_status` | Read-only symbol-anchor verdicts for a memory. | `memory_id` | `{memory_id, anchors: [{symbol_id, repo_root, file_path, qualified_name, kind, anchor_kind, anchor_hash, observed_hash, verdict, reason, commit}]}`. `repo_root` identifies the checkout when one memory has anchors for the same symbol in several. | Unknown/ambiguous memory id. |
+| `list_projects` (deprecated, unlisted) | List every registered project. | none | Array of `Project`. | Database error. |
+| `mem_anchor_status` (deprecated, unlisted) | Read-only symbol-anchor verdicts for a memory. | `memory_id` | `{memory_id, anchors: [{symbol_id, repo_root, file_path, qualified_name, kind, anchor_kind, anchor_hash, observed_hash, verdict, reason, commit}]}`. `repo_root` identifies the checkout when one memory has anchors for the same symbol in several. | Unknown/ambiguous memory id. |
 | `memory_context` | Session-start index: preferences, host lessons, pinned, latest session, recent titles, duplicate hints. | none | Context sections with `id`, `kind`, `title`, `updated`, optional `preview`. | Project resolution error. |
 | `memory_timeline` | Project history by day. | none | Array of day views with decisions, releases and merges. | Project resolution error. |
 | `register_project` | Register a directory and detect its stack. | `name`, `path` | `RegisterProjectResponse`: project fields plus `stack` and optional `stack_error`. | Invalid path, duplicate path, stack detection error (non-fatal). |

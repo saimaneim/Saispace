@@ -18,7 +18,7 @@ pub const LEGACY_MIGRATIONS_TABLE: &str = "_sqlx_migrations";
 /// Highest schema version this binary knows. The prefix of every migration
 /// file is a timestamp, so the value fits in SQLite's INTEGER and gives a
 /// stable ordering without renaming files that sqlx already applied.
-pub const SCHEMA_VERSION: i64 = 20_261_220_000_000;
+pub const SCHEMA_VERSION: i64 = 20_261_221_000_000;
 
 pub struct Migration {
     pub version: i64,
@@ -87,6 +87,7 @@ embedded![
     (20_261_218_000_000, "20261218000000_root_key_dedupe.sql"),
     (20_261_219_000_000, "20261219000000_drop_plan.sql"),
     (20_261_220_000_000, "20261220000000_drop_secrets.sql"),
+    (20_261_221_000_000, "20261221000000_search_keys.sql"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

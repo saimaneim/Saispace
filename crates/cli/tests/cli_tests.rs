@@ -227,7 +227,7 @@ fn memory_save_upsert_search_context_and_validation() {
 
     let index = stdout(&sb.sai(&repo, &["memory", "context"]));
     assert!(index.starts_with("# "), "{index}");
-    assert!(index.contains("- [note] Decisión de auth · "), "{index}");
+    assert!(index.contains("- Decisión de auth · note "), "{index}");
     assert!(
         !index.contains("Pasamos a tokens"),
         "the index lists titles only"

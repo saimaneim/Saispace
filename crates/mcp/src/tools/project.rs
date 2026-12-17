@@ -139,7 +139,7 @@ impl SaiSpaceServer {
 
     #[tool(
         name = "get_project_context",
-        description = "Project details, the stack (re-detected from manifests) and its tech rules, by project_id or path"
+        description = "Project, detected stack and tech rules, by project_id or path"
     )]
     async fn get_project_context(
         &self,
