@@ -5,7 +5,6 @@ import {
   FileText,
   FolderOpen,
   History,
-  ListTodo,
   PanelLeft,
   Search,
   X,
@@ -23,7 +22,6 @@ import { DirectoryPickerModal } from "./components/DirectoryPickerModal";
 import { GlobalView } from "./components/GlobalView";
 import { HistoryTab } from "./components/HistoryTab";
 import { MemoryTab } from "./components/MemoryTab";
-import { PlanTab } from "./components/PlanTab";
 import { ProjectHeader } from "./components/ProjectHeader";
 import { SearchDialog } from "./components/SearchDialog";
 import { Sidebar } from "./components/Sidebar";
@@ -32,13 +30,11 @@ import { WindowControls } from "./components/WindowControls";
 import { api, formatError, prefetchProject } from "./lib/api";
 import { type DefaultTabId, readDefaultTab } from "./lib/preferences";
 import { tabForKey } from "./lib/tablist";
-import type { ActivityEvent, Project, ProjectStatus, SearchHit, Task } from "./lib/types";
+import type { ActivityEvent, Project, ProjectStatus, SearchHit } from "./lib/types";
 import { cn } from "./lib/utils";
 import { t } from "./lib/i18n";
 
 type TabId = DefaultTabId;
-
-const isOpenTask = (task: Task) => task.status !== "done" && task.status !== "cancelled";
 
 const FEED_STORAGE_KEY = "saispace:feed-open-v2";
 const SIDEBAR_STORAGE_KEY = "saispace:sidebar-open";
@@ -55,7 +51,6 @@ function readFlag(key: string, fallback: boolean): boolean {
 export function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [tasksByProject, setTasksByProject] = useState<Record<string, Task[]>>({});
   const [activities, setActivities] = useState<ActivityEvent[]>([]);
   const [activeTab, setActiveTab] = useState<TabId>(readDefaultTab);
   const [isFeedOpen, setIsFeedOpen] = useState(() => readFlag(FEED_STORAGE_KEY, false));
@@ -70,7 +65,6 @@ export function App() {
 
   const activeProject = projects.find((p) => p.id === selectedProjectId) ?? projects[0] ?? null;
   const activeProjectId = activeProject?.id ?? null;
-  const tasks = activeProjectId ? (tasksByProject[activeProjectId] ?? []) : [];
 
   const reportError = useCallback((err: unknown) => setErrorMessage(formatError(err)), []);
 
@@ -85,11 +79,9 @@ export function App() {
     if (movesInFlight.current > 0) return;
     try {
       const [list, events] = await Promise.all([api.listProjects(), api.listActivity(60)]);
-      const taskLists = await Promise.all(list.map((p) => api.listTasks(p.id)));
       if (seq !== refreshSeq.current) return;
       setProjects(list);
       setActivities(events);
-      setTasksByProject(Object.fromEntries(list.map((p, i) => [p.id, taskLists[i]])));
       setSelectedProjectId((current) =>
         current && list.some((p) => p.id === current) ? current : (list[0]?.id ?? null),
       );
@@ -220,7 +212,6 @@ export function App() {
       return;
     }
     const target: Record<SearchHit["kind"], TabId> = {
-      task: "plan",
       tech_rule: "tech",
       memory: "memory",
       project: "context",
@@ -264,11 +255,8 @@ export function App() {
 
   const handleDeleteProject = (id: string) => run(() => api.deleteProject(id));
 
-  const openTasksCount = tasks.filter(isOpenTask).length;
-
-  const tabs: { id: TabId; label: string; icon: typeof ListTodo; count?: number }[] = [
+  const tabs: { id: TabId; label: string; icon: typeof FileText }[] = [
     { id: "context", label: t("Context"), icon: FileText },
-    { id: "plan", label: "Plan", icon: ListTodo, count: openTasksCount },
     { id: "history", label: t("History"), icon: History },
     { id: "tech", label: t("Technologies"), icon: Boxes },
     { id: "memory", label: t("Memory"), icon: Brain },
@@ -388,7 +376,7 @@ export function App() {
                     onKeyDown={onTabKeyDown}
                     className="flex items-center gap-1"
                   >
-                    {tabs.map(({ id, label, icon: Icon, count }) => {
+                    {tabs.map(({ id, label, icon: Icon }) => {
                       const selected = activeTab === id;
                       return (
                         <button
@@ -409,9 +397,6 @@ export function App() {
                         >
                           <Icon className="h-4 w-4" />
                           <span className="hidden lg:inline">{label}</span>
-                          {count !== undefined && count > 0 && (
-                            <span className="text-fog text-xs tabular-nums">{count}</span>
-                          )}
                         </button>
                       );
                     })}
@@ -419,15 +404,6 @@ export function App() {
                 </div>
 
                 <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                  {activeTab === "plan" && (
-                    <PlanTab
-                      key={activeProject.id}
-                      project={activeProject}
-                      refreshKey={activities[0]?.id ?? null}
-                      onError={reportError}
-                      onChanged={refreshAll}
-                    />
-                  )}
                   {activeTab === "history" && (
                     <HistoryTab
                       key={activeProject.id}

@@ -43,8 +43,8 @@ Run it by hand when you finish without pushing. Each worktree builds into its ow
 `.agents/links/*-drift.toml` maps watched sources to the docs they feed.
 `sai drift check` (pre-push and the Stop hook) opens a review when a change touches a source
 but not its doc. Update the doc in the same change, or add a `Docs: ok` line to
-a commit message when nothing needs saying. Locally it leaves a task in
-`sai plan` until the gap closes. `crates/cli/tests/docs_tests.rs` fails when the
+a commit message when nothing needs saying. Locally the review stays open
+until the gap closes. `crates/cli/tests/docs_tests.rs` fails when the
 README misses a command or an agent.
 
 ## Commits and releases

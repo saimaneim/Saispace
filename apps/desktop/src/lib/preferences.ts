@@ -1,7 +1,7 @@
-export type DefaultTabId = "context" | "plan" | "history" | "tech" | "memory";
+export type DefaultTabId = "context" | "history" | "tech" | "memory";
 
 const DEFAULT_TAB_KEY = "saispace.default-tab";
-const TAB_IDS: readonly string[] = ["context", "plan", "history", "tech", "memory"];
+const TAB_IDS: readonly string[] = ["context", "history", "tech", "memory"];
 
 const isTabId = (value: string | null): value is DefaultTabId =>
   value !== null && TAB_IDS.includes(value);
@@ -9,9 +9,9 @@ const isTabId = (value: string | null): value is DefaultTabId =>
 export function readDefaultTab(): DefaultTabId {
   try {
     const saved = localStorage.getItem(DEFAULT_TAB_KEY);
-    return isTabId(saved) ? saved : "plan";
+    return isTabId(saved) ? saved : "memory";
   } catch {
-    return "plan";
+    return "memory";
   }
 }
 

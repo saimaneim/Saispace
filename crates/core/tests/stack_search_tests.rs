@@ -1,6 +1,5 @@
 use saispace_core::models::{
-    CreateProjectInput, CreateTaskInput, SearchKind, UpdateProjectInput, UpdateTaskInput,
-    UpsertTechRuleInput,
+    CreateProjectInput, SearchKind, UpdateProjectInput, UpsertTechRuleInput,
 };
 use saispace_core::{CoreError, Db};
 use std::fs;
@@ -275,7 +274,7 @@ async fn assert_rule_lifecycle(db: &Db, other: uuid::Uuid) {
 }
 
 #[tokio::test]
-async fn fts_tracks_project_names_tasks_and_rules() {
+async fn fts_tracks_project_names_and_rules() {
     let db = setup().await;
     let id = project(&db, "Migración incremental", "/p/alpha").await;
     let other = project(&db, "Incremental beta", "/p/beta").await;
@@ -315,59 +314,23 @@ async fn fts_tracks_project_names_tasks_and_rules() {
         1
     );
 
-    let task = db
-        .create_task(CreateTaskInput {
-            project_id: id,
-            title: "Rediseñar el buscador".to_string(),
-            priority: None,
-            goal_id: None,
-        })
-        .await
-        .expect("task");
-    let task_hits = db.search("buscador", None, None).await.expect("task hit");
-    assert_eq!(task_hits.len(), 1);
-    assert_eq!(task_hits[0].kind, SearchKind::Task);
-    assert_eq!(task_hits[0].id, task.id);
-    assert!(task_hits[0].snippet.contains('['));
-
-    db.update_task(
-        task.id,
-        UpdateTaskInput {
-            title: Some("Pulir indexado".to_string()),
-            ..Default::default()
-        },
-    )
-    .await
-    .expect("rename task");
-    assert_eq!(count(&db, "buscador", None).await, 0);
-    assert_eq!(
-        db.search("indexado", None, None)
-            .await
-            .expect("new title")
-            .len(),
-        1
-    );
-
     assert_rule_lifecycle(&db, other).await;
 
     db.delete_project(id).await.expect("delete project");
     assert_eq!(count(&db, "capabilities", None).await, 0);
-    assert_eq!(count(&db, "indexado", None).await, 0);
 }
 
 #[tokio::test]
 async fn fts_survives_hostile_queries_and_limits_results() {
     let db = setup().await;
-    let id = project(&db, "gamma alpha beta", "/p/gamma").await;
+    project(&db, "gamma alpha beta", "/p/gamma").await;
     for n in 0..5 {
-        db.create_task(CreateTaskInput {
-            project_id: id,
-            title: format!("alpha tarea {n}"),
-            priority: None,
-            goal_id: None,
-        })
-        .await
-        .expect("task");
+        project(
+            &db,
+            &format!("alpha proyecto {n}"),
+            &format!("/p/alpha-{n}"),
+        )
+        .await;
     }
 
     for hostile in [

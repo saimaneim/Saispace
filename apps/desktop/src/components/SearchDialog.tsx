@@ -1,4 +1,4 @@
-import { Brain, FileText, ListTodo, ScrollText, Search, X } from "lucide-react";
+import { Brain, FileText, ScrollText, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, formatError } from "../lib/api";
 import type { SearchHit, SearchKind } from "../lib/types";
@@ -15,14 +15,12 @@ interface SearchDialogProps {
 
 const KIND_ICON = {
   project: FileText,
-  task: ListTodo,
   tech_rule: ScrollText,
   memory: Brain,
 } satisfies Record<SearchKind, typeof FileText>;
 
 const KIND_LABEL: Record<SearchKind, string> = {
   project: t("Context"),
-  task: t("Task"),
   tech_rule: t("Rule"),
   memory: t("Memory"),
 };
@@ -118,7 +116,7 @@ export function SearchDialog({
       <DialogContent className="bg-carbon top-[14%] max-w-xl translate-y-0 overflow-hidden p-0">
         <DialogTitle className="sr-only">{t("Search")}</DialogTitle>
         <DialogDescription className="sr-only">
-          {t("Search context notes, tasks, rules and memories.")}
+          {t("Search context notes, rules and memories.")}
         </DialogDescription>
 
         <div className="bg-obsidian flex h-12 items-center gap-3 px-4" onKeyDown={onKeyDown}>

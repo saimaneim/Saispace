@@ -357,73 +357,6 @@ async fn kpi_reports_preferences_orphans_trigger_coverage_and_plan_tasks() {
         .await
         .expect("archive target");
 
-    let archived_goal = db
-        .create_goal_with_tasks(
-            project.id,
-            "Archived goal".into(),
-            None,
-            &["Ignored archived goal task".to_string()],
-        )
-        .await
-        .expect("archived goal");
-    sqlx::query("UPDATE goals SET status = 'archived' WHERE id = ?1")
-        .bind(archived_goal.goal.id)
-        .execute(db.pool())
-        .await
-        .expect("archive goal");
-
-    let open = db
-        .create_task(saispace_core::models::CreateTaskInput {
-            project_id: project.id,
-            title: "Keep this open".into(),
-            priority: None,
-            goal_id: None,
-        })
-        .await
-        .expect("open task");
-    assert_eq!(open.status, saispace_core::models::TaskStatus::Todo);
-    let cancelled = db
-        .create_task(saispace_core::models::CreateTaskInput {
-            project_id: project.id,
-            title: "Cancelled".into(),
-            priority: None,
-            goal_id: None,
-        })
-        .await
-        .expect("cancelled task");
-    let done_recent = db
-        .create_task(saispace_core::models::CreateTaskInput {
-            project_id: project.id,
-            title: "Done this week".into(),
-            priority: None,
-            goal_id: None,
-        })
-        .await
-        .expect("done recent");
-    let done_old = db
-        .create_task(saispace_core::models::CreateTaskInput {
-            project_id: project.id,
-            title: "Done long ago".into(),
-            priority: None,
-            goal_id: None,
-        })
-        .await
-        .expect("done old");
-
-    for (id, status, completed_at) in [
-        (cancelled.id, "cancelled", None::<chrono::DateTime<Utc>>),
-        (done_recent.id, "done", Some(now - Duration::days(3))),
-        (done_old.id, "done", Some(now - Duration::days(10))),
-    ] {
-        sqlx::query("UPDATE tasks SET status = ?2, completed_at = ?3 WHERE id = ?1")
-            .bind(id)
-            .bind(status)
-            .bind(completed_at)
-            .execute(db.pool())
-            .await
-            .expect("update task");
-    }
-
     let out = sb.sai(&sb.repo(), &["kpi", "--global", "--json"], None);
     assert!(
         out.status.success(),
@@ -449,8 +382,7 @@ async fn kpi_reports_preferences_orphans_trigger_coverage_and_plan_tasks() {
     assert_eq!(value("preferences_active"), 1.0);
     assert_eq!(value("orphan_memories"), 2.0);
     assert!((value("trigger_coverage") - 0.5).abs() < 1e-9);
-    assert_eq!(value("open_tasks"), 1.0);
-    assert_eq!(value("tasks_completed_7d"), 1.0);
+    assert!(metrics.iter().all(|m| m["name"] != "open_tasks"));
 }
 
 async fn bug_for_triggers(db: &Db, id: uuid::Uuid) {

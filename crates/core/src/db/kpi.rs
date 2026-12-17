@@ -3,7 +3,7 @@ use crate::db::memory_stale::DEFAULT_STALE_DAYS;
 use crate::error::CoreResult;
 use crate::models::{
     ActionKind, EntityKind, KpiComputation, KpiHistory, KpiMetricDef, KpiPoint, KpiScopeSnapshot,
-    KpiSeries, LearningKpis, MemoryKind, MemoryScope, Project, TaskStatus,
+    KpiSeries, LearningKpis, MemoryKind, MemoryScope, Project,
 };
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
@@ -111,22 +111,6 @@ pub const KPI_CATALOG: &[KpiMetricDef] = &[
         project_only: false,
     },
     KpiMetricDef {
-        name: "open_tasks",
-        label: "Open plan tasks",
-        unit: "count",
-        higher_is_better: None,
-        global_only: false,
-        project_only: false,
-    },
-    KpiMetricDef {
-        name: "tasks_completed_7d",
-        label: "Tasks completed (7d)",
-        unit: "count",
-        higher_is_better: Some(true),
-        global_only: false,
-        project_only: false,
-    },
-    KpiMetricDef {
         name: "index_bytes",
         label: "Index size",
         unit: "bytes",
@@ -230,13 +214,6 @@ struct LinkTriggerRow {
 }
 
 #[derive(sqlx::FromRow)]
-struct TaskMetricRow {
-    project_id: Uuid,
-    status: TaskStatus,
-    completed_at: Option<DateTime<Utc>>,
-}
-
-#[derive(sqlx::FromRow)]
 struct ActivityMetricRow {
     project_id: Option<Uuid>,
     actor_name: String,
@@ -273,8 +250,6 @@ struct ScopeAccumulator {
     stale: usize,
     saves_7d: usize,
     agents_7d: HashSet<String>,
-    open_tasks: usize,
-    tasks_completed_7d: usize,
     index_bytes: Option<usize>,
 }
 
@@ -310,11 +285,6 @@ impl ScopeAccumulator {
             ),
             ("saves_7d".to_string(), self.saves_7d as f64),
             ("agents_active_7d".to_string(), self.agents_7d.len() as f64),
-            ("open_tasks".to_string(), self.open_tasks as f64),
-            (
-                "tasks_completed_7d".to_string(),
-                self.tasks_completed_7d as f64,
-            ),
         ]);
         if self.lesson_memories > 0 {
             map.insert(
@@ -528,8 +498,6 @@ impl Db {
             .await?;
         self.accumulate_link_trigger_metrics(&mut global, &mut per_project)
             .await?;
-        self.accumulate_task_metrics(now, &mut global, &mut per_project)
-            .await?;
         self.accumulate_link_metrics(&mut global, &mut per_project)
             .await?;
         self.accumulate_activity_metrics(now, &mut global, &mut per_project)
@@ -669,41 +637,6 @@ impl Db {
                     acc.lesson_memories += 1;
                     acc.lesson_memories_with_triggers += usize::from(row.trigger_count > 0);
                 }
-            }
-        }
-        Ok(())
-    }
-
-    async fn accumulate_task_metrics(
-        &self,
-        now: DateTime<Utc>,
-        global: &mut ScopeAccumulator,
-        per_project: &mut HashMap<Uuid, ScopeAccumulator>,
-    ) -> CoreResult<()> {
-        let cutoff_7d = now - Duration::days(7);
-        let rows = sqlx::query_as::<_, TaskMetricRow>(
-            r"
-            SELECT t.project_id, t.status, t.completed_at
-            FROM tasks t
-            LEFT JOIN goals g ON g.id = t.goal_id
-            WHERE g.id IS NULL OR g.status != 'archived'
-            ",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-
-        for row in rows {
-            let is_open = matches!(
-                row.status,
-                TaskStatus::Todo | TaskStatus::InProgress | TaskStatus::Blocked
-            );
-            let completed_7d = row.status == TaskStatus::Done
-                && row.completed_at.is_some_and(|ts| ts >= cutoff_7d);
-            global.open_tasks += usize::from(is_open);
-            global.tasks_completed_7d += usize::from(completed_7d);
-            if let Some(acc) = per_project.get_mut(&row.project_id) {
-                acc.open_tasks += usize::from(is_open);
-                acc.tasks_completed_7d += usize::from(completed_7d);
             }
         }
         Ok(())

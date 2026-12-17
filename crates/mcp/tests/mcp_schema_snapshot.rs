@@ -41,7 +41,7 @@ fn mcp_schema_snapshot() {
 fn tool_names_are_unique_and_complete() {
     let tools = SaiSpaceServer::tool_contract();
     let tools = tools.as_array().expect("array");
-    assert_eq!(tools.len(), 24, "unexpected tool count");
+    assert_eq!(tools.len(), 18, "unexpected tool count");
 
     let mut names: Vec<&str> = tools
         .iter()

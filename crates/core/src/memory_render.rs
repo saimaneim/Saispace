@@ -1,11 +1,9 @@
 use crate::db::memory_graph::short_id;
-use crate::models::{
-    Memory, MemoryContext, MemoryKind, MemoryLink, MemoryRelation, Project, TaskStatus,
-};
+use crate::models::{Memory, MemoryContext, MemoryKind, MemoryLink, MemoryRelation, Project};
 use std::fmt::Write as _;
 
 /// Default size cap of the session context, in bytes. Sections are filled in
-/// priority order (preferences, environment, temporary, pinned, plan, last
+/// priority order (preferences, environment, temporary, pinned, last
 /// session, memories) and stop when the cap is reached.
 pub const CONTEXT_BUDGET: usize = 8_000;
 /// Smallest accepted cap: enough for the header and the top preferences.
@@ -165,30 +163,6 @@ fn render_temporary(out: &mut String, budget: &mut Budget, context: &MemoryConte
     );
 }
 
-fn render_open_tasks(out: &mut String, budget: &mut Budget, context: &MemoryContext) {
-    let lines = context.open_tasks.iter().map(|t| {
-        let status = match t.status {
-            TaskStatus::InProgress => " (in progress)",
-            TaskStatus::Blocked => " (blocked)",
-            _ => "",
-        };
-        let goal = t
-            .goal
-            .as_deref()
-            .map_or_default(|g| format!(" · {}", excerpt(g, 50)));
-        format!(
-            "- {}{status}{goal} · {}\n",
-            excerpt(&t.title, 90),
-            short_id(t.id)
-        )
-    });
-    budget.section(
-        out,
-        "\n## Open plan tasks\nFinish them or tell the user why not; when one is done, `sai plan done <id>` (or complete_task).\n",
-        lines,
-    );
-}
-
 #[must_use]
 pub fn render_context(project: Option<&Project>, context: &MemoryContext) -> String {
     render_context_within(project, context, CONTEXT_BUDGET)
@@ -237,7 +211,6 @@ pub fn render_context_within(
         )
     });
     budget.section(&mut out, "\n## Pinned\n", pinned);
-    render_open_tasks(&mut out, &mut budget, context);
     if let Some(m) = &context.last_session {
         let header = format!(
             "\n## Last session · {} · {}\n",
@@ -279,7 +252,6 @@ pub fn render_context_within(
         && context.pinned.is_empty()
         && context.last_session.is_none()
         && context.memories.is_empty()
-        && context.open_tasks.is_empty()
         && context.temporary.is_empty()
     {
         out.push_str("\nNo memories yet.\n");

@@ -1,24 +1,22 @@
 [
   {
     "link_id": "cli-docs-drift",
-    "source_hash": "5f1231d4eba58790",
+    "source_hash": "4a4aa5a03a400e28",
     "target_ref": "docs/cli.md##CLI reference",
-    "status": "acked",
-    "ack_reason": "main.rs only gains a test-only module; no command or flag changed"
+    "status": "updated"
   },
   {
     "link_id": "mcp-docs-drift",
-    "source_hash": "c2ca082a8b40edf9",
+    "source_hash": "3e9710f44756aaeb",
     "target_ref": "docs/mcp.md##Tools",
-    "status": "acked",
-    "ack_reason": "docs/mcp.md describes mem_anchor_status and its unknown id error"
+    "status": "updated"
   },
   {
     "link_id": "release-docs-drift",
-    "source_hash": "b6a4481ba33082b8",
+    "source_hash": "c9617994af4a0739",
     "target_ref": "docs/build.md##Releases",
     "status": "acked",
-    "ack_reason": "glibc build only changes how its public base image is pulled; release assets and install steps are unchanged"
+    "ack_reason": "Formula and cask were updated by the v0.3.0 release workflow; docs/build.md already describes that flow"
   },
   {
     "link_id": "rules-docs-drift",

@@ -125,15 +125,8 @@ given, with a 1,000-byte floor, so smaller values are raised to 1,000. With
 `--source compact`, the notice that tells the agent how to reply is paid for
 out of the same budget. The trailing newline the CLI prints and the agent hook
 envelope around it are not counted, and `--json` is not capped. It is filled
-in order: preferences, host lessons, temporary facts, pinned memories, active
-plan tasks, last session summary and recent titles.
-
-## Plan
-
-```sh
-sai plan                     # goals and tasks
-sai plan goal|task|done|complete
-```
+in order: preferences, host lessons, temporary facts, pinned memories, last
+session summary and recent titles.
 
 ## Checks and rules
 

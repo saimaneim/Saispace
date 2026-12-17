@@ -24,7 +24,7 @@ The interface is built on layers of decreasing luminance with depth, dropping 1p
 ### Brand accent and semantics
 - `accent` (`#e2f928`): the single saispace electric accent. Used for the primary action, the active selection marker in navigation and lists (`w-0.5 bg-accent`), the logo accent and accessible focus rings (`ring-2 ring-accent/40`).
 - `pulse-green` (`#22c55e`): active states, findings and successful confirmations.
-- `status-amber` (`#f59e0b`): tasks in progress, configuration, paused states and unsaved-change warnings.
+- `status-amber` (`#f59e0b`): configuration, paused states and unsaved-change warnings.
 - `coral-red` (`#ef4444`): destructive actions, corrections, errors and blocked states.
 - `signal-teal` (`#06b6d4`): references, patterns and `Why` blocks.
 - `iris` (`#6366f1`): architecture, agent metadata and `Where` blocks.
@@ -51,7 +51,7 @@ The interface is built on layers of decreasing luminance with depth, dropping 1p
 
 ## Sizes, controls and radii
 
-- **Standard rows:** fixed `h-10` (40px) for projects, tasks and technologies.
+- **Standard rows:** fixed `h-10` (40px) for projects and technologies.
 - **Form controls and inputs:** `h-9` (36px).
 - **Compact actions and icons:** secondary action buttons `h-8` or `h-7`.
 - **Icons:** Lucide React at `w-4 h-4` (or `w-3.5 h-3.5` in nested trees and chips).
@@ -66,7 +66,7 @@ The interface is built on layers of decreasing luminance with depth, dropping 1p
 
 - **Technology icons:** `TechIcon` resolves brand logos and draws them at 28px (`h-7 w-7`) on the default tile; rows use 24px (`h-6 w-6`). Near-black logos are inverted (`filter: invert`) instead of sitting on a white tile. When no library ships a logo, the fallback is the brand initial, tinted with the brand color (AWS orange, Docker blue…).
 - **Agent icons:** every agent keeps its own logo; `gemini-cli` maps to Gemini and `antigravity` to Google Antigravity, and `mcp` to Model Context Protocol.
-- **History rows:** time on the right, aligned; the kind is a chip after the title only for memories and tasks (commit titles already start with their type). Filters carry a label next to the icon, and each day header shows the date plus the number of events.
+- **History rows:** time on the right, aligned; the kind is a chip after the title only for memories (commit titles already start with their type). Filters carry a label next to the icon, and each day header shows the date plus the number of events.
 
 ## Context tab hierarchy
 

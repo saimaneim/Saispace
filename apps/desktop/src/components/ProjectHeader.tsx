@@ -143,9 +143,7 @@ export function ProjectHeader({
           <DialogHeader>
             <DialogTitle>{t("Delete project")}</DialogTitle>
             <DialogDescription>
-              {t(
-                "The project and its tasks are removed from saispace. The folder on disk is left alone.",
-              )}
+              {t("The project is removed from saispace. The folder on disk is left alone.")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

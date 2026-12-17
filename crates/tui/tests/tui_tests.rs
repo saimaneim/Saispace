@@ -4,8 +4,8 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::style::Color;
 use saispace_core::{
-    CreateProjectInput, CreateTaskInput, Db, Memory, MemoryKind, MemoryRelation, MemoryScope,
-    SaveMemoryInput, TaskStatus, UpdateTaskInput, UpsertTechRuleInput, Visibility, kpi_catalog,
+    CreateProjectInput, Db, Memory, MemoryKind, MemoryRelation, MemoryScope, SaveMemoryInput,
+    UpsertTechRuleInput, Visibility, kpi_catalog,
 };
 use saispace_tui::app::{App, Detail, Effect, Lang, Mode, StatusInfo, View};
 use saispace_tui::data::Loader;
@@ -115,7 +115,7 @@ fn alt_key_while_searching_is_esc_then_key() {
 }
 
 #[test]
-fn enter_opens_detail_and_tab_cycles_five_views() {
+fn enter_opens_detail_and_tab_cycles_four_views() {
     let mut app = app_with(&["a", "b"]);
     app.handle_key(ch('j'));
     let id = app.memories[1].id;
@@ -124,8 +124,6 @@ fn enter_opens_detail_and_tab_cycles_five_views() {
         vec![Effect::OpenDetail(id)]
     );
     assert_eq!(app.view, View::Detail);
-    assert_eq!(app.handle_key(key(KeyCode::Tab)), vec![Effect::LoadPlan]);
-    assert_eq!(app.view, View::Plan);
     assert_eq!(app.handle_key(key(KeyCode::Tab)), vec![Effect::LoadHistory]);
     assert_eq!(app.view, View::History);
     assert_eq!(app.handle_key(key(KeyCode::Tab)), vec![Effect::LoadStatus]);
@@ -145,9 +143,8 @@ fn number_keys_jump_to_each_view() {
     let mut app = app_with(&["a"]);
     for (digit, view) in [
         ('2', View::Detail),
-        ('3', View::Plan),
-        ('4', View::History),
-        ('5', View::Status),
+        ('3', View::History),
+        ('4', View::Status),
         ('1', View::Memories),
     ] {
         app.handle_key(ch(digit));
@@ -273,32 +270,6 @@ fn fixture() -> Fixture {
         db.link_memories(b.id, a.id, MemoryRelation::DependsOn)
             .await?;
         second = b.id;
-        let goal = db
-            .create_goal_with_tasks(
-                p.id,
-                "Ship the TUI".into(),
-                Some("The tests pass".into()),
-                &[
-                    "Write view tests".to_string(),
-                    "Draw the screens".to_string(),
-                ],
-            )
-            .await?;
-        db.update_task(
-            goal.tasks[0].id,
-            UpdateTaskInput {
-                status: Some(TaskStatus::Done),
-                ..UpdateTaskInput::default()
-            },
-        )
-        .await?;
-        db.create_task(CreateTaskInput {
-            project_id: p.id,
-            title: "Loose task".into(),
-            priority: None,
-            goal_id: None,
-        })
-        .await?;
         db.upsert_tech_rule(UpsertTechRuleInput {
             technology: "rust".into(),
             version: None,
@@ -456,7 +427,7 @@ fn q_quits_the_loop() {
 }
 
 #[test]
-fn plan_view_lists_goals_tasks_and_loose_tasks() {
+fn history_view_groups_entries_by_day() {
     let mut f = fixture();
     let mut app = new_app(&f);
     let mut terminal = Terminal::new(TestBackend::new(80, 30)).expect("terminal");
@@ -470,37 +441,12 @@ fn plan_view_lists_goals_tasks_and_loose_tasks() {
         .draw(|frame| ui::draw(frame, &mut app))
         .expect("draw");
     let text = screen(&terminal);
-    assert_eq!(app.view, View::Plan);
-    assert!(text.contains("Goals"), "{text}");
-    assert!(text.contains("Ship the TUI"), "{text}");
-    assert!(text.contains("[x] Write view tests"), "{text}");
-    assert!(text.contains("[ ] Draw the screens"), "{text}");
-    assert!(text.contains("Loose task"), "{text}");
-    assert!(text.contains("The tests pass"), "{text}");
-}
-
-#[test]
-fn history_view_groups_entries_by_day() {
-    let mut f = fixture();
-    let mut app = new_app(&f);
-    let mut terminal = Terminal::new(TestBackend::new(80, 30)).expect("terminal");
-    run_keys(
-        &mut terminal,
-        &mut app,
-        &mut f.loader,
-        vec![ch('4'), ch('q')],
-    );
-    terminal
-        .draw(|frame| ui::draw(frame, &mut app))
-        .expect("draw");
-    let text = screen(&terminal);
     assert_eq!(app.view, View::History);
     assert!(
         text.contains(&Local::now().format("%Y-%m-%d").to_string()),
         "{text}"
     );
     assert!(text.contains("Usar SQLite con FTS5"), "{text}");
-    assert!(text.contains("Write view tests"), "{text}");
 }
 
 #[test]
@@ -512,7 +458,7 @@ fn status_view_lists_totals_conflicts_kpis_and_rules() {
         &mut terminal,
         &mut app,
         &mut f.loader,
-        vec![ch('5'), ch('q')],
+        vec![ch('4'), ch('q')],
     );
     terminal
         .draw(|frame| ui::draw(frame, &mut app))
@@ -596,7 +542,6 @@ fn tiny_terminals_and_long_text_do_not_panic() {
         }
     }
     app.detail_scroll = u16::MAX;
-    app.plan_scroll = u16::MAX;
     app.history_scroll = u16::MAX;
     app.status_scroll = u16::MAX;
     let mut terminal = Terminal::new(TestBackend::new(20, 5)).expect("terminal");
@@ -644,22 +589,20 @@ fn g_invalidates_cached_detail_and_status_views() {
     assert!(app.global);
     assert!(app.detail.is_none());
     assert!(app.status.is_none());
-    assert_eq!(app.handle_key(ch('5')), vec![Effect::LoadStatus]);
+    assert_eq!(app.handle_key(ch('4')), vec![Effect::LoadStatus]);
 }
 
 #[test]
-fn plan_and_history_show_missing_project_message_instead_of_loading() {
+fn history_shows_missing_project_message_instead_of_loading() {
     let mut app = App::new(None, vec![]);
     let mut terminal = Terminal::new(TestBackend::new(60, 8)).expect("terminal");
-    for (view, key_char) in [(View::Plan, '3'), (View::History, '4')] {
-        app.handle_key(ch(key_char));
-        assert_eq!(app.view, view);
-        terminal
-            .draw(|frame| ui::draw(frame, &mut app))
-            .expect("draw");
-        let text = screen(&terminal);
-        assert!(text.contains("No project selected"), "{text}");
-    }
+    app.handle_key(ch('3'));
+    assert_eq!(app.view, View::History);
+    terminal
+        .draw(|frame| ui::draw(frame, &mut app))
+        .expect("draw");
+    let text = screen(&terminal);
+    assert!(text.contains("No project selected"), "{text}");
 }
 
 #[test]
@@ -671,7 +614,7 @@ fn status_marks_all_projects_kpis_when_global_and_history_keeps_item_label() {
         &mut terminal,
         &mut app,
         &mut f.loader,
-        vec![ch('g'), ch('5'), ch('q')],
+        vec![ch('g'), ch('4'), ch('q')],
     );
     terminal
         .draw(|frame| ui::draw(frame, &mut app))
@@ -684,7 +627,7 @@ fn status_marks_all_projects_kpis_when_global_and_history_keeps_item_label() {
         &mut terminal,
         &mut app,
         &mut f.loader,
-        vec![ch('4'), ch('L'), ch('q')],
+        vec![ch('3'), ch('L'), ch('q')],
     );
     terminal
         .draw(|frame| ui::draw(frame, &mut app))

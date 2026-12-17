@@ -1,6 +1,6 @@
 ---
 name: saispace
-description: Use in any project registered in saispace. Defines how to read and store project memory (replaces engram), the plan (goals and tasks), stack and tech rules through the saispace MCP, and how to add and run verifiable code rules with the `sai` CLI.
+description: Use in any project registered in saispace. Defines how to read and store project memory (replaces engram), stack and tech rules through the saispace MCP, and how to add and run verifiable code rules with the `sai` CLI.
 ---
 
 # saispace
@@ -9,9 +9,9 @@ saispace is the local memory and rules hub. The MCP server `saispace` and the `s
 
 ## Session start
 
-1. `get_project_context` with the project path: open tasks, `stack` with exact versions, and the `tech_rules` that match that stack. Follow those rules.
+1. `get_project_context` with the project path: `stack` with exact versions, and the `tech_rules` that match that stack. Follow those rules.
 2. `memory_context` (defaults to the working directory): an index with the user's preferences, the last session summary and recent memories with short previews. Open what you need with `get_memory`.
-3. Memories are scoped to the project: the registered project containing the path, else its git root. Saving the first memory registers it; `register_project` is only needed for tasks and stack.
+3. Memories are scoped to the project: the registered project containing the path, else its git root. Saving the first memory registers it; `register_project` is only needed for the stack.
 
 From a shell, `sai memory context` prints the same index for the current directory and `sai memory get <id>` opens one memory.
 
@@ -24,7 +24,7 @@ Save only knowledge that is durable and costly to rebuild. Group related conclus
 | Tool | Use |
 |---|---|
 | `save_memory` | `title`, `content` (What, Why, Where, Learned), `kind` (decision, architecture, bugfix, pattern, config, discovery, preference, session_summary, note), `topic_key` for things that evolve. The same `topic_key` in the same project replaces the old memory. `global: true` for cross-project knowledge. |
-| `search_memory` | FTS5 search over memories, project names, tasks and tech rules. Search before asking the user to repeat something. |
+| `search_memory` | FTS5 search over memories, project names and tech rules. Search before asking the user to repeat something. |
 | `get_memory` | Full content of one memory by full or 8-digit short id, with its links. Follow the links before searching again. |
 | `link_memories` | Connect two memories: `related` or `depends_on`. Saving already links memories whose id or `topic_key` the content mentions. |
 | `consolidate_memories` | Merge memories that hold the same knowledge (the pairs `memory_context` lists under `consolidate`). Nothing is deleted: the rest are archived, readable by id, out of the index and search. |
@@ -46,11 +46,10 @@ Save the lesson when it happens, not at the end:
 
 Hooks remind you. `sai setup claude` installs `sai memory context` on SessionStart and `sai memory nudge` on UserPromptSubmit (a reminder when the prompt looks like a correction) and Stop (blocks once per session if there was a correction or 3+ failed tools and nothing was saved). PostToolUse and PostToolUseFailure run the same command to recall lessons whose triggers match the call (once per session each); Stop also names errors that repeated in the session so you save their fix with a trigger. The OpenCode plugin (`sai setup opencode`) adds the reminder on each user message and the recall after each tool call.
 
-## Plan and stack
+## Stack
 
 | Item | Tool |
 |---|---|
-| Plan | `get_active_plan` when starting work. Goals (`create_goal`, `update_goal`) are milestones with a short "done when" `criteria`; tasks (`create_task` with `goal_id`, `update_task`/`complete_task`) are their executable steps. Record only milestones and steps that matter across sessions, not ephemeral micro-steps. Complete a goal with `update_goal` once every task is done. |
 | Stack | `get_project_context` re-detects it from the manifests on every call. Never type versions by hand. |
 | Rules about a technology | `upsert_tech_rule`: one short sentence per dependency name and optional version prefix (`tauri`, `2`). |
 

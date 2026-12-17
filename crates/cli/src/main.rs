@@ -30,7 +30,6 @@ mod link;
 mod memory;
 mod migrate;
 mod nudge;
-mod plan;
 mod recall;
 mod rules;
 mod secret;
@@ -121,11 +120,6 @@ enum Command {
     #[command(about = "Import memory from other tools")]
     #[command(subcommand)]
     Import(ImportCommand),
-    #[command(about = "Two-level project plan: goals and tasks")]
-    Plan {
-        #[command(subcommand)]
-        command: Option<plan::PlanCommand>,
-    },
     #[command(about = "Stored secrets: agents use them with permission, never seeing their value")]
     #[command(subcommand)]
     Secret(secret::SecretCommand),
@@ -151,7 +145,7 @@ enum Command {
         visible_alias = "update"
     )]
     Upgrade(upgrade::UpgradeArgs),
-    #[command(about = "Browse memories, the plan, history and status in the terminal (read-only)")]
+    #[command(about = "Browse memories, history and status in the terminal (read-only)")]
     Tui(tui::TuiArgs),
 }
 
@@ -227,7 +221,6 @@ fn main() -> ExitCode {
         Command::Import(ImportCommand::ClaudeCode(args)) => {
             memory::run(memory::MemoryCommand::ImportClaudeCode(args)).map(|()| ExitCode::SUCCESS)
         }
-        Command::Plan { command } => plan::run(command.as_ref()).map(|()| ExitCode::SUCCESS),
         Command::Secret(cmd) => secret::run(cmd),
         Command::Skills(SkillsCommand::Sync(args)) => skills::run(&args),
         Command::Setup(cmd) => setup::run(&cmd),

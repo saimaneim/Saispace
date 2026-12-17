@@ -4,8 +4,7 @@
 use crate::TuiError;
 use crate::app::{Detail, KpiValue, PendingConflict, StatusInfo};
 use saispace_core::{
-    CoreError, CoreResult, Db, Memory, MemoryScope, Plan, PlanFilter, Project, SearchKind,
-    TechRule, TimelineDay,
+    CoreError, CoreResult, Db, Memory, MemoryScope, Project, SearchKind, TechRule, TimelineDay,
 };
 use std::path::{Path, PathBuf};
 use tokio::runtime::Runtime;
@@ -158,16 +157,6 @@ impl Loader {
                 timeline,
             })
         })
-    }
-
-    /// The project's plan with the default filter: active goals only.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the plan cannot be loaded.
-    pub fn plan(&self, project_id: Uuid) -> CoreResult<Plan> {
-        self.runtime
-            .block_on(self.db.get_plan(project_id, PlanFilter::default()))
     }
 
     /// The project's full history grouped by day.

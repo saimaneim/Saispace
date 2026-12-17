@@ -1,10 +1,9 @@
 use chrono::{NaiveDate, Utc};
 use saispace_core::git_history::REPO_ENV_VARS;
 use saispace_core::models::{
-    CreateGoalInput, CreateProjectInput, GoalStatus, MemoryKind, SaveMemoryInput, TaskStatus,
-    TimelineDay, TimelineItem, TimelineKind, UpdateGoalInput, UpdateTaskInput,
+    CreateProjectInput, MemoryKind, SaveMemoryInput, TimelineDay, TimelineItem, TimelineKind,
 };
-use saispace_core::{CoreError, Db, short_id};
+use saispace_core::{CoreError, Db};
 use std::path::Path;
 use std::process::Command;
 use uuid::Uuid;
@@ -62,9 +61,8 @@ fn titled<'a>(day: &'a TimelineDay, title: &str) -> &'a TimelineItem {
 }
 
 /// Main line: a direct commit, a merged PR (with a hidden branch commit), a
-/// squashed PR, a sync merge, a commit naming a task by short id and an
-/// annotated release tag.
-fn build_repo(dir: &Path, task_ref: &str) {
+/// squashed PR, a sync merge, a direct commit and an annotated release tag.
+fn build_repo(dir: &Path) {
     let d1 = "2026-11-01T10:00:00Z";
     let d2 = "2026-11-02T10:00:00Z";
     let d3 = "2026-11-03T12:00:00Z";
@@ -120,17 +118,12 @@ fn build_repo(dir: &Path, task_ref: &str) {
             "Merge branch 'sync' into main",
         ],
     );
-    commit_file(
-        dir,
-        d3,
-        "tidy.rs",
-        &["refactor: tidy modules", &format!("Task {task_ref}")],
-    );
+    commit_file(dir, d3, "tidy.rs", &["refactor: tidy modules"]);
     git(dir, d3, &["tag", "-a", "v0.1.0", "-m", "Primera beta"]);
 }
 
-/// A project at `dir` with a goal of one task and an unrelated goal.
-async fn seed_plan(db: &Db, dir: &Path) -> (Uuid, Uuid, Uuid) {
+/// A project at `dir` with a decision and a plain note.
+async fn seed_project(db: &Db, dir: &Path) -> Uuid {
     let project = db
         .create_project(CreateProjectInput {
             name: "facturas".to_string(),
@@ -138,54 +131,12 @@ async fn seed_plan(db: &Db, dir: &Path) -> (Uuid, Uuid, Uuid) {
         })
         .await
         .expect("create project");
-
-    let created = db
-        .create_goal_with_tasks(
-            project.id,
-            "Exportar facturas en PDF".to_string(),
-            Some("Cada factura se descarga en PDF".to_string()),
-            &["Generar el PDF de cada factura".to_string()],
-        )
-        .await
-        .expect("create goal");
-    db.create_goal(CreateGoalInput {
-        project_id: project.id,
-        title: "Cobros recurrentes".to_string(),
-        criteria: None,
-        tasks: vec![],
-    })
-    .await
-    .expect("second goal");
-
-    (project.id, created.goal.id, created.tasks[0].id)
-}
-
-/// Completes the task and its goal, and records a decision and a note.
-async fn finish_plan(db: &Db, project_id: Uuid, goal_id: Uuid, task_id: Uuid) {
-    db.update_task(
-        task_id,
-        UpdateTaskInput {
-            status: Some(TaskStatus::Done),
-            ..UpdateTaskInput::default()
-        },
-    )
-    .await
-    .expect("complete task");
-    db.update_goal(
-        goal_id,
-        UpdateGoalInput {
-            status: Some(GoalStatus::Completed),
-            ..UpdateGoalInput::default()
-        },
-    )
-    .await
-    .expect("complete goal");
     for (kind, title) in [
         (MemoryKind::Decision, "Generar los PDF con Typst"),
         (MemoryKind::Note, "Nota suelta"),
     ] {
         db.save_memory(SaveMemoryInput {
-            project_id: Some(project_id),
+            project_id: Some(project.id),
             project_name: None,
             kind,
             title: title.to_string(),
@@ -195,19 +146,19 @@ async fn finish_plan(db: &Db, project_id: Uuid, goal_id: Uuid, task_id: Uuid) {
         .await
         .expect("save memory");
     }
+    project.id
 }
 
 /// Builds a repo whose main line mixes a merged PR, a squashed PR, a sync
-/// merge, a direct commit and an annotated release tag, plus a plan with a
-/// finished goal, and checks the timeline reads like a changelog.
+/// merge, a direct commit and an annotated release tag, plus a decision, and
+/// checks the timeline reads like a changelog.
 #[tokio::test]
-async fn timeline_mixes_plan_and_first_parent_git_history() {
+async fn timeline_mixes_decisions_and_first_parent_git_history() {
     let repo = tempfile::tempdir().expect("tempdir");
     let dir = repo.path();
     let db = setup_db().await;
-    let (project_id, goal_id, task_id) = seed_plan(&db, dir).await;
-    build_repo(dir, &short_id(task_id));
-    finish_plan(&db, project_id, goal_id, task_id).await;
+    let project_id = seed_project(&db, dir).await;
+    build_repo(dir);
 
     let days = db
         .project_timeline(project_id, &Utc)
@@ -221,20 +172,11 @@ async fn timeline_mixes_plan_and_first_parent_git_history() {
         vec![today.as_str(), "2026-11-03", "2026-11-02", "2026-11-01"]
     );
 
-    let plan_day = &days[0];
-    let goal = titled(plan_day, "Exportar facturas en PDF");
-    assert_eq!(goal.kind, TimelineKind::GoalCompleted);
-    assert_eq!(
-        goal.detail.as_deref(),
-        Some("Cada factura se descarga en PDF")
-    );
-    let done = titled(plan_day, "Generar el PDF de cada factura");
-    assert_eq!(done.kind, TimelineKind::TaskCompleted);
-    assert_eq!(done.goal.as_deref(), Some("Exportar facturas en PDF"));
-    let decision = titled(plan_day, "Generar los PDF con Typst");
+    let today_items = &days[0];
+    let decision = titled(today_items, "Generar los PDF con Typst");
     assert_eq!(decision.kind, TimelineKind::Memory);
     assert_eq!(decision.label.as_deref(), Some("Decision"));
-    assert!(plan_day.items.iter().all(|i| i.title != "Nota suelta"));
+    assert!(today_items.items.iter().all(|i| i.title != "Nota suelta"));
 
     let release_day = day(&days, "2026-11-03");
     let titles: Vec<&str> = release_day.items.iter().map(|i| i.title.as_str()).collect();
@@ -254,14 +196,8 @@ async fn timeline_mixes_plan_and_first_parent_git_history() {
         Some("https://github.com/acme/facturas/pull/3")
     );
     assert_eq!(fix.files, vec!["totals.rs"]);
-    assert_eq!(fix.goal, None);
     let tidy = titled(release_day, "Tidy modules");
     assert_eq!(tidy.label.as_deref(), Some("Internal"));
-    assert_eq!(
-        tidy.goal.as_deref(),
-        Some("Exportar facturas en PDF"),
-        "an explicit task id ties the commit to its goal"
-    );
     let tidy_hash = tidy.hash.as_deref().expect("hash");
     assert_eq!(tidy_hash.len(), 7);
     assert!(tidy.link.as_deref().is_some_and(|l| l.starts_with(&format!(
@@ -275,11 +211,6 @@ async fn timeline_mixes_plan_and_first_parent_git_history() {
     assert_eq!(merged.label.as_deref(), Some("New"));
     assert_eq!(merged.pr, Some(2));
     assert_eq!(merged.files, vec!["export.rs"]);
-    assert_eq!(
-        merged.goal.as_deref(),
-        Some("Exportar facturas en PDF"),
-        "shared words tie the PR to the goal"
-    );
 
     let first = day(&days, "2026-11-01");
     assert_eq!(first.items[0].label.as_deref(), Some("Maintenance"));
@@ -287,7 +218,7 @@ async fn timeline_mixes_plan_and_first_parent_git_history() {
 }
 
 #[tokio::test]
-async fn timeline_without_git_shows_plan_and_unknown_project_fails() {
+async fn timeline_without_git_shows_decisions_and_unknown_project_fails() {
     let folder = tempfile::tempdir().expect("tempdir");
     let db = setup_db().await;
     let project = db
@@ -297,19 +228,16 @@ async fn timeline_without_git_shows_plan_and_unknown_project_fails() {
         })
         .await
         .expect("create project");
-    let created = db
-        .create_goal_with_tasks(project.id, "Lanzar".to_string(), None, &[])
-        .await
-        .expect("goal");
-    db.update_goal(
-        created.goal.id,
-        UpdateGoalInput {
-            status: Some(GoalStatus::Completed),
-            ..UpdateGoalInput::default()
-        },
-    )
+    db.save_memory(SaveMemoryInput {
+        project_id: Some(project.id),
+        project_name: None,
+        kind: MemoryKind::Decision,
+        title: "Lanzar".to_string(),
+        content: "What: x".to_string(),
+        topic_key: None,
+    })
     .await
-    .expect("complete goal");
+    .expect("decision");
 
     let days = db
         .project_timeline(project.id, &Utc)
@@ -317,7 +245,7 @@ async fn timeline_without_git_shows_plan_and_unknown_project_fails() {
         .expect("timeline");
     assert_eq!(days.len(), 1);
     assert_eq!(days[0].items.len(), 1);
-    assert_eq!(days[0].items[0].kind, TimelineKind::GoalCompleted);
+    assert_eq!(days[0].items[0].kind, TimelineKind::Memory);
 
     let missing = db.project_timeline(Uuid::now_v7(), &Utc).await;
     assert!(matches!(missing, Err(CoreError::NotFound { .. })));

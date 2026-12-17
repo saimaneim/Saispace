@@ -35,15 +35,11 @@ remains the source of truth for property types and defaults.
 
 | Tool | Purpose | Required input | Response | Errors |
 | --- | --- | --- | --- | --- |
-| `complete_task` | Mark a task done and return its goal progress. | `id` | `TaskUpdateView`: task fields plus optional `goal {id, done, total, goal_done}` and `hint`. | Unknown/ambiguous id, database error. |
 | `consolidate_memories` | Merge two or more memories of one project; the survivor keeps links and triggers, the rest are archived. | `ids`, `title`, `content` | `{id, topic_key, archived: [<short id>...]}`. | Fewer than two ids, mixed projects, unknown id, invalid kind. |
-| `create_goal` | Create a goal and its initial tasks in one transaction. | `title` | `GoalView`: `id`, `title`, `status`, optional `criteria`, `tasks`. | Missing project resolution, invalid project id. |
-| `create_task` | Create a task under a project or goal. | `title` | `Task`: id, project, title, status, priority, timestamps. | Missing project/goal, unknown goal id. |
 | `delete_memory` | Permanently delete a memory. | `id` | `{deleted: "<short id>"}`. | Unknown/ambiguous id, database error. |
 | `doctor` | Read-only health check of the database, index, vault key and agents. | none | `DoctorReport` JSON (paths, sizes, checks, agent status). | Database open error. |
-| `get_active_plan` | Goals with progress and pending tasks, loose tasks, latest session and recent memories. | none | `ActivePlanView`: optional `project`, `goals`, `loose_tasks`, `memory`. | Project resolution error. |
 | `get_memory` | Full memory with links and triggers. | `id` | `MemoryView`: id, kind, title, content, optional topic/project/archive, links, triggers. | Unknown/ambiguous id. |
-| `get_project_context` | Project details, open tasks, re-detected stack and tech rules. | none | `ProjectContextResponse`: `project`, `open_tasks`, `stack`, `tech_rules`. | Missing project resolution. |
+| `get_project_context` | Project details, re-detected stack and tech rules. | none | `ProjectContextResponse`: `project`, `stack`, `tech_rules`. | Missing project resolution. |
 | `link_memories` | Link two memories as `related` (default) or `depends_on`. | `from`, `to` | `{from, to, relation, added}` (short ids). | Unknown id, self-link, invalid relation, database constraint. |
 | `list_projects` | List every registered project. | none | Array of `Project`. | Database error. |
 | `list_secrets` | List stored secret names (never values) and this agent's access. | none | `{agent, secrets: [...], usage}`. | Vault/database error. |
@@ -56,8 +52,6 @@ remains the source of truth for property types and defaults.
 | `save_memory` | Save durable knowledge; same `topic_key` in the same scope updates. | `title`, `content` | `{id, action, topic_key?, pinned, triggers, linked?, similar?, hint?}`. | Invalid kind, unknown project, unknown `supersedes`, invalid expiry. |
 | `search_memory` | FTS5 search over memories, project names, tasks and rules; current project plus global by default. | `query` | Array of hits `{kind, id, title, snippet}`. | Empty query, database/FTS error. |
 | `tidy_memories` | Plan (or apply) duplicate merges, stale memories, surplus sessions and orphans. | none | `TidyView`: planned/applied summaries and item lists. | Project resolution error, apply failure. |
-| `update_goal` | Complete, reactivate, archive or rename a goal, or change its criteria. | `id` | `GoalView`. | Unknown/ambiguous id, invalid status. |
-| `update_task` | Change a task's status, priority or title and return goal progress. | `task_id` | `TaskUpdateView`. | Unknown/ambiguous id, invalid status/priority. |
 | `upsert_tech_rule` | Create or replace a rule for a technology and optional version prefix. | `technology`, `rule` | `TechRule`. | Empty fields, database error. |
 
 ## Errors at a glance

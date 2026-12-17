@@ -38,9 +38,7 @@ struct TimelineDayView {
 
 fn timeline_line(item: &TimelineItem) -> String {
     let kind = match item.kind {
-        TimelineKind::GoalCompleted => "goal",
         TimelineKind::Release => "release",
-        TimelineKind::TaskCompleted => "task",
         TimelineKind::Commit => "commit",
         TimelineKind::Memory => "decision",
     };

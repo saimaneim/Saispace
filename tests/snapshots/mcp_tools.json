@@ -1,21 +1,5 @@
 [
   {
-    "name": "complete_task",
-    "description": "Mark a task done (full or short id); returns its goal's progress. Complete the goal with update_goal when every task is done",
-    "inputSchema": {
-      "properties": {
-        "id": {
-          "description": "Full id or the 8-digit short id shown in the plan.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "type": "object"
-    }
-  },
-  {
     "name": "consolidate_memories",
     "description": "Merge 2+ memories of one project (or all global) that hold the same knowledge: the survivor gets your merged title/content, their links and triggers; the rest are archived (still readable by id)",
     "inputSchema": {
@@ -57,103 +41,6 @@
     }
   },
   {
-    "name": "create_goal",
-    "description": "Create a goal and its tasks in one call; criteria is the short \"done when\". Only milestones that matter across sessions",
-    "inputSchema": {
-      "properties": {
-        "project_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "path": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "title": {
-          "type": "string"
-        },
-        "criteria": {
-          "description": "Short \"done when\" description.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "tasks": {
-          "description": "Initial task breakdown, created with the goal in one transaction.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": []
-        }
-      },
-      "required": [
-        "title"
-      ],
-      "type": "object"
-    }
-  },
-  {
-    "name": "create_task",
-    "description": "Create a task (project_id, path, or goal_id). Only steps that matter across sessions",
-    "inputSchema": {
-      "required": [
-        "title"
-      ],
-      "$defs": {
-        "TaskPriorityParam": {
-          "type": "string",
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "urgent"
-          ]
-        }
-      },
-      "type": "object",
-      "properties": {
-        "project_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "path": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "title": {
-          "type": "string"
-        },
-        "priority": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskPriorityParam"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "goal_id": {
-          "description": "Id (full or short) of the goal this task belongs to; it supplies the\nproject when `project_id`/`path` are absent.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    }
-  },
-  {
     "name": "delete_memory",
     "description": "Delete a memory that turned out to be wrong",
     "inputSchema": {
@@ -185,27 +72,6 @@
     }
   },
   {
-    "name": "get_active_plan",
-    "description": "Active plan in one call (project_id, path or working directory): goals with progress and pending tasks, tasks without a goal, latest session summary and recent memory titles. Call it when starting work",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "project_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "path": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    }
-  },
-  {
     "name": "get_memory",
     "description": "Full memory by id (full or 8-digit short id) with its links and triggers: follow links instead of searching again",
     "inputSchema": {
@@ -223,7 +89,7 @@
   },
   {
     "name": "get_project_context",
-    "description": "Project details, open tasks, the stack (re-detected from manifests) and its tech rules, by project_id or path",
+    "description": "Project details, the stack (re-detected from manifests) and its tech rules, by project_id or path",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -587,117 +453,6 @@
           "type": [
             "boolean",
             "null"
-          ]
-        }
-      }
-    }
-  },
-  {
-    "name": "update_goal",
-    "description": "Complete, reactivate, archive or rename a goal, or change its criteria (full or short id)",
-    "inputSchema": {
-      "required": [
-        "id"
-      ],
-      "$defs": {
-        "GoalStatusParam": {
-          "type": "string",
-          "enum": [
-            "active",
-            "completed",
-            "archived"
-          ]
-        }
-      },
-      "type": "object",
-      "properties": {
-        "id": {
-          "description": "Full id or the 8-digit short id shown in the plan.",
-          "type": "string"
-        },
-        "status": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/GoalStatusParam"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "title": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "criteria": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    }
-  },
-  {
-    "name": "update_task",
-    "description": "Update a task's status, priority or title (full or short id); returns its goal's progress",
-    "inputSchema": {
-      "required": [
-        "task_id"
-      ],
-      "$defs": {
-        "TaskStatusParam": {
-          "type": "string",
-          "enum": [
-            "todo",
-            "in_progress",
-            "blocked",
-            "done",
-            "cancelled"
-          ]
-        },
-        "TaskPriorityParam": {
-          "type": "string",
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "urgent"
-          ]
-        }
-      },
-      "type": "object",
-      "properties": {
-        "task_id": {
-          "description": "Full id or the 8-digit short id shown in the plan.",
-          "type": "string"
-        },
-        "title": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "status": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskStatusParam"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "priority": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskPriorityParam"
-            },
-            {
-              "type": "null"
-            }
           ]
         }
       }

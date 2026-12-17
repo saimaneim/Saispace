@@ -1,21 +1,14 @@
-//! Builds a project's readable history from the plan, recorded decisions and
-//! the git log. Everything is deterministic: no network, no AI.
+//! Builds a project's readable history from recorded decisions and the git
+//! log. Everything is deterministic: no network, no AI.
 
-use crate::db::memory_graph::short_id;
 use crate::git_history::{GitCommit, GitHistory, GitTag};
-use crate::models::{
-    Goal, GoalStatus, MemoryKind, Task, TaskStatus, TimelineDay, TimelineItem, TimelineKind,
-};
+use crate::models::{MemoryKind, TimelineDay, TimelineItem, TimelineKind};
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
-use std::collections::{BTreeMap, BTreeSet};
-use uuid::Uuid;
 
 /// Commits read from git per request; older ones stay out of the timeline.
 pub const COMMIT_LIMIT: usize = 300;
 const MAX_FILES: usize = 40;
 const MAX_DETAIL_CHARS: usize = 800;
-/// Shared significant words needed to tie a commit to a goal by its text.
-const MIN_SHARED_WORDS: usize = 2;
 
 /// A recorded memory worth showing next to the changes (decisions and
 /// architecture notes).
@@ -29,8 +22,6 @@ pub struct TimelineMemory {
 /// Everything the timeline is built from.
 #[derive(Debug, Clone, Default)]
 pub struct TimelineSources {
-    pub goals: Vec<Goal>,
-    pub tasks: Vec<Task>,
     pub memories: Vec<TimelineMemory>,
     pub git: GitHistory,
 }
@@ -118,99 +109,6 @@ pub fn parse_commit_title(subject: &str) -> CommitTitle {
     }
 }
 
-fn fold_char(c: char) -> char {
-    match c {
-        'á' | 'à' | 'ä' | 'â' => 'a',
-        'é' | 'è' | 'ë' | 'ê' => 'e',
-        'í' | 'ì' | 'ï' | 'î' => 'i',
-        'ó' | 'ò' | 'ö' | 'ô' => 'o',
-        'ú' | 'ù' | 'ü' | 'û' => 'u',
-        'ñ' => 'n',
-        other => other,
-    }
-}
-
-const STOPWORDS: &[&str] = &[
-    "para", "como", "esta", "este", "estos", "desde", "sobre", "entre", "cada", "todo", "todos",
-    "pero", "tras", "hacer", "nuevo", "nueva", "with", "from", "into", "that", "this", "when",
-    "then", "them", "also", "make", "more", "only", "each", "they", "have", "will",
-];
-
-/// Lowercased, accent-folded words of 4+ letters, with a plural `s` removed,
-/// so "Exportar facturas" and "export factura" share "factura".
-fn significant_words(text: &str) -> BTreeSet<String> {
-    text.to_lowercase()
-        .chars()
-        .map(fold_char)
-        .collect::<String>()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| word.len() >= 4 && !word.chars().all(|c| c.is_ascii_digit()))
-        .filter(|word| !STOPWORDS.contains(word))
-        .map(|word| {
-            if word.len() > 4 && word.ends_with('s') {
-                word[..word.len() - 1].to_string()
-            } else {
-                word.to_string()
-            }
-        })
-        .collect()
-}
-
-struct GoalMatcher<'a> {
-    goal: &'a Goal,
-    ids: Vec<String>,
-    word_sets: Vec<BTreeSet<String>>,
-}
-
-fn goal_matchers<'a>(goals: &'a [Goal], tasks: &[Task]) -> Vec<GoalMatcher<'a>> {
-    goals
-        .iter()
-        .filter(|goal| goal.status != GoalStatus::Archived)
-        .map(|goal| {
-            let goal_tasks: Vec<&Task> = tasks
-                .iter()
-                .filter(|task| task.goal_id == Some(goal.id))
-                .collect();
-            let mut ids = vec![short_id(goal.id)];
-            ids.extend(goal_tasks.iter().map(|task| short_id(task.id)));
-            let mut word_sets = vec![significant_words(&goal.title)];
-            word_sets.extend(goal_tasks.iter().map(|task| significant_words(&task.title)));
-            GoalMatcher {
-                goal,
-                ids,
-                word_sets,
-            }
-        })
-        .collect()
-}
-
-/// The goal a commit most likely advanced: an explicit goal or task short id
-/// in the message wins; otherwise the goal (or one of its tasks) sharing the
-/// most significant words with the subject, if at least two.
-fn match_goal<'a>(matchers: &[GoalMatcher<'a>], message: &str, subject: &str) -> Option<&'a Goal> {
-    let lowered = message.to_lowercase();
-    if let Some(explicit) = matchers
-        .iter()
-        .find(|m| m.ids.iter().any(|id| lowered.contains(id.as_str())))
-    {
-        return Some(explicit.goal);
-    }
-    let words = significant_words(subject);
-    matchers
-        .iter()
-        .filter_map(|m| {
-            let shared = m
-                .word_sets
-                .iter()
-                .map(|set| set.intersection(&words).count())
-                .max()
-                .unwrap_or(0);
-            (shared >= MIN_SHARED_WORDS).then_some((shared, m.goal))
-        })
-        .max_by(|(a, ga), (b, gb)| a.cmp(b).then(gb.position.cmp(&ga.position)))
-        .map(|(_, goal)| goal)
-}
-
 fn truncate_chars(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
@@ -246,7 +144,6 @@ fn item(kind: TimelineKind, at: DateTime<Utc>, title: String) -> TimelineItem {
         title,
         detail: None,
         label: None,
-        goal: None,
         link: None,
         hash: None,
         pr: None,
@@ -258,11 +155,7 @@ fn item(kind: TimelineKind, at: DateTime<Utc>, title: String) -> TimelineItem {
 /// `Merge pull request #12 from owner/branch` keeps the PR title from the
 /// body; `Merge branch 'x' into y` and remote-tracking merges are syncs, not
 /// changes, and are skipped.
-fn commit_item(
-    commit: &GitCommit,
-    web_url: Option<&str>,
-    matchers: &[GoalMatcher<'_>],
-) -> Option<TimelineItem> {
+fn commit_item(commit: &GitCommit, web_url: Option<&str>) -> Option<TimelineItem> {
     let subject = commit.subject.as_str();
     let mut body = commit.body.as_str();
     let (parsed, merged_pr) = if let Some(rest) = subject.strip_prefix("Merge pull request #") {
@@ -293,12 +186,6 @@ fn commit_item(
         .and_then(commit_label)
         .map(str::to_string);
     entry.detail = clean_body(body);
-    entry.goal = match_goal(
-        matchers,
-        &format!("{subject}\n{}", commit.body),
-        &format!("{} {}", parsed.scope.unwrap_or_default(), parsed.title),
-    )
-    .map(|goal| goal.title.clone());
     entry.link = web_url.map(|base| match pr {
         Some(number) => format!("{base}/pull/{number}"),
         None => format!("{base}/commit/{}", commit.hash),
@@ -330,32 +217,9 @@ fn memory_label(kind: MemoryKind) -> &'static str {
 /// Days are calendar days in `tz`.
 #[must_use]
 pub fn build_timeline<Tz: TimeZone>(sources: &TimelineSources, tz: &Tz) -> Vec<TimelineDay> {
-    let goal_titles: BTreeMap<Uuid, &str> = sources
-        .goals
-        .iter()
-        .map(|goal| (goal.id, goal.title.as_str()))
-        .collect();
-    let matchers = goal_matchers(&sources.goals, &sources.tasks);
     let web_url = sources.git.web_url.as_deref();
 
     let mut items: Vec<TimelineItem> = Vec::new();
-    for goal in &sources.goals {
-        if let (GoalStatus::Completed, Some(at)) = (goal.status, goal.completed_at) {
-            let mut entry = item(TimelineKind::GoalCompleted, at, goal.title.clone());
-            entry.detail.clone_from(&goal.criteria);
-            items.push(entry);
-        }
-    }
-    for task in &sources.tasks {
-        if let (TaskStatus::Done, Some(at)) = (task.status, task.completed_at) {
-            let mut entry = item(TimelineKind::TaskCompleted, at, task.title.clone());
-            entry.goal = task
-                .goal_id
-                .and_then(|id| goal_titles.get(&id))
-                .map(|title| (*title).to_string());
-            items.push(entry);
-        }
-    }
     for memory in &sources.memories {
         let mut entry = item(
             TimelineKind::Memory,
@@ -377,7 +241,7 @@ pub fn build_timeline<Tz: TimeZone>(sources: &TimelineSources, tz: &Tz) -> Vec<T
             .git
             .commits
             .iter()
-            .filter_map(|commit| commit_item(commit, web_url, &matchers)),
+            .filter_map(|commit| commit_item(commit, web_url)),
     );
 
     items.sort_by(|a, b| b.at.cmp(&a.at).then(a.kind.cmp(&b.kind)));
@@ -423,13 +287,5 @@ mod tests {
         let body = "* feat: a\n\n* fix: b\n\n---------\n\nCo-authored-by: X <x@y.z>\n";
         assert_eq!(clean_body(body).as_deref(), Some("* feat: a\n* fix: b"));
         assert_eq!(clean_body("\n\n"), None);
-    }
-
-    #[test]
-    fn words_fold_accents_and_plurals() {
-        let words = significant_words("Exportación de facturas en PDF");
-        assert!(words.contains("exportacion"));
-        assert!(words.contains("factura"));
-        assert!(!words.contains("de"));
     }
 }

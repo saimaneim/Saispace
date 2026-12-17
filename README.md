@@ -5,7 +5,7 @@ One SQLite database, no daemon, no account and no API key in the hot path.
 
 Four interfaces over the same data:
 
-- **`sai`** — CLI for memories, `sai check`, goals and tasks, KPIs, benchmarks and stored secrets.
+- **`sai`** — CLI for memories, `sai check`, KPIs, benchmarks and stored secrets.
 - **`saispace-mcp`** — MCP server over stdio, so any agent can read and write the same memory.
 - **`sai tui`** — read-only terminal browser for memories, links, plan, history and status (EN/ES).
 - **Desktop app** — Tauri 2 application over the same database.

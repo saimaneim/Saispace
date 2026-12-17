@@ -9,8 +9,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph, Wrap};
 use saispace_core::{
-    GoalStatus, LinkDirection, MemoryKind, Plan, TaskStatus, TechRule, TimelineDay, TimelineItem,
-    TimelineKind, short_id,
+    LinkDirection, MemoryKind, TechRule, TimelineDay, TimelineItem, TimelineKind, short_id,
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -59,40 +58,10 @@ pub fn kind_label(kind: MemoryKind, lang: Lang) -> &'static str {
     }
 }
 
-fn goal_label(status: GoalStatus, lang: Lang) -> &'static str {
-    match (status, lang) {
-        (GoalStatus::Active, Lang::En) => "active",
-        (GoalStatus::Active, Lang::Es) => "activo",
-        (GoalStatus::Completed, Lang::En) => "completed",
-        (GoalStatus::Completed, Lang::Es) => "completado",
-        (GoalStatus::Archived, Lang::En) => "archived",
-        (GoalStatus::Archived, Lang::Es) => "archivado",
-    }
-}
-
-fn task_label(status: TaskStatus, lang: Lang) -> &'static str {
-    match (status, lang) {
-        (TaskStatus::Todo, Lang::En) => "todo",
-        (TaskStatus::Todo, Lang::Es) => "pendiente",
-        (TaskStatus::InProgress, Lang::En) => "in progress",
-        (TaskStatus::InProgress, Lang::Es) => "en curso",
-        (TaskStatus::Blocked, Lang::En) => "blocked",
-        (TaskStatus::Blocked, Lang::Es) => "bloqueada",
-        (TaskStatus::Done, Lang::En) => "done",
-        (TaskStatus::Done, Lang::Es) => "hecha",
-        (TaskStatus::Cancelled, Lang::En) => "cancelled",
-        (TaskStatus::Cancelled, Lang::Es) => "cancelada",
-    }
-}
-
 fn timeline_label(kind: TimelineKind, lang: Lang) -> &'static str {
     match (kind, lang) {
-        (TimelineKind::GoalCompleted, Lang::En) => "goal",
-        (TimelineKind::GoalCompleted, Lang::Es) => "objetivo",
         (TimelineKind::Release, Lang::En) => "release",
         (TimelineKind::Release, Lang::Es) => "versión",
-        (TimelineKind::TaskCompleted, Lang::En) => "task",
-        (TimelineKind::TaskCompleted, Lang::Es) => "tarea",
         (TimelineKind::Commit, Lang::En) => "change",
         (TimelineKind::Commit, Lang::Es) => "cambio",
         (TimelineKind::Memory, Lang::En) => "memory",
@@ -155,10 +124,6 @@ pub fn kpi_label(name: &str, lang: Lang) -> &'static str {
         ("saves_7d", Lang::Es) => "Guardadas (7d)",
         ("agents_active_7d", Lang::En) => "Active agents (7d)",
         ("agents_active_7d", Lang::Es) => "Agentes activos (7d)",
-        ("open_tasks", Lang::En) => "Open plan tasks",
-        ("open_tasks", Lang::Es) => "Tareas abiertas",
-        ("tasks_completed_7d", Lang::En) => "Tasks completed (7d)",
-        ("tasks_completed_7d", Lang::Es) => "Tareas completadas (7d)",
         ("index_bytes", Lang::En) => "Index size",
         ("index_bytes", Lang::Es) => "Tamaño del índice",
         ("corrections_7d", Lang::En) => "Corrections (7d)",
@@ -190,10 +155,6 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     match app.view {
         View::Memories => draw_list(frame, body, app),
         View::Detail => draw_detail(frame, body, app),
-        View::Plan => {
-            let text = plan_text(app.plan.as_ref(), app.project.is_some(), app.lang);
-            render_scroll(frame, body, text, &mut app.plan_scroll);
-        }
         View::History => {
             let text = history_text(app.history.as_deref(), app.project.is_some(), app.lang);
             render_scroll(frame, body, text, &mut app.history_scroll);
@@ -411,72 +372,6 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &mut App) {
     render_scroll(frame, area, text, &mut app.detail_scroll);
 }
 
-fn plan_text(plan: Option<&Plan>, has_project: bool, lang: Lang) -> Text<'static> {
-    if !has_project {
-        return Text::from(Line::styled(
-            tr(lang, "No project selected", "Ningún proyecto seleccionado"),
-            dim(),
-        ));
-    }
-    let Some(plan) = plan else {
-        return Text::from(Line::styled(tr(lang, "Loading…", "Cargando…"), dim()));
-    };
-    let mut lines = vec![heading(tr(lang, "Goals", "Objetivos"))];
-    if plan.goals.is_empty() {
-        lines.push(Line::styled(tr(lang, "No goals", "Sin objetivos"), dim()));
-    }
-    for item in &plan.goals {
-        lines.push(Line::from(vec![
-            Span::styled(
-                format!("  [{}] ", goal_label(item.goal.status, lang)),
-                dim(),
-            ),
-            Span::raw(item.goal.title.clone()),
-            Span::styled(format!("  {}/{}", item.done, item.total), dim()),
-        ]));
-        if let Some(criteria) = &item.goal.criteria {
-            lines.push(Line::styled(
-                format!("    {}: {criteria}", tr(lang, "criteria", "criterio")),
-                dim(),
-            ));
-        }
-        for task in &item.tasks {
-            lines.push(task_line(task.status, &task.title, lang));
-        }
-    }
-    lines.push(Line::raw(""));
-    lines.push(heading(tr(lang, "Unattached tasks", "Tareas sin objetivo")));
-    if plan.loose_tasks.is_empty() {
-        lines.push(Line::styled(
-            tr(lang, "No unattached tasks", "Sin tareas sueltas"),
-            dim(),
-        ));
-    }
-    for task in &plan.loose_tasks {
-        lines.push(task_line(task.status, &task.title, lang));
-    }
-    Text::from(lines)
-}
-
-fn task_line(status: TaskStatus, title: &str, lang: Lang) -> Line<'static> {
-    let (mark, style) = match status {
-        TaskStatus::Done => ("[x]", dim()),
-        TaskStatus::Cancelled => ("[-]", dim()),
-        TaskStatus::Todo | TaskStatus::InProgress | TaskStatus::Blocked => ("[ ]", Style::new()),
-    };
-    let status_note = match status {
-        TaskStatus::Todo | TaskStatus::Done | TaskStatus::Cancelled => String::new(),
-        TaskStatus::InProgress | TaskStatus::Blocked => {
-            format!(" ({})", task_label(status, lang))
-        }
-    };
-    Line::from(vec![
-        Span::styled(format!("    {mark} "), style),
-        Span::styled(title.to_string(), style),
-        Span::styled(status_note, dim()),
-    ])
-}
-
 fn history_text(history: Option<&[TimelineDay]>, has_project: bool, lang: Lang) -> Text<'static> {
     if !has_project {
         return Text::from(Line::styled(
@@ -498,14 +393,10 @@ fn history_text(history: Option<&[TimelineDay]>, has_project: bool, lang: Lang) 
         ));
         for item in &day.items {
             let label = timeline_item_label(item, lang);
-            let mut spans = vec![
+            lines.push(Line::from(vec![
                 Span::styled(format!("  {label:<12}"), dim()),
                 Span::raw(item.title.clone()),
-            ];
-            if let Some(goal) = &item.goal {
-                spans.push(Span::styled(format!("  · {goal}"), dim()));
-            }
-            lines.push(Line::from(spans));
+            ]));
         }
     }
     Text::from(lines)
@@ -644,10 +535,10 @@ fn hints(app: &App) -> &'static str {
         (Lang::Es, Mode::Normal, View::Detail) => {
             "j/k scroll · c copiar · Esc volver · 1-5 · g ámbito · p proy · L · q salir"
         }
-        (Lang::En, Mode::Normal, View::Plan | View::History | View::Status) => {
+        (Lang::En, Mode::Normal, View::History | View::Status) => {
             "j/k scroll · Esc back · 1-5 · g scope · p proj · L lang · q quit"
         }
-        (Lang::Es, Mode::Normal, View::Plan | View::History | View::Status) => {
+        (Lang::Es, Mode::Normal, View::History | View::Status) => {
             "j/k scroll · Esc volver · 1-5 · g ámbito · p proy · L idioma · q salir"
         }
     }
