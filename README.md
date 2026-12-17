@@ -53,9 +53,9 @@ Method and per-category tables are in [docs/bench.md](docs/bench.md):
 
 | Dataset | any-hit@5 | recall-all@5 | Query p50 |
 |---|---|---|---|
-| LongMemEval-S (500 questions) | 0.952 | 0.756 | 4.8 ms |
-| LongMemEval-M (500 questions) | 0.832 | 0.582 | ~37 ms |
-| LoCoMo (1,536 questions) | 0.486 | 0.398 | 3.7 ms |
+| LongMemEval-S (500 questions) | 0.972 | 0.840 | 4.6 ms |
+| LongMemEval-M (500 questions, v0.3.0) | 0.832 | 0.582 | ~37 ms |
+| LoCoMo (1,536 questions) | 0.571 | 0.462 | 4.7 ms |
 
 Shipped fixtures, from the last `sai bench --record` run:
 
@@ -66,19 +66,19 @@ Shipped fixtures, from the last `sai bench --record` run:
 | `correction_precision` | 0.990 |
 | `correction_recall` | 0.888 |
 | `dupes_precision` | 1.000 |
-| `dupes_recall` | 0.750 |
+| `dupes_recall` | 1.000 |
 | `holdout_correction_f1` | 0.652 |
 | `holdout_correction_fpr` | 0.026 |
 | `holdout_correction_precision` | 0.922 |
 | `holdout_correction_recall` | 0.504 |
-| `index_bytes` | 2414.000 |
-| `index_tokens_est` | 604.000 |
-| `mcp_surface_tokens_est` | 1763.000 |
+| `index_bytes` | 1881.000 |
+| `index_tokens_est` | 471.000 |
+| `mcp_surface_tokens_est` | 1397.000 |
 | `recall_precision` | 1.000 |
 | `recall_recall` | 1.000 |
-| `search_mrr` | 0.889 |
-| `search_precision_at_1` | 0.867 |
-| `search_recall_at_5` | 0.933 |
+| `search_mrr` | 1.000 |
+| `search_precision_at_1` | 1.000 |
+| `search_recall_at_5` | 1.000 |
 | `secret_scrub_precision` | 1.000 |
 | `secret_scrub_recall` | 1.000 |
 | `stop_accuracy` | 1.000 |

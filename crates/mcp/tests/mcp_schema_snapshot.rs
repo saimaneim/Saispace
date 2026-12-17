@@ -41,7 +41,7 @@ fn mcp_schema_snapshot() {
 fn tool_names_are_unique_and_complete() {
     let tools = SaiSpaceServer::tool_contract();
     let tools = tools.as_array().expect("array");
-    assert_eq!(tools.len(), 16, "unexpected tool count");
+    assert_eq!(tools.len(), 13, "unexpected tool count");
 
     let mut names: Vec<&str> = tools
         .iter()
@@ -53,5 +53,5 @@ fn tool_names_are_unique_and_complete() {
     assert_eq!(names, unique, "duplicate tool names");
     assert!(names.contains(&"search_memory"));
     assert!(names.contains(&"save_memory"));
-    assert!(names.contains(&"mem_anchor_status"));
+    assert!(names.contains(&"consolidate_memories"));
 }

@@ -117,11 +117,14 @@ async fn assert_expected_tools(
         "create_goal",
         "update_goal",
         "complete_task",
+        // Deprecated: still callable, no longer listed.
+        "doctor",
+        "list_projects",
+        "mem_anchor_status",
     ] {
         assert!(!tool_names.iter().any(|name| name == removed), "{removed}");
     }
     for expected in [
-        "list_projects",
         "register_project",
         "get_project_context",
         "upsert_tech_rule",
@@ -135,7 +138,6 @@ async fn assert_expected_tools(
         "memory_timeline",
         "tidy_memories",
         "resolve_conflict",
-        "mem_anchor_status",
     ] {
         assert!(tool_names.iter().any(|name| name == expected));
     }

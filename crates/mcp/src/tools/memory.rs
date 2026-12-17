@@ -25,9 +25,7 @@ pub struct SaveMemoryParams {
     pub path: Option<String>,
     pub global: Option<bool>,
     pub pinned: Option<bool>,
-    /// Text that brings this lesson back on its own: an error line ("exit code
-    /// 144", "permission denied (publickey)") or
-    /// `env:t3code` / `env:opencode` for a host. Replaces the current list.
+    /// Exact error lines, or `env:<host>`, that bring the lesson back. Replaces the list.
     pub triggers: Option<Vec<String>>,
     /// Expires at: RFC 3339, `YYYY-MM-DD`, or `6h`/`3d` from now.
     pub expires_at: Option<String>,
@@ -68,11 +66,11 @@ pub struct LinkMemoriesParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ConsolidateMemoriesParams {
-    /// Ids (full or short) of 2+ memories of the same project.
+    /// 2+ ids of one project (or all global).
     pub ids: Vec<String>,
     /// Title of the merged memory.
     pub title: String,
-    /// Merged content: keep every still-true fact, drop repetition.
+    /// Every still-true fact, without repetition.
     pub content: String,
     pub kind: Option<String>,
     pub topic_key: Option<String>,
@@ -351,7 +349,7 @@ impl SaiSpaceServer {
 impl SaiSpaceServer {
     #[tool(
         name = "save_memory",
-        description = "Save durable knowledge as What/Why/Where/Learned. kind: decision, architecture, bugfix, pattern, config, discovery, preference, session_summary, note. User correction -> preference; own mistake -> bugfix with its cause and triggers (exact error line, or env:<host>). Same topic_key in the same scope updates. global=true for cross-project knowledge"
+        description = "Save durable knowledge as What/Why/Where/Learned. User correction: kind preference; own mistake: kind bugfix with triggers (exact error line or env:<host>). Same topic_key updates; global=true for every project"
     )]
     async fn save_memory(
         &self,
@@ -508,7 +506,7 @@ impl SaiSpaceServer {
 
     #[tool(
         name = "memory_context",
-        description = "Session-start memory index (project_id, path or working directory): preferences, host lessons, pinned, latest session summary, recent titles, duplicate pairs. Open items with get_memory"
+        description = "Session-start memory index for project_id, path or the working directory"
     )]
     async fn memory_context(
         &self,
@@ -596,7 +594,7 @@ impl SaiSpaceServer {
 
     #[tool(
         name = "get_memory",
-        description = "Full memory by id (full or 8-digit short id) with its links and triggers: follow links instead of searching again"
+        description = "Full memory by id (8-digit short ids ok) with its links and triggers"
     )]
     async fn get_memory(&self, Parameters(params): Parameters<MemoryIdParams>) -> CallToolResult {
         let id = match self.db.resolve_memory_id(&params.id).await {
@@ -616,7 +614,7 @@ impl SaiSpaceServer {
 
     #[tool(
         name = "link_memories",
-        description = "Link two memories: related (default) or depends_on (from needs to). Saving already links ids and topic_keys mentioned in the content"
+        description = "Link two memories: related (default) or depends_on (from needs to)"
     )]
     async fn link_memories(
         &self,
@@ -652,7 +650,7 @@ impl SaiSpaceServer {
 
     #[tool(
         name = "consolidate_memories",
-        description = "Merge 2+ memories of one project (or all global) that hold the same knowledge: the survivor gets your merged title/content, their links and triggers; the rest are archived (still readable by id)"
+        description = "Merge 2+ memories that hold the same knowledge into your title/content; the rest are archived"
     )]
     async fn consolidate_memories(
         &self,

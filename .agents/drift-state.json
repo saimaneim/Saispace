@@ -8,7 +8,7 @@
   },
   {
     "link_id": "mcp-docs-drift",
-    "source_hash": "995d795d5357eac9",
+    "source_hash": "b05d0b23460596f3",
     "target_ref": "docs/mcp.md##Tools",
     "status": "acked",
     "ack_reason": "baseline"

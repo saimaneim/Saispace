@@ -5,12 +5,17 @@ use std::fmt::Write as _;
 /// Default size cap of the session context, in bytes. Sections are filled in
 /// priority order (preferences, environment, recurring mistakes, temporary,
 /// pinned, last session, memories) and stop when the cap is reached.
-pub const CONTEXT_BUDGET: usize = 8_000;
+pub const CONTEXT_BUDGET: usize = 5_000;
 /// Smallest accepted cap: enough for the header and the top preferences.
 pub const MIN_CONTEXT_BUDGET: usize = 1_000;
 /// Share of the budget preferences may take (in percent), so the project's
 /// own memories still fit after them.
 const PREFERENCES_SHARE_PERCENT: usize = 45;
+/// Characters of each preference's rule in the index: the title names it, the
+/// rule says what to do; the reason waits for `sai memory get`.
+const PREFERENCE_CHARS: usize = 120;
+/// Characters of the last session summary in the index.
+const LAST_SESSION_CHARS: usize = 400;
 
 /// Context budget from `SAISPACE_CONTEXT_BYTES`, or the default.
 #[must_use]
@@ -117,12 +122,12 @@ pub fn excerpt(text: &str, max: usize) -> String {
 #[must_use]
 pub fn rule_preview(text: &str, max: usize) -> String {
     let flat = excerpt(text, usize::MAX);
-    let body = flat
-        .strip_prefix("What:")
-        .or_else(|| flat.strip_prefix("**What**:"))
+    let body = ["What:", "**What**:", "Qué:", "**Qué**:"]
+        .iter()
+        .find_map(|label| flat.strip_prefix(label))
         .unwrap_or(&flat)
         .trim_start();
-    let rule = ["· Why:", "· **Why**:", " Why:"]
+    let rule = ["· Why:", "· **Why**:", " Why:", "Por qué:"]
         .iter()
         .filter_map(|marker| body.find(marker))
         .min()
@@ -154,14 +159,14 @@ fn render_environment(out: &mut String, budget: &mut Budget, context: &MemoryCon
         .map(|h| crate::recall::host_label(h))
         .collect();
     let header = format!(
-        "\n## Environment: {}\nLessons for this environment: apply them without waiting for the user to remind you.\n",
+        "\n## Environment: {} (apply without being reminded)\n",
         hosts.join(" + ")
     );
     let lines = context.environment.iter().map(|m| {
         format!(
             "- {}: {} [{}]\n",
             excerpt(&m.title, 90),
-            crate::recall::lesson_text(&m.content, 300),
+            crate::recall::lesson_text(&m.content, 200),
             short_id(m.id)
         )
     });
@@ -181,7 +186,7 @@ fn render_recurring(out: &mut String, budget: &mut Budget, context: &MemoryConte
     });
     budget.section(
         out,
-        "\n## Recurring mistakes\nThese errors keep coming back: avoid them before you run the command.\n",
+        "\n## Recurring mistakes (avoid before running the command)\n",
         lines,
     );
 }
@@ -201,6 +206,40 @@ fn render_temporary(out: &mut String, budget: &mut Budget, context: &MemoryConte
         "\n## Temporary state\nFacts that expire: weigh them before acting (e.g. do not delegate to a provider out of quota).\n",
         lines,
     );
+}
+
+/// Sections of a session summary worth reading at the next start: where it
+/// was going and what was left. What was found and done is one
+/// `sai memory get` away.
+const SESSION_KEPT_SECTIONS: &[&str] = &["goal", "what", "next steps", "next", "pending"];
+
+/// The goal and next steps of a session summary, or its opening when it has
+/// no such sections.
+fn session_brief(content: &str) -> String {
+    let mut kept: Vec<String> = Vec::new();
+    let mut keeping = false;
+    for line in content.lines() {
+        let trimmed = line.trim().trim_start_matches('#').trim();
+        let label = trimmed
+            .split_once(':')
+            .map(|(label, _)| label.trim().trim_matches('*').to_lowercase());
+        let is_header = label
+            .as_deref()
+            .is_some_and(|label| !label.is_empty() && label.len() <= 24 && !label.starts_with('-'))
+            && !line.starts_with([' ', '\t', '-', '*']);
+        if is_header {
+            keeping = label
+                .as_deref()
+                .is_some_and(|label| SESSION_KEPT_SECTIONS.contains(&label));
+        }
+        if keeping && !trimmed.is_empty() {
+            kept.push(trimmed.to_string());
+        }
+    }
+    if kept.is_empty() {
+        return excerpt(content, LAST_SESSION_CHARS);
+    }
+    excerpt(&kept.join("\n"), LAST_SESSION_CHARS)
 }
 
 #[must_use]
@@ -227,14 +266,13 @@ pub fn render_context_within(
         None => out.push_str("# Global memory (this directory has no memories of its own yet)\n"),
     }
     out.push_str(
-        "`sai memory get <id>` opens one (with its links); `sai memory search \"<text>\"` searches.\n\
-         Save decisions, root causes and pending work with `sai memory save --topic <topic>` (same topic = update). When the user corrects you, save it with `--kind preference`.\n",
+        "Open: `sai memory get <id>` · search: `sai memory search \"<text>\"` · save: `sai memory save --topic <topic>` (corrections: `--kind preference`).\n",
     );
     let preferences = context.preferences.iter().map(|m| {
         format!(
             "- {}: {} [{}]\n",
             m.title,
-            rule_preview(&m.content, 200),
+            rule_preview(&m.content, PREFERENCE_CHARS),
             short_id(m.id)
         )
     });
@@ -267,15 +305,14 @@ pub fn render_context_within(
         budget.section(
             &mut out,
             &header,
-            std::iter::once(format!("{}\n", excerpt(&m.content, 700))),
+            std::iter::once(format!("{}\n", session_brief(&m.content))),
         );
     }
     let memories = context.memories.iter().map(|m| {
         format!(
-            "- [{}] {} · {} · {}\n",
-            kind_label(m.kind),
+            "- {} · {} {}\n",
             excerpt(&m.title, 90),
-            m.updated_at.format("%Y-%m-%d"),
+            kind_label(m.kind),
             short_id(m.id)
         )
     });
@@ -291,7 +328,7 @@ pub fn render_context_within(
     });
     budget.section(
         &mut out,
-        "\n## To consolidate\nThese look like the same memory: if they are, merge them before you finish with `consolidate_memories` or `sai memory merge` (nothing is deleted).\n",
+        "\n## To consolidate (same memory? merge with `consolidate_memories` or `sai memory merge`)\n",
         consolidate,
     );
     if context.preferences.is_empty()

@@ -45,12 +45,15 @@ session start. To go back to the plain setup, uninstall the plugin first.
 
 ## Tools
 
-`doctor`, `save_memory`, `search_memory`, `memory_context`, `get_memory`,
-`link_memories`, `consolidate_memories`, `delete_memory`, `list_projects`,
-`get_project_context` (re-detects the stack), `mem_anchor_status`.
+`save_memory`, `search_memory`, `memory_context`, `get_memory`,
+`link_memories`, `consolidate_memories`, `resolve_conflict`, `delete_memory`,
+`register_project`, `get_project_context` (re-detects the stack),
+`upsert_tech_rule`, `memory_timeline`, `tidy_memories`.
 
-`mem_anchor_status` takes a memory id and reports whether its symbol anchors
-still match the code. An unknown id is an error, not an empty list.
+`doctor`, `list_projects` and `mem_anchor_status` are deprecated: they still
+answer a call but are no longer listed, because every listed tool costs each
+session tokens and the CLI covers them (`sai doctor`, `sai project list`,
+`sai anchor status`). They go in the next minor release.
 
 `save_memory` also takes `supersedes` (the id of the memory this one replaces:
 it stays for audit but leaves search, and its triggers move here when the new

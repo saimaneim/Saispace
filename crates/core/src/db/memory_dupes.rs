@@ -1,7 +1,8 @@
 use crate::db::Db;
 use crate::db::memory::{
     BORDERLINE_TITLE_SIMILARITY, MEMORY_COLUMNS, MIN_CONTENT_OVERLAP, MIN_SHARED_CONTENT_WORDS,
-    MIN_TITLE_SIMILARITY, memory_tokens, title_words,
+    MIN_SHARED_CONTENT_WORDS_WEAK_TITLE, MIN_TITLE_SIMILARITY, WEAK_TITLE_SIMILARITY,
+    memory_tokens, title_words,
 };
 use crate::error::CoreResult;
 use crate::models::{Memory, MemoryScope};
@@ -39,7 +40,10 @@ struct ContentRow {
 #[derive(Clone, Copy)]
 enum CandidateKind {
     Confirmed(usize),
+    /// Titles close enough that a moderate content overlap confirms it.
     Borderline(usize),
+    /// Titles that barely meet: the bodies must agree on many more words.
+    Weak(usize),
 }
 
 struct CandidatePair {
@@ -111,9 +115,9 @@ fn jaccard_sorted(a: &[u32], b: &[u32]) -> f64 {
     ratio
 }
 
-fn combined_overlap_matches(a: &HashSet<String>, b: &HashSet<String>) -> bool {
+fn combined_overlap_matches(a: &HashSet<String>, b: &HashSet<String>, min_shared: usize) -> bool {
     let shared = a.intersection(b).count();
-    if shared < MIN_SHARED_CONTENT_WORDS {
+    if shared < min_shared {
         return false;
     }
     let union = a.len() + b.len() - shared;
@@ -156,6 +160,7 @@ fn collect_candidates(
     rows: &[DupeHeaderRow],
     word_ids: &[Vec<u32>],
     inverted: &[Vec<usize>],
+    weak: bool,
 ) -> (Vec<Vec<CandidateKind>>, HashSet<usize>) {
     let mut per_row: Vec<Vec<CandidateKind>> = vec![Vec::new(); rows.len()];
     let mut borderline_indices = HashSet::new();
@@ -174,7 +179,14 @@ fn collect_candidates(
         ordered_terms.extend_from_slice(terms);
         ordered_terms.sort_unstable_by_key(|&wid| inverted[wid as usize].len());
 
-        let min_shared = (terms.len() * 3).div_ceil(10).max(1);
+        // A candidate shares at least `min_shared` title words, so it shows
+        // up in the posting list of one of the rarest `len - min_shared + 1`
+        // words. Weak pairs need only one shared word: every list is walked.
+        let min_shared = if weak {
+            1
+        } else {
+            (terms.len() * 3).div_ceil(10).max(1)
+        };
         let prefix_len = terms.len().saturating_sub(min_shared) + 1;
 
         candidates.clear();
@@ -204,6 +216,9 @@ fn collect_candidates(
             } else if sim >= BORDERLINE_TITLE_SIMILARITY {
                 per_row[i].push(CandidateKind::Borderline(j));
                 row_borderline.push(j);
+            } else if weak && sim >= WEAK_TITLE_SIMILARITY {
+                per_row[i].push(CandidateKind::Weak(j));
+                row_borderline.push(j);
             }
         }
         if !row_borderline.is_empty() {
@@ -223,7 +238,9 @@ fn rank_pairs(
     limit: usize,
 ) -> Vec<(usize, usize)> {
     let (word_ids, inverted) = build_word_index(rows);
-    let (per_row_candidates, borderline_indices) = collect_candidates(rows, &word_ids, &inverted);
+    // The session hint runs on every start: it keeps to the cheap tiers.
+    let (per_row_candidates, borderline_indices) =
+        collect_candidates(rows, &word_ids, &inverted, false);
     rank_candidates(
         rows,
         contents,
@@ -261,9 +278,14 @@ fn rank_candidates(
         for cand in candidates {
             let (j, is_match) = match *cand {
                 CandidateKind::Confirmed(j) => (j, true),
-                CandidateKind::Borderline(j) => {
+                CandidateKind::Borderline(j) | CandidateKind::Weak(j) => {
+                    let min_shared = if matches!(cand, CandidateKind::Weak(_)) {
+                        MIN_SHARED_CONTENT_WORDS_WEAK_TITLE
+                    } else {
+                        MIN_SHARED_CONTENT_WORDS
+                    };
                     let ok = match (content_tokens.get(&i), content_tokens.get(&j)) {
-                        (Some(ta), Some(tb)) => combined_overlap_matches(ta, tb),
+                        (Some(ta), Some(tb)) => combined_overlap_matches(ta, tb, min_shared),
                         _ => false,
                     };
                     (j, ok)
@@ -411,7 +433,7 @@ impl Db {
         }
         let (word_ids, inverted) = build_word_index(&rows);
         let (per_row_candidates, borderline_indices) =
-            collect_candidates(&rows, &word_ids, &inverted);
+            collect_candidates(&rows, &word_ids, &inverted, true);
         let ids: Vec<Uuid> = borderline_indices.iter().map(|&idx| rows[idx].id).collect();
         let contents = if ids.is_empty() {
             HashMap::new()

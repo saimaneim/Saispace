@@ -134,7 +134,7 @@ impl TidyView {
 impl SaiSpaceServer {
     #[tool(
         name = "memory_timeline",
-        description = "Project history by day, last `days` (14): decisions, releases, merges"
+        description = "Project history by day for the last `days` (14)"
     )]
     async fn memory_timeline(
         &self,
@@ -161,7 +161,7 @@ impl SaiSpaceServer {
 
     #[tool(
         name = "tidy_memories",
-        description = "Memory cleanup plan: duplicates, unused `days` (60), surplus sessions, orphans. apply=true merges/archives/links; all=true every project"
+        description = "Cleanup plan: duplicates, unused (`days`, 60), surplus sessions, orphans, conflicts; apply=true applies it"
     )]
     async fn tidy_memories(
         &self,

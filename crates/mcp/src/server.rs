@@ -11,6 +11,11 @@ use saispace_core::models::{
 use saispace_core::{CoreError, Db};
 use uuid::Uuid;
 
+/// Tools no longer listed: the CLI covers them (`sai doctor`, `sai project
+/// list`, `sai anchor status`) and every listed tool costs each session
+/// tokens. They still answer a call for one minor release, then go.
+const DEPRECATED_TOOLS: &[&str] = &["doctor", "list_projects", "mem_anchor_status"];
+
 #[derive(Clone)]
 pub struct SaiSpaceServer {
     pub db: Db,
@@ -23,6 +28,18 @@ pub struct SaiSpaceServer {
 #[allow(clippy::unused_async_trait_impl)]
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for SaiSpaceServer {
+    async fn list_tools(
+        &self,
+        request: Option<rmcp::model::PaginatedRequestParams>,
+        _context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::ListToolsResult, rmcp::ErrorData> {
+        rmcp::handler::server::common::reject_cursor(request.as_ref())?;
+        Ok(rmcp::model::ListToolsResult {
+            tools: Self::listed(&self.tool_router),
+            ..Default::default()
+        })
+    }
+
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("saispace", crate::VERSION))
@@ -44,8 +61,19 @@ impl SaiSpaceServer {
     /// server instructions plus the tool list, in bytes.
     #[must_use]
     pub fn advertised_bytes() -> usize {
-        let tools = serde_json::to_string(&Self::advertised_tools().list_all()).unwrap_or_default();
+        let tools =
+            serde_json::to_string(&Self::listed(&Self::advertised_tools())).unwrap_or_default();
         tools.len() + INSTRUCTIONS.len()
+    }
+
+    /// The tools a client sees: every route except the deprecated ones, which
+    /// still answer a call until they are removed.
+    fn listed(router: &ToolRouter<Self>) -> Vec<rmcp::model::Tool> {
+        router
+            .list_all()
+            .into_iter()
+            .filter(|tool| !DEPRECATED_TOOLS.contains(&tool.name.as_ref()))
+            .collect()
     }
 
     /// Every tool with its input schema, sorted by name. The MCP contract
@@ -53,7 +81,7 @@ impl SaiSpaceServer {
     /// schema change fails the test until the snapshot is updated on purpose.
     #[must_use]
     pub fn tool_contract() -> serde_json::Value {
-        let mut tools = Self::advertised_tools().list_all();
+        let mut tools = Self::listed(&Self::advertised_tools());
         tools.sort_by(|left, right| left.name.cmp(&right.name));
         serde_json::to_value(tools).unwrap_or(serde_json::Value::Null)
     }

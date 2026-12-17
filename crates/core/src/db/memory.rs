@@ -43,6 +43,11 @@ pub(crate) const MIN_TITLE_SIMILARITY: f64 = 0.5;
 pub(crate) const BORDERLINE_TITLE_SIMILARITY: f64 = 0.3;
 pub(crate) const MIN_CONTENT_OVERLAP: f64 = 0.25;
 pub(crate) const MIN_SHARED_CONTENT_WORDS: usize = 4;
+/// Titles that share only a word or two (often because one is written in
+/// Spanish and the other in English) still pair up when the bodies agree on
+/// at least this many words.
+pub(crate) const WEAK_TITLE_SIMILARITY: f64 = 0.1;
+pub(crate) const MIN_SHARED_CONTENT_WORDS_WEAK_TITLE: usize = 10;
 
 const EXTRA_STOPWORDS: &[&str] = &[
     "an", "ante", "are", "as", "at", "bajo", "be", "by", "contra", "cuando", "desde", "donde",
@@ -261,7 +266,7 @@ pub(crate) fn title_words(title: &str) -> HashSet<String> {
         if is_stopword(&folded) {
             continue;
         }
-        let stem = stem_token(&folded);
+        let stem = stem_token(&crate::glossary::canonical(&folded));
         if stem.chars().count() >= 2 && !is_stopword(&stem) {
             words.insert(stem);
         }
@@ -279,7 +284,7 @@ pub(crate) fn memory_tokens(title: &str, content: &str) -> HashSet<String> {
         if matches!(folded.as_str(), "what" | "why" | "where" | "learned") || is_stopword(&folded) {
             continue;
         }
-        let stem = stem_token(&folded);
+        let stem = stem_token(&crate::glossary::canonical(&folded));
         if stem.chars().count() >= 2 && !is_stopword(&stem) {
             words.insert(stem);
         }

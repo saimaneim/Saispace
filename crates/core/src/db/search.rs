@@ -6,6 +6,10 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 const MAX_TERMS: usize = 16;
+/// Rows holding only some of the words are fetched when fewer than this many
+/// rows hold all of them: enough exact hits answer the query on their own,
+/// and the second query would double the cost of every ordinary search.
+const LOOSE_FILL_BELOW: usize = 5;
 pub const DEFAULT_SEARCH_LIMIT: i64 = 20;
 pub const MAX_SEARCH_LIMIT: i64 = 100;
 
@@ -165,16 +169,76 @@ pub(crate) const STOPWORDS: &[&str] = &[
     "in", "is", "of", "on", "or", "the", "to", "with",
 ];
 
+/// Question and function words: they say how a question is asked, not what
+/// it is about. Dropped from searches like [`STOPWORDS`], but not from the
+/// duplicate detector, which compares statements rather than questions.
+const QUESTION_WORDS: &[&str] = &[
+    "about", "after", "an", "any", "are", "as", "at", "be", "been", "before", "by", "can", "could",
+    "cual", "cuando", "did", "do", "does", "donde", "from", "had", "has", "have", "he", "her",
+    "him", "his", "how", "i", "it", "its", "me", "my", "she", "should", "some", "that", "their",
+    "them", "there", "these", "they", "this", "those", "was", "we", "were", "what", "when",
+    "where", "which", "who", "why", "will", "would", "you", "your",
+];
+
+/// Words at least this long match as a prefix of their root, so "ledger"
+/// finds "ledgers" and "deadlock" finds "deadlocked". Shorter ones match
+/// exactly: "id"* would match half the index.
+const PREFIX_MIN_CHARS: usize = 4;
+
+/// Inflection endings cut before the prefix match; what is left is still a
+/// prefix of every inflected form ("policies" -> "polic", "timeouts" -> "timeout").
+const INFLECTIONS: &[&str] = &["ies", "ing", "ed", "es", "s"];
+
+/// `term` without its inflection ending, when enough of it is left.
+fn root(term: &str) -> &str {
+    INFLECTIONS
+        .iter()
+        .find_map(|ending| {
+            term.strip_suffix(ending)
+                .filter(|rest| rest.chars().count() >= PREFIX_MIN_CHARS)
+        })
+        .unwrap_or(term)
+}
+
+/// One word as an FTS5 phrase: a prefix of its root when it is long enough
+/// (or the last word, which may still be being typed), else the exact word.
+fn word_phrase(word: &str, last: bool) -> String {
+    if word.chars().count() >= PREFIX_MIN_CHARS {
+        format!("\"{}\"*", root(word))
+    } else if last {
+        format!("\"{word}\"*")
+    } else {
+        format!("\"{word}\"")
+    }
+}
+
+fn is_noise(term: &str) -> bool {
+    let folded = crate::glossary::fold(term);
+    STOPWORDS.contains(&folded.as_str()) || QUESTION_WORDS.contains(&folded.as_str())
+}
+
+/// One query word as an FTS5 expression: the word and its translations.
+fn term_expression(term: &str, last: bool) -> String {
+    let mut forms = vec![word_phrase(term, last)];
+    forms.extend(
+        crate::glossary::translations(term)
+            .iter()
+            .map(|word| word_phrase(word, false)),
+    );
+    forms.dedup();
+    if forms.len() == 1 {
+        forms.remove(0)
+    } else {
+        format!("({})", forms.join(" OR "))
+    }
+}
+
 fn build_match_query(query: &str, any: bool) -> CoreResult<String> {
     let terms: Vec<&str> = query
         .split(|c: char| !c.is_alphanumeric())
         .filter(|t| !t.is_empty())
         .collect();
-    let meaningful: Vec<&str> = terms
-        .iter()
-        .copied()
-        .filter(|t| !STOPWORDS.contains(&t.to_lowercase().as_str()))
-        .collect();
+    let meaningful: Vec<&str> = terms.iter().copied().filter(|t| !is_noise(t)).collect();
     let terms = if meaningful.is_empty() {
         terms
     } else {
@@ -186,9 +250,9 @@ fn build_match_query(query: &str, any: bool) -> CoreResult<String> {
             "search query must contain at least one letter or digit".to_string(),
         ));
     };
-    let mut parts: Vec<String> = head.iter().map(|t| format!("\"{t}\"")).collect();
-    parts.push(format!("\"{last}\"*"));
-    Ok(parts.join(if any { " OR " } else { " " }))
+    let mut parts: Vec<String> = head.iter().map(|t| term_expression(t, false)).collect();
+    parts.push(term_expression(last, true));
+    Ok(parts.join(if any { " OR " } else { " AND " }))
 }
 
 impl Db {
@@ -207,7 +271,7 @@ impl Db {
         self.search_scoped(query, scope, limit).await
     }
 
-    /// Matches every term first; when nothing matches, retries with any term
+    /// Rows that hold every term first, then rows that hold some of them,
     /// ranked by relevance, so one missing word does not hide the answer.
     ///
     /// # Errors
@@ -246,16 +310,34 @@ impl Db {
                 include_superseded,
             )
             .await?;
-        if !hits.is_empty() {
+        let wanted = usize::try_from(limit).unwrap_or(usize::MAX);
+        if hits.len() >= wanted.min(LOOSE_FILL_BELOW) {
             return Ok(hits);
         }
-        self.run_search(
-            &build_match_query(query, true)?,
-            scope,
-            limit,
-            include_superseded,
-        )
-        .await
+        // Rows holding every word come first; the free slots go to rows
+        // that hold some of them, so a short exact list does not hide the
+        // answer phrased with other words.
+        let loose = self
+            .run_search(
+                &build_match_query(query, true)?,
+                scope,
+                limit,
+                include_superseded,
+            )
+            .await?;
+        let mut hits = hits;
+        for hit in loose {
+            if hits.len() >= wanted {
+                break;
+            }
+            if !hits
+                .iter()
+                .any(|seen| seen.id == hit.id && seen.kind == hit.kind)
+            {
+                hits.push(hit);
+            }
+        }
+        Ok(hits)
     }
 
     /// Rows whose title shares any word with `title`.
@@ -315,7 +397,7 @@ impl Db {
                    project_id,
                    title,
                    snippet(search_index, -1, '[', ']', '…', 12) AS snippet,
-                   bm25(search_index, 0.0, 0.0, 0.0, 4.0, 1.0) AS rank
+                   bm25(search_index, 0.0, 0.0, 0.0, 4.0, 1.0, 2.0) AS rank
             FROM search_index
             WHERE search_index MATCH ?
               AND ({scope_clause})
@@ -656,33 +738,39 @@ mod tests {
     }
 
     #[test]
-    fn quotes_terms_and_prefixes_the_last() {
+    fn quotes_terms_and_matches_long_words_by_root() {
         assert_eq!(
             build_match_query("tauri v2 perm", false).ok().as_deref(),
-            Some("\"tauri\" \"v2\" \"perm\"*")
+            Some("\"tauri\"* AND \"v2\" AND \"perm\"*")
         );
         assert_eq!(
             build_match_query("x\" NEAR b*", false).ok().as_deref(),
-            Some("\"x\" \"NEAR\" \"b\"*")
+            Some("\"x\" AND \"NEAR\"* AND \"b\"*")
+        );
+        assert_eq!(
+            build_match_query("ledgers timeouts", false).ok().as_deref(),
+            Some("\"ledger\"* AND \"timeout\"*")
         );
         assert!(build_match_query("  -- \"\" ", false).is_err());
     }
 
     #[test]
-    fn drops_stopwords_and_joins_with_or_when_asked() {
+    fn drops_stopwords_and_question_words_and_adds_translations() {
         assert_eq!(
             build_match_query("desplegar el CRM en la NAS", false)
                 .ok()
                 .as_deref(),
-            Some("\"desplegar\" \"CRM\" \"NAS\"*")
+            Some("(\"desplegar\"* OR \"deploy\"*) AND \"CRM\" AND \"NAS\"*")
         );
         assert_eq!(
-            build_match_query("cifrado claves", true).ok().as_deref(),
-            Some("\"cifrado\" OR \"claves\"*")
+            build_match_query("when did the deploy fail", true)
+                .ok()
+                .as_deref(),
+            Some("(\"deploy\"* OR \"desplegar\"* OR \"despliegue\"*) OR \"fail\"*")
         );
         assert_eq!(
             build_match_query("de la", false).ok().as_deref(),
-            Some("\"de\" \"la\"*")
+            Some("\"de\" AND \"la\"*")
         );
     }
 }
