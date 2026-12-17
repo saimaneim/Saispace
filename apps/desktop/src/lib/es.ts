@@ -316,7 +316,6 @@ export const ES: Record<string, string> = {
   project: "proyecto",
   "read {entity}": "consultó {entity}",
   search: "búsqueda",
-  task: "tarea",
   "tech rule": "regla técnica",
   unused: "sin usar",
   "updated {entity}": "actualizó {entity}",

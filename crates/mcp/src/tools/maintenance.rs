@@ -134,7 +134,7 @@ impl TidyView {
 impl SaiSpaceServer {
     #[tool(
         name = "memory_timeline",
-        description = "Project history by day, last `days` (14): goals, tasks, decisions, releases, merges"
+        description = "Project history by day, last `days` (14): decisions, releases, merges"
     )]
     async fn memory_timeline(
         &self,

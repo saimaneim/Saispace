@@ -199,7 +199,7 @@
   },
   {
     "name": "memory_timeline",
-    "description": "Project history by day, last `days` (14): goals, tasks, decisions, releases, merges",
+    "description": "Project history by day, last `days` (14): decisions, releases, merges",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -381,7 +381,7 @@
   },
   {
     "name": "search_memory",
-    "description": "FTS5 search over memories, project names, tasks and tech rules: current project plus global by default, all=true for every project. Falls back to any term when all terms miss",
+    "description": "FTS5 search over memories, project names and tech rules: current project plus global by default, all=true for every project. Falls back to any term when all terms miss",
     "inputSchema": {
       "properties": {
         "query": {

@@ -18,7 +18,6 @@ export function ActivityFeed({ activities }: ActivityFeedProps) {
   const getActionLabel = (action: string, entity: string) => {
     const entityMap: Record<string, string> = {
       project: t("project"),
-      task: t("task"),
       context_notes: t("context"),
       tech_rule: t("tech rule"),
       stack: "stack",
