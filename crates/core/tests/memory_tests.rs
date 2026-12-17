@@ -820,3 +820,66 @@ async fn preferences_and_pinned_memories_have_their_own_limits() {
     assert_eq!(context.preferences.len(), 45);
     assert_eq!(context.pinned.len(), 45);
 }
+
+#[tokio::test]
+async fn context_puts_project_memories_before_global_ones_and_lists_recurring_mistakes() {
+    let db = setup().await;
+    let project = db
+        .create_project(CreateProjectInput {
+            name: "alpha".into(),
+            path: "/p/alpha".into(),
+        })
+        .await
+        .expect("project");
+    let own = db
+        .save_memory(SaveMemoryInput {
+            project_id: Some(project.id),
+            ..input("Own decision", "made here", None)
+        })
+        .await
+        .expect("own");
+    // Saved later, so newer: still listed after the project's own memory.
+    let global = db
+        .save_memory(input("Global decision", "made elsewhere", None))
+        .await
+        .expect("global");
+
+    let recurring = db
+        .save_memory(SaveMemoryInput {
+            kind: MemoryKind::Bugfix,
+            ..input(
+                "Quote the glob",
+                "Learned: quote --include globs in zsh.",
+                None,
+            )
+        })
+        .await
+        .expect("lesson");
+    db.set_memory_triggers(recurring.id, &["no matches found"])
+        .await
+        .expect("trigger");
+    let rare = db
+        .save_memory(SaveMemoryInput {
+            kind: MemoryKind::Bugfix,
+            ..input("Rare lesson", "Learned: seen once.", None)
+        })
+        .await
+        .expect("rare");
+    db.set_memory_triggers(rare.id, &["rare failure line"])
+        .await
+        .expect("trigger");
+    for _ in 0..3 {
+        db.touch_memories(&[recurring.id]).await.expect("touch");
+    }
+    db.touch_memories(&[rare.id]).await.expect("touch");
+
+    let context = db
+        .memory_context(MemoryScope::Project(project.id), 10)
+        .await
+        .expect("context");
+    let ids: Vec<Uuid> = context.memories.iter().map(|m| m.id).collect();
+    assert_eq!(ids.first(), Some(&own.id), "{ids:?}");
+    assert!(ids.contains(&global.id));
+    let recurring_ids: Vec<Uuid> = context.recurring.iter().map(|m| m.id).collect();
+    assert_eq!(recurring_ids, vec![recurring.id]);
+}

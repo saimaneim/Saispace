@@ -172,6 +172,10 @@ pub struct MemoryContext {
     /// Still-valid temporary facts (`--until`), soonest to expire first.
     #[serde(default)]
     pub temporary: Vec<TemporaryMemory>,
+    /// Lessons whose error keeps coming back, most recalled first: shown at
+    /// session start so the agent avoids the mistake instead of hitting it.
+    #[serde(default)]
+    pub recurring: Vec<Memory>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

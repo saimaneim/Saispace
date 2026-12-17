@@ -87,6 +87,17 @@ fn edges(text: &str) -> String {
     format!("{}\n{}", &text[..head], &text[tail..])
 }
 
+/// The part of a tool response that can report an error. A command that
+/// succeeded printed its stdout on purpose (`grep`, `cat`, `git diff`), so
+/// an error it quotes there is content, not the error happening: only its
+/// stderr counts. A failed call keeps the whole response.
+fn answer_of<'a>(response: &'a Value, event: &str) -> &'a Value {
+    match response.get("stderr") {
+        Some(stderr) if event == "PostToolUse" => stderr,
+        _ => response,
+    }
+}
+
 /// Normalized text a trigger is matched against, or `None` when the call must
 /// not recall anything (saispace's own tools, saving a lesson, reading files).
 pub(crate) fn haystack(payload: &HookPayload) -> Option<String> {
@@ -109,7 +120,7 @@ pub(crate) fn haystack(payload: &HookPayload) -> Option<String> {
     let mut text = String::new();
     if !content_tool {
         if let Some(v) = &payload.tool_response {
-            collect_strings(v, &mut text);
+            collect_strings(answer_of(v, payload.event()), &mut text);
         }
         if let Some(v) = &payload.tool_output {
             collect_strings(v, &mut text);
@@ -165,6 +176,14 @@ fn prune_old_markers(dir: &std::path::Path) {
     }
 }
 
+/// Shorter titles are too common to tell a quote from a coincidence.
+const MIN_QUOTED_TITLE_CHARS: usize = 16;
+
+fn quotes_title(haystack: &str, title: &str) -> bool {
+    let title = normalize_text(title);
+    title.chars().count() >= MIN_QUOTED_TITLE_CHARS && haystack.contains(&title)
+}
+
 pub async fn run(payload: HookPayload) {
     let Some(haystack) = haystack(&payload) else {
         return;
@@ -201,9 +220,11 @@ pub async fn run(payload: HookPayload) {
     let hits: Vec<_> = found
         .into_iter()
         .filter(|m| !already.contains(&m.id))
-        // Output that names the memory's id is a listing of the lesson itself
-        // (`sai memory list`, a seed script), not the error happening again.
+        // Output that names the memory's id or quotes its title is a listing
+        // of the lesson itself (`sai memory list`, a seed script), not the
+        // error happening again.
         .filter(|m| !haystack.contains(&saispace_core::short_id(m.id)))
+        .filter(|m| !quotes_title(&haystack, &m.title))
         .take(MAX_RECALL_HITS)
         .collect();
     if hits.is_empty() {
