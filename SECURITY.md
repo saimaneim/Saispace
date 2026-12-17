@@ -1,6 +1,6 @@
 # Security policy
 
-saispace stores memory, rules and secrets on your machine and feeds them to
+saispace stores memory and rules on your machine and feeds them to
 coding agents, so a bug here can leak data that was never meant to leave the
 project.
 
@@ -35,12 +35,9 @@ and released. Credit in the advisory unless you prefer otherwise.
 
 Anything that breaks one of these promises:
 
-- **Secrets never reach disk in clear.** Credentials matched by the redaction
-  rules, or known vault names, must not be written to SQLite, logs, session
-  context or MCP responses. The vault key must not be recoverable from the
-  database alone.
-- **`sai secret run`** only exposes a value to the command it was asked to run,
-  with masked output.
+- **Credentials never reach disk in clear.** Credentials matched by the
+  redaction rules must not be written to SQLite, logs, session context or MCP
+  responses.
 - **Memory is project-scoped.** A repository's memory, rules or checks must not
   be injected into another project, and `sai sync` must not publish
   personal-scoped memory.
@@ -48,7 +45,7 @@ Anything that breaks one of these promises:
   nothing more: no arbitrary command execution from database content, no path
   traversal outside the paths they accept, no write outside the configured
   database.
-- **The desktop app** does not expose the database or the vault to another
+- **The desktop app** does not expose the database to another
   origin, and its Tauri commands are limited to what the UI needs.
 - **Installer and releases** (`install.sh`, archives, Homebrew formula and
   cask, checksums) are what the workflow built, not a substituted binary.
@@ -68,5 +65,5 @@ Anything that breaks one of these promises:
 ## What I do
 
 Security fixes are released as a patch version with a note in
-[CHANGELOG.md](CHANGELOG.md). If a fix needs a migration or a re-keying of the
-vault, the release notes say so before you upgrade.
+[CHANGELOG.md](CHANGELOG.md). If a fix needs a migration, the release notes say
+so before you upgrade.

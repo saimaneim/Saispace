@@ -1,4 +1,4 @@
-import { Brain, FileText, Globe, KeyRound, Plug, Search, Wand2, X } from "lucide-react";
+import { Brain, FileText, Globe, Plug, Search, Wand2, X } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, formatError } from "../lib/api";
@@ -6,17 +6,14 @@ import type { AiInventory } from "../lib/types";
 import { cn } from "../lib/utils";
 import { Markdown } from "./Markdown";
 import { MemoryTab } from "./MemoryTab";
-import { SecretsPanel } from "./SecretsPanel";
 import { TechIcon } from "./TechIcon";
 import { tabForKey } from "../lib/tablist";
 import { t } from "../lib/i18n";
 
-type GlobalTab = "memory" | "instructions" | "skills" | "connections" | "secrets";
+type GlobalTab = "memory" | "instructions" | "skills" | "connections";
 
 interface GlobalViewProps {
   refreshKey: string | null;
-  pendingRequests: number;
-  onSecretsChanged: () => void;
   focusMemoryId?: string | null;
   focusSeq?: number;
 }
@@ -370,13 +367,7 @@ function ConnectionsPanel({ inventory }: { inventory: AiInventory }) {
   );
 }
 
-export function GlobalView({
-  refreshKey,
-  pendingRequests,
-  onSecretsChanged,
-  focusMemoryId,
-  focusSeq,
-}: GlobalViewProps) {
+export function GlobalView({ refreshKey, focusMemoryId, focusSeq }: GlobalViewProps) {
   const [tab, setTab] = useState<GlobalTab>("memory");
 
   useEffect(() => {
@@ -408,7 +399,6 @@ export function GlobalView({
       icon: Plug,
       count: inventory.mcp_servers.length + inventory.plugins.length,
     },
-    { id: "secrets", label: t("Secrets"), icon: KeyRound, count: pendingRequests },
   ];
 
   const onTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -448,14 +438,7 @@ export function GlobalView({
             <Icon className="h-4 w-4" />
             <span>{label}</span>
             {count !== undefined && count > 0 && (
-              <span
-                className={cn(
-                  "text-xs tabular-nums",
-                  id === "secrets" ? "text-accent" : "text-fog",
-                )}
-              >
-                {count}
-              </span>
+              <span className="text-fog text-xs tabular-nums">{count}</span>
             )}
           </button>
         ))}
@@ -475,7 +458,6 @@ export function GlobalView({
         {tab === "instructions" && <InstructionsPanel inventory={inventory} />}
         {tab === "skills" && <SkillsPanel inventory={inventory} />}
         {tab === "connections" && <ConnectionsPanel inventory={inventory} />}
-        {tab === "secrets" && <SecretsPanel onChanged={onSecretsChanged} />}
       </div>
     </>
   );

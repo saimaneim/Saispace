@@ -418,6 +418,29 @@ fn recalls_a_lesson_once_per_session_when_its_error_repeats() {
     });
     assert_eq!(sb.hook(&listing).trim(), "");
 
+    // A command that succeeded and prints the error on stdout (`grep`, `cat`,
+    // `git diff` over code that quotes it) is reading, not failing.
+    let printed = serde_json::json!({
+        "hook_event_name": "PostToolUse",
+        "session_id": "s6d",
+        "cwd": cwd,
+        "tool_name": "Bash",
+        "tool_input": { "command": "grep -rn publickey tests" },
+        "tool_response": { "stdout": "tests/a.rs:3: Permission denied (publickey)", "stderr": "" },
+    });
+    assert_eq!(sb.hook(&printed).trim(), "");
+
+    // Output that quotes the lesson's title is the lesson being shown.
+    let titled = serde_json::json!({
+        "hook_event_name": "PostToolUseFailure",
+        "session_id": "s6e",
+        "cwd": cwd,
+        "tool_name": "Bash",
+        "tool_input": { "command": "cat lessons.txt && false" },
+        "error": "Clave SSH con passphrase: Permission denied (publickey)",
+    });
+    assert_eq!(sb.hook(&titled).trim(), "");
+
     // The project lesson does not leak into another project.
     let other = sb.root.join("work/other");
     fs::create_dir_all(other.join(".git")).expect("mkdir other");

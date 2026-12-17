@@ -3,6 +3,7 @@ use crate::db::memory::{MAX_MEMORY_CONTENT_CHARS, MAX_MEMORY_TITLE_CHARS, MEMORY
 use crate::db::validation::text_with_limit;
 use crate::error::{CoreError, CoreResult};
 use crate::models::{Memory, UpdateMemoryInput};
+use crate::secret_scrub::scrub;
 use crate::topic_key::normalize_topic_key;
 use chrono::Utc;
 use uuid::Uuid;
@@ -37,14 +38,8 @@ impl Db {
             .map(|value| text_with_limit("content", value, MAX_MEMORY_CONTENT_CHARS))
             .transpose()?;
 
-        let title = match title {
-            Some(t) => Some(self.scrub_secrets(&t).await?),
-            None => None,
-        };
-        let content = match content {
-            Some(c) => Some(self.scrub_secrets(&c).await?),
-            None => None,
-        };
+        let title = title.map(|t| scrub(&t).0);
+        let content = content.map(|c| scrub(&c).0);
 
         // The existing row's project name decides which prefix counts as
         // redundant in the new topic_key, and gives us NotFound for free.

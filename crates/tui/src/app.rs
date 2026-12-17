@@ -3,7 +3,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use saispace_core::doctor::Check;
-use saispace_core::{Memory, MemoryLink, MemoryScope, Plan, Project, TimelineDay};
+use saispace_core::{Memory, MemoryLink, MemoryScope, Project, TimelineDay};
 use uuid::Uuid;
 
 /// Interface language. English is the default; Spanish is optional.
@@ -60,19 +60,12 @@ impl Lang {
 pub enum View {
     Memories,
     Detail,
-    Plan,
     History,
     Status,
 }
 
 impl View {
-    pub const ALL: [Self; 5] = [
-        Self::Memories,
-        Self::Detail,
-        Self::Plan,
-        Self::History,
-        Self::Status,
-    ];
+    pub const ALL: [Self; 4] = [Self::Memories, Self::Detail, Self::History, Self::Status];
 
     #[must_use]
     pub fn title(self, lang: Lang) -> &'static str {
@@ -81,7 +74,6 @@ impl View {
             (Self::Memories, Lang::Es) => "Memorias",
             (Self::Detail, Lang::En) => "Detail",
             (Self::Detail, Lang::Es) => "Detalle",
-            (Self::Plan, Lang::En | Lang::Es) => "Plan",
             (Self::History, Lang::En) => "History",
             (Self::History, Lang::Es) => "Historial",
             (Self::Status, Lang::En) => "Status",
@@ -93,9 +85,8 @@ impl View {
         match digit {
             '1' => Some(Self::Memories),
             '2' => Some(Self::Detail),
-            '3' => Some(Self::Plan),
-            '4' => Some(Self::History),
-            '5' => Some(Self::Status),
+            '3' => Some(Self::History),
+            '4' => Some(Self::Status),
             _ => None,
         }
     }
@@ -103,8 +94,7 @@ impl View {
     fn next(self) -> Self {
         match self {
             Self::Memories => Self::Detail,
-            Self::Detail => Self::Plan,
-            Self::Plan => Self::History,
+            Self::Detail => Self::History,
             Self::History => Self::Status,
             Self::Status => Self::Memories,
         }
@@ -114,8 +104,7 @@ impl View {
         match self {
             Self::Memories => Self::Status,
             Self::Detail => Self::Memories,
-            Self::Plan => Self::Detail,
-            Self::History => Self::Plan,
+            Self::History => Self::Detail,
             Self::Status => Self::History,
         }
     }
@@ -137,7 +126,6 @@ pub enum Effect {
     LoadStatus,
     Copy(String),
     NextProject,
-    LoadPlan,
     LoadHistory,
 }
 
@@ -192,8 +180,6 @@ pub struct App {
     pub list_offset: usize,
     pub detail: Option<Detail>,
     pub detail_scroll: u16,
-    pub plan: Option<Plan>,
-    pub plan_scroll: u16,
     pub history: Option<Vec<TimelineDay>>,
     pub history_scroll: u16,
     pub status: Option<StatusInfo>,
@@ -220,8 +206,6 @@ impl App {
             list_offset: 0,
             detail: None,
             detail_scroll: 0,
-            plan: None,
-            plan_scroll: 0,
             history: None,
             history_scroll: 0,
             status: None,
@@ -260,11 +244,6 @@ impl App {
         self.detail_scroll = 0;
     }
 
-    pub fn set_plan(&mut self, plan: Plan) {
-        self.plan = Some(plan);
-        self.plan_scroll = 0;
-    }
-
     pub fn set_history(&mut self, history: Vec<TimelineDay>) {
         self.history = Some(history);
         self.history_scroll = 0;
@@ -296,8 +275,6 @@ impl App {
     pub fn set_project(&mut self, project: Option<Project>) {
         self.project = project;
         self.clear_scope_views();
-        self.plan = None;
-        self.plan_scroll = 0;
         self.history = None;
         self.history_scroll = 0;
     }
@@ -309,10 +286,6 @@ impl App {
     /// Keeps the detail scroll inside the rendered text.
     pub fn clamp_detail_scroll(&mut self, max: u16) {
         self.detail_scroll = self.detail_scroll.min(max);
-    }
-
-    pub fn clamp_plan_scroll(&mut self, max: u16) {
-        self.plan_scroll = self.plan_scroll.min(max);
     }
 
     pub fn clamp_history_scroll(&mut self, max: u16) {
@@ -433,7 +406,6 @@ impl App {
         match self.view {
             View::Memories => self.list_key(key),
             View::Detail => self.detail_key(key),
-            View::Plan => self.scroll_key(key, Scroll::Plan),
             View::History => self.scroll_key(key, Scroll::History),
             View::Status => self.scroll_key(key, Scroll::Status),
         }
@@ -500,7 +472,6 @@ impl App {
                     _ => Vec::new(),
                 }
             }
-            View::Plan if self.plan.is_none() => vec![Effect::LoadPlan],
             View::History if self.history.is_none() => vec![Effect::LoadHistory],
             View::Status if self.status.is_none() => vec![Effect::LoadStatus],
             _ => Vec::new(),
@@ -518,7 +489,6 @@ impl App {
             ),
             // The memory list was cleared with the scope: reload it too, so
             // going back to Memories does not show an empty list.
-            View::Plan => vec![Effect::LoadPlan, self.query_effect()],
             View::History => vec![Effect::LoadHistory, self.query_effect()],
             View::Status => vec![Effect::LoadStatus, self.query_effect()],
         }
@@ -532,7 +502,6 @@ impl App {
 
 #[derive(Debug, Clone, Copy)]
 enum Scroll {
-    Plan,
     History,
     Status,
 }
@@ -540,7 +509,6 @@ enum Scroll {
 impl Scroll {
     fn add(self, app: &mut App, delta: u16) {
         match self {
-            Self::Plan => app.plan_scroll = app.plan_scroll.saturating_add(delta),
             Self::History => app.history_scroll = app.history_scroll.saturating_add(delta),
             Self::Status => app.status_scroll = app.status_scroll.saturating_add(delta),
         }
@@ -548,7 +516,6 @@ impl Scroll {
 
     fn sub(self, app: &mut App, delta: u16) {
         match self {
-            Self::Plan => app.plan_scroll = app.plan_scroll.saturating_sub(delta),
             Self::History => app.history_scroll = app.history_scroll.saturating_sub(delta),
             Self::Status => app.status_scroll = app.status_scroll.saturating_sub(delta),
         }

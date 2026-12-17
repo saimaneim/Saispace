@@ -38,9 +38,7 @@ struct TimelineDayView {
 
 fn timeline_line(item: &TimelineItem) -> String {
     let kind = match item.kind {
-        TimelineKind::GoalCompleted => "goal",
         TimelineKind::Release => "release",
-        TimelineKind::TaskCompleted => "task",
         TimelineKind::Commit => "commit",
         TimelineKind::Memory => "decision",
     };
@@ -136,7 +134,7 @@ impl TidyView {
 impl SaiSpaceServer {
     #[tool(
         name = "memory_timeline",
-        description = "Project history by day, last `days` (14): goals, tasks, decisions, releases, merges"
+        description = "Project history by day, last `days` (14): decisions, releases, merges"
     )]
     async fn memory_timeline(
         &self,

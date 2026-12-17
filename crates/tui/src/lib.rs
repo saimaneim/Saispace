@@ -96,14 +96,6 @@ fn apply(app: &mut App, loader: &mut Loader, effect: Effect, clipboard: &mut imp
             .search(&query, app.scope())
             .map(|m| app.set_memories(m)),
         Effect::OpenDetail(id) => loader.detail(id).map(|d| app.set_detail(d)),
-        Effect::LoadPlan => {
-            if let Some(project_id) = app.project.as_ref().map(|p| p.id) {
-                loader.plan(project_id).map(|p| app.set_plan(p))
-            } else {
-                app.plan = None;
-                Ok(())
-            }
-        }
         Effect::LoadHistory => {
             if let Some(project_id) = app.project.as_ref().map(|p| p.id) {
                 loader.history(project_id).map(|h| app.set_history(h))

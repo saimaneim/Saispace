@@ -4,8 +4,7 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::{tool, tool_router};
 use saispace_core::models::{
-    ActionKind, CreateProjectInput, EntityKind, Project, RecordActivityInput, Task, TaskStatus,
-    TechRule, Technology,
+    ActionKind, CreateProjectInput, EntityKind, Project, RecordActivityInput, TechRule, Technology,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -33,7 +32,6 @@ pub struct GetProjectContextParams {
 #[derive(Debug, Serialize)]
 pub struct ProjectContextResponse {
     pub project: Project,
-    pub open_tasks: Vec<Task>,
     pub stack: Vec<Technology>,
     pub tech_rules: Vec<TechRule>,
 }
@@ -50,7 +48,7 @@ pub struct RegisterProjectResponse {
 impl SaiSpaceServer {
     #[tool(
         name = "doctor",
-        description = "Read-only health check: DB, index, vault key, agents"
+        description = "Read-only health check: DB, index, agents"
     )]
     async fn doctor(&self, Parameters(params): Parameters<DoctorParams>) -> CallToolResult {
         let db_path = match saispace_core::default_db_path() {
@@ -141,7 +139,7 @@ impl SaiSpaceServer {
 
     #[tool(
         name = "get_project_context",
-        description = "Project details, open tasks, the stack (re-detected from manifests) and its tech rules, by project_id or path"
+        description = "Project details, the stack (re-detected from manifests) and its tech rules, by project_id or path"
     )]
     async fn get_project_context(
         &self,
@@ -164,14 +162,6 @@ impl SaiSpaceServer {
         let Some(project) = project_opt else {
             return CallToolResult::error(vec![ContentBlock::text("Project not found")]);
         };
-        let tasks = match self.db.list_tasks_by_project(project.id).await {
-            Ok(t) => t,
-            Err(err) => return format_error(&err),
-        };
-        let open_tasks = tasks
-            .into_iter()
-            .filter(|t| t.status != TaskStatus::Done && t.status != TaskStatus::Cancelled)
-            .collect();
         // The stack follows the manifests: re-detect here (writes only on
         // change) so agents never need a separate sync call.
         let stack = match self.sync_stack(project.id).await {
@@ -196,7 +186,6 @@ impl SaiSpaceServer {
         .await;
         let response = ProjectContextResponse {
             project,
-            open_tasks,
             stack,
             tech_rules,
         };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { screen, waitFor, within } from "@testing-library/react";
-import { makeGoal, makeProject, makeTask, makeTimelineItem } from "./fakeBackend";
+import { screen, within } from "@testing-library/react";
+import { makeMemory, makeProject, makeTimelineItem } from "./fakeBackend";
 import { renderApp } from "./renderApp";
 
 const project = makeProject({ id: "proj-history", name: "facturas", path: "/home/test/facturas" });
@@ -14,7 +14,6 @@ const gitHistory = {
       at: yesterday,
       label: "Nuevo",
       title: "Exportar facturas en PDF",
-      goal: "Exportar facturas",
       pr: 12,
       hash: "a1b2c3d",
       detail: "Genera el PDF con Typst.",
@@ -39,32 +38,20 @@ const gitHistory = {
 };
 
 describe("flujo: Historial", () => {
-  it("lo hecho en Plan aparece como hito de hoy junto a los PR, con detalle técnico al desplegar", async () => {
-    const goal = makeGoal({
-      id: "goal-export",
+  it("las decisiones de hoy aparecen junto a los PR, con detalle técnico al desplegar", async () => {
+    const decision = makeMemory({
       project_id: project.id,
-      title: "Exportar facturas",
-    });
-    const task = makeTask({
-      id: "task-pdf",
-      project_id: project.id,
-      goal_id: goal.id,
-      title: "Generar el PDF",
+      kind: "decision",
+      title: "Generar los PDF con Typst",
+      created_at: new Date().toISOString(),
     });
     const { backend, user } = await renderApp({
       projects: [project],
-      goals: [goal],
-      tasks: [task],
+      memories: [decision],
       gitHistory,
     });
 
-    const article = await screen.findByRole("article", { name: goal.title });
-    await user.click(within(article).getByRole("checkbox", { name: task.title }));
-    await waitFor(() => expect(backend.tasks[0].status).toBe("done"));
-    await user.click(within(article).getByRole("button", { name: `Completar ${goal.title}` }));
-    await waitFor(() => expect(backend.goals[0].status).toBe("completed"));
-
-    await user.click(screen.getByRole("tab", { name: "Historial" }));
+    await user.click(await screen.findByRole("tab", { name: "Historial" }));
 
     const sections = await screen.findAllByRole("region");
     expect(sections.map((section) => section.getAttribute("aria-label"))).toEqual([
@@ -75,10 +62,8 @@ describe("flujo: Historial", () => {
 
     const today = within(sections[0]);
     const rows = today.getAllByRole("listitem");
-    expect(rows[0]).toHaveAccessibleName(`Meta completada: ${goal.title}`);
-    expect(rows[1]).toHaveTextContent("Tarea");
-    expect(rows[1]).toHaveTextContent(task.title);
-    expect(within(rows[1]).getByTitle(goal.title)).toBeInTheDocument();
+    expect(rows[0]).toHaveTextContent("Decisión");
+    expect(rows[0]).toHaveTextContent(decision.title);
 
     const pr = within(sections[1]).getByRole("button", { name: /Nuevo.*Exportar facturas en PDF/ });
     expect(pr).toHaveTextContent("#12");
@@ -110,7 +95,7 @@ describe("flujo: Historial", () => {
     expect(screen.queryByRole("region", { name: "Hoy" })).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Ayer" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Plan" }));
+    await user.click(screen.getByRole("button", { name: "Decisiones" }));
     expect(screen.getByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Ayer" })).not.toBeInTheDocument();
   });

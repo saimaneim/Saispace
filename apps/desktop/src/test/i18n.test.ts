@@ -59,7 +59,6 @@ describe("t()", () => {
 
 /** Texts that read the same in both languages and need no entry. */
 const SAME_IN_SPANISH = new Set([
-  "Plan",
   "Skills",
   "Hooks",
   "Plugins",

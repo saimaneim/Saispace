@@ -379,7 +379,7 @@ fn score_secret_scrub() -> (f64, f64) {
     let mut predicted = 0_usize;
     let mut expected = 0_usize;
     for (text, secrets) in SECRET_SCRUB_CORPUS {
-        let (_, found) = saispace_core::secret_scrub::scrub(text, &[]);
+        let (_, found) = saispace_core::secret_scrub::scrub(text);
         true_positives += found.min(*secrets);
         predicted += found;
         expected += secrets;

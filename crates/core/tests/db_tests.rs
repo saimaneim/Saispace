@@ -1,10 +1,9 @@
 use saispace_core::models::{
-    ActionKind, Actor, CreateProjectInput, CreateTaskInput, EntityKind, ProjectStatus,
-    RecordActivityInput, TaskPriority, TaskStatus, UpdateProjectInput, UpdateTaskInput,
+    ActionKind, Actor, CreateProjectInput, EntityKind, ProjectStatus, RecordActivityInput,
+    UpdateProjectInput,
 };
 use saispace_core::{CoreError, Db};
 use serde_json::json;
-use uuid::Uuid;
 
 async fn setup_test_db() -> Db {
     let db = Db::connect_in_memory()
@@ -20,11 +19,6 @@ async fn test_serde_defaults() {
     let input: CreateProjectInput =
         serde_json::from_str(json_project).expect("should deserialize name and path");
     assert_eq!(input.name, "Test");
-
-    let json_task = format!(r#"{{"project_id":"{}","title":"Task"}}"#, Uuid::new_v4());
-    let task_input: CreateTaskInput =
-        serde_json::from_str(&json_task).expect("should deserialize without priority");
-    assert_eq!(task_input.priority, None);
 }
 
 #[tokio::test]
@@ -100,93 +94,6 @@ async fn test_project_lifecycle() {
             ..
         })
     ));
-}
-
-#[tokio::test]
-async fn test_task_lifecycle_and_cascade() {
-    let db = setup_test_db().await;
-
-    let project = db
-        .create_project(CreateProjectInput {
-            name: "Project A".to_string(),
-            path: "/projects/a".to_string(),
-        })
-        .await
-        .expect("create_project failed");
-
-    let task = db
-        .create_task(CreateTaskInput {
-            project_id: project.id,
-            title: "First Task".to_string(),
-            priority: Some(TaskPriority::Urgent),
-            goal_id: None,
-        })
-        .await
-        .expect("create_task failed");
-
-    assert_eq!(task.project_id, project.id);
-    assert_eq!(task.title, "First Task");
-    assert_eq!(task.status, TaskStatus::Todo);
-    assert_eq!(task.priority, TaskPriority::Urgent);
-    assert!(task.completed_at.is_none());
-
-    let updated_done = db
-        .update_task(
-            task.id,
-            UpdateTaskInput {
-                title: None,
-                status: Some(TaskStatus::Done),
-                priority: None,
-            },
-        )
-        .await
-        .expect("update_task to Done failed");
-    assert_eq!(updated_done.task.status, TaskStatus::Done);
-    assert!(updated_done.task.completed_at.is_some());
-
-    let updated_reopened = db
-        .update_task(
-            task.id,
-            UpdateTaskInput {
-                title: None,
-                status: Some(TaskStatus::InProgress),
-                priority: None,
-            },
-        )
-        .await
-        .expect("update_task to InProgress failed");
-    assert_eq!(updated_reopened.task.status, TaskStatus::InProgress);
-    assert!(updated_reopened.task.completed_at.is_none());
-
-    let tasks = db
-        .list_tasks_by_project(project.id)
-        .await
-        .expect("list_tasks_by_project failed");
-    assert_eq!(tasks.len(), 1);
-
-    db.delete_project(project.id)
-        .await
-        .expect("delete_project failed");
-
-    let task_after_cascade = db.get_task(task.id).await.expect("get_task check failed");
-    assert!(task_after_cascade.is_none());
-}
-
-#[tokio::test]
-async fn test_foreign_key_violation() {
-    let db = setup_test_db().await;
-
-    let non_existent_project_id = Uuid::now_v7();
-    let result = db
-        .create_task(CreateTaskInput {
-            project_id: non_existent_project_id,
-            title: "Orphan Task".to_string(),
-            priority: None,
-            goal_id: None,
-        })
-        .await;
-
-    assert!(result.is_err());
 }
 
 #[tokio::test]
@@ -379,69 +286,6 @@ async fn test_update_project_validates_name_and_path() {
         .expect("valid update should succeed");
     assert_eq!(trimmed.name, "Renamed");
     assert_eq!(trimmed.path, "/validation/renamed");
-}
-
-#[tokio::test]
-async fn test_create_and_update_task_validate_title() {
-    let db = setup_test_db().await;
-    let project = db
-        .create_project(project_input("Tasks", "/validation/tasks"))
-        .await
-        .expect("create_project failed");
-
-    let blank = db
-        .create_task(CreateTaskInput {
-            project_id: project.id,
-            title: "   ".to_string(),
-            priority: None,
-            goal_id: None,
-        })
-        .await;
-    assert!(matches!(blank, Err(CoreError::Validation(_))));
-
-    let too_long = db
-        .create_task(CreateTaskInput {
-            project_id: project.id,
-            title: "t".repeat(201),
-            priority: None,
-            goal_id: None,
-        })
-        .await;
-    assert!(matches!(too_long, Err(CoreError::Validation(_))));
-
-    let task = db
-        .create_task(CreateTaskInput {
-            project_id: project.id,
-            title: "  Ship it  ".to_string(),
-            priority: None,
-            goal_id: None,
-        })
-        .await
-        .expect("create_task failed");
-    assert_eq!(task.title, "Ship it");
-
-    let blank_update = db
-        .update_task(
-            task.id,
-            UpdateTaskInput {
-                title: Some(" ".to_string()),
-                ..Default::default()
-            },
-        )
-        .await;
-    assert!(matches!(blank_update, Err(CoreError::Validation(_))));
-
-    let renamed = db
-        .update_task(
-            task.id,
-            UpdateTaskInput {
-                title: Some("  Renamed task  ".to_string()),
-                ..Default::default()
-            },
-        )
-        .await
-        .expect("valid update should succeed");
-    assert_eq!(renamed.task.title, "Renamed task");
 }
 
 #[tokio::test]

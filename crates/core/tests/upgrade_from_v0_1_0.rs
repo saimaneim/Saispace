@@ -19,16 +19,11 @@ fn copy_fixture(tag: &str) -> (tempfile::TempDir, PathBuf) {
 
 const TABLES: &[&str] = &[
     "projects",
-    "tasks",
-    "activity_events",
     "project_technologies",
     "tech_rules",
     "memories",
-    "secrets",
-    "secret_grants",
     "memory_links",
     "kpi_snapshots",
-    "goals",
     "memory_triggers",
     "memory_expiry",
 ];
@@ -66,7 +61,7 @@ async fn upgrade_from_v0_1_0() {
         .await
         .expect("upgrade fixture");
     assert_eq!(report.adopted, 15);
-    assert_eq!(report.applied.len(), 12);
+    assert_eq!(report.applied.len(), 14);
     assert_eq!(report.current, migrations::SCHEMA_VERSION);
 
     let after = counts(&db).await;
@@ -75,14 +70,10 @@ async fn upgrade_from_v0_1_0() {
         after.iter().find(|(t, _)| t == "memories").map(|(_, n)| *n),
         Some(5)
     );
-    assert_eq!(
-        after.iter().find(|(t, _)| t == "goals").map(|(_, n)| *n),
-        Some(1)
-    );
 
     let state = db.migration_state().await.expect("new state");
-    assert_eq!(state.applied.len(), 27);
-    assert_eq!(state.legacy.len(), 27);
+    assert_eq!(state.applied.len(), 29);
+    assert_eq!(state.legacy.len(), 29);
 
     for (query, title) in [
         ("sqlite", "SQLite as single store"),

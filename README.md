@@ -5,7 +5,7 @@ One SQLite database, no daemon, no account and no API key in the hot path.
 
 Four interfaces over the same data:
 
-- **`sai`** — CLI for memories, `sai check`, goals and tasks, KPIs, benchmarks and stored secrets.
+- **`sai`** — CLI for memories, `sai check`, KPIs and benchmarks.
 - **`saispace-mcp`** — MCP server over stdio, so any agent can read and write the same memory.
 - **`sai tui`** — read-only terminal browser for memories, links, plan, history and status (EN/ES).
 - **Desktop app** — Tauri 2 application over the same database.
@@ -41,7 +41,7 @@ brew install saimaneim/saispace/saispace
 brew install --cask saimaneim/saispace/saispace-app   # macOS app bundle
 
 sai setup claude        # memory hooks; see docs/mcp.md to register the MCP server
-sai doctor              # database, index, vault key and connected agents (read-only)
+sai doctor              # database, index and connected agents (read-only)
 sai demo                # 30-second tour on a throwaway database
 ```
 
@@ -94,7 +94,7 @@ Run `sai bench` to verify on your hardware. The fixtures live in
 - **Trigger-based recall:** memories saved with `--trigger "<error text>"` are injected when a tool output matches, once per session; `env:<host>` memories load only in that host.
 - **Levers, not suggestions:** repo rules in `.agents/checks/*.toml` run in `sai check` with zero prompt tokens.
 - **Links that never drift:** `.agents/links/*.toml` keeps versions, generated benchmark blocks and docs sets in step, and `sai drift` queues the reviews a change owes.
-- **Secrets stay out:** credentials matching known formats or vault names are redacted before writing to SQLite; stored secrets are injected only through `sai secret run`, with per-agent approval and masked output.
+- **Secrets stay out:** credentials matching known formats are redacted before writing to SQLite.
 - **Captured from git:** `sai capture git` turns fix/feat commits into memories anchored to the files they touched, and `sai sync jsonl` versions them as a deterministic file.
 - **Anchored to the symbol:** `sai anchor index` parses Rust, Python, TS/JS and Go; `sai anchor add` ties a memory to a function, method, struct, trait or class. `sai anchor refresh` marks it `stale` when the selected hash changed (`body` by default, `signature` with `--kind signature`) or when the file cannot be verified, and `orphaned` only when the symbol disappeared. Comments and reformatting stay fresh.
 - **History survives:** replacing, merging or consolidating a memory keeps the old version as superseded instead of deleting it (`--supersedes`, `--include-superseded` to audit), and `sai sync` shares non-personal project memory through git.
@@ -171,7 +171,7 @@ policy, qualified names and limitations.
 ## Workspace
 
 ```text
-crates/core     Database, migrations, models, FTS5 search, secret vault
+crates/core     Database, migrations, models, FTS5 search
 crates/cli      `sai` binary
 crates/mcp      `saispace-mcp` binary (rmcp, stdio transport)
 crates/rules    Rule engine for `.agents/checks` (`sai check`)

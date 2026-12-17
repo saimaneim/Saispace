@@ -6,6 +6,7 @@ use crate::models::{
     ConsolidateHint, Memory, MemoryContext, MemoryKind, MemoryScope, SaveMemoryInput, SearchKind,
     SimilarMemory,
 };
+use crate::secret_scrub::scrub;
 use crate::topic_key::normalize_topic_key;
 use chrono::{DateTime, Utc};
 use std::collections::HashSet;
@@ -20,6 +21,18 @@ pub(crate) const MAX_CONSOLIDATE_HINTS: usize = 3;
 /// bound: the byte budget still trims what is rendered, but a pile of newer
 /// pinned memories must not hide the preferences.
 const CONTEXT_SPECIAL_ROWS: usize = 200;
+/// The rows behind a session context, before they are grouped.
+struct ContextRows {
+    /// Preferences, pinned memories and the newest session summary.
+    special: Vec<Memory>,
+    recent: Vec<Memory>,
+    recurring: Vec<Memory>,
+}
+
+/// Times a lesson must have been recalled before the session start lists it.
+pub(crate) const RECURRING_MIN_USES: i64 = 3;
+/// Recurring lessons listed at session start.
+pub(crate) const MAX_RECURRING: usize = 5;
 
 pub(crate) const MEMORY_COLUMNS: &str = "id, project_id, NULLIF(project_name, '') AS project_name, kind, title, content, NULLIF(topic_key, '') AS topic_key, pinned, created_at, updated_at, last_used_at, use_count, superseded_by, superseded_at, scope";
 
@@ -492,8 +505,8 @@ impl Db {
     ) -> CoreResult<PreparedMemory> {
         let title = text_with_limit("title", &input.title, MAX_MEMORY_TITLE_CHARS)?;
         let content = text_with_limit("content", &input.content, MAX_MEMORY_CONTENT_CHARS)?;
-        let title = self.scrub_secrets(&title).await?;
-        let content = self.scrub_secrets(&content).await?;
+        let title = scrub(&title).0;
+        let content = scrub(&content).0;
         let project_name = match (input.project_id, input.project_name.as_deref()) {
             (Some(id), _) => {
                 self.get_project(id)
@@ -631,11 +644,11 @@ impl Db {
         scope: MemoryScope,
         limit: i64,
     ) -> CoreResult<MemoryContext> {
-        let (special, recent) = self.context_lists(scope, limit).await?;
-        let mut shown = special.clone();
-        shown.extend(recent.iter().cloned());
+        let rows = self.context_lists(scope, limit).await?;
+        let mut shown = rows.special.clone();
+        shown.extend(rows.recent.iter().cloned());
         let dupes = self.duplicate_hints(&shown, MAX_CONSOLIDATE_HINTS);
-        Ok(Self::build_context(limit, &dupes, special, recent))
+        Ok(Self::build_context(limit, &dupes, rows))
     }
 
     /// # Errors
@@ -647,18 +660,14 @@ impl Db {
         limit: i64,
         dupes: &[crate::db::DuplicatePair],
     ) -> CoreResult<MemoryContext> {
-        let (special, recent) = self.context_lists(scope, limit).await?;
-        Ok(Self::build_context(limit, dupes, special, recent))
+        let rows = self.context_lists(scope, limit).await?;
+        Ok(Self::build_context(limit, dupes, rows))
     }
 
     /// The rows a session context shows: every preference, pinned memory and
     /// the newest session summary, plus the newest ordinary memories. Two
     /// small queries instead of decoding the whole recent history.
-    async fn context_lists(
-        &self,
-        scope: MemoryScope,
-        limit: i64,
-    ) -> CoreResult<(Vec<Memory>, Vec<Memory>)> {
+    async fn context_lists(&self, scope: MemoryScope, limit: i64) -> CoreResult<ContextRows> {
         // Each category gets its own bound: one shared limit let newer pinned
         // memories push out every preference, or vice versa. One read
         // transaction so the sections come from the same snapshot and a
@@ -691,8 +700,21 @@ impl Db {
                 limit.clamp(1, 100) * 2,
             )
             .await?;
+        let recurring_filter = format!(
+            "kind = 'bugfix' AND use_count >= {RECURRING_MIN_USES} \
+             AND id IN (SELECT memory_id FROM memory_triggers)"
+        );
+        let mut recurring = self
+            .scoped_context_rows_on(&mut tx, scope, &recurring_filter, bound)
+            .await?;
         tx.rollback().await?;
-        Ok((special, recent))
+        recurring.sort_by_key(|m| std::cmp::Reverse(m.use_count));
+        recurring.truncate(MAX_RECURRING);
+        Ok(ContextRows {
+            special,
+            recent,
+            recurring,
+        })
     }
 
     /// Context rows for one scope and filter, newest first. A project sees its
@@ -729,7 +751,8 @@ impl Db {
             }
             rows.extend(query.bind(limit).fetch_all(&mut *connection).await?);
         }
-        rows.sort_by_key(|m| std::cmp::Reverse(m.updated_at));
+        // The project's own rows lead: global ones only fill what is left.
+        rows.sort_by_key(|m| (m.project_id.is_none(), std::cmp::Reverse(m.updated_at)));
         rows.truncate(usize::try_from(limit).unwrap_or(0));
         Ok(rows)
     }
@@ -739,11 +762,17 @@ impl Db {
     fn build_context(
         limit: i64,
         dupes: &[crate::db::DuplicatePair],
-        special: Vec<Memory>,
-        recent: Vec<Memory>,
+        ContextRows {
+            special,
+            recent,
+            recurring,
+        }: ContextRows,
     ) -> MemoryContext {
         let limit = usize::try_from(limit.clamp(1, 100)).unwrap_or(1);
-        let mut context = MemoryContext::default();
+        let mut context = MemoryContext {
+            recurring,
+            ..MemoryContext::default()
+        };
         for memory in special {
             match memory.kind {
                 MemoryKind::Preference => context.preferences.push(memory),

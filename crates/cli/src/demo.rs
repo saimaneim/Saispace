@@ -4,7 +4,7 @@
 use crate::{CliError, CliResult};
 use clap::Args;
 use saispace_core::recall::normalize_text;
-use saispace_core::{CreateProjectInput, Db, MemoryKind, MemoryScope, SaveMemoryInput, Vault};
+use saispace_core::{CreateProjectInput, Db, MemoryKind, MemoryScope, SaveMemoryInput};
 use saispace_rules::{Engine, load_rules};
 use serde::Serialize;
 use std::fs;
@@ -50,7 +50,6 @@ struct DemoReport {
     memories_seeded: usize,
     triggers_seeded: usize,
     rules_seeded: usize,
-    secrets_seeded: usize,
     steps: Vec<Step>,
 }
 
@@ -168,37 +167,6 @@ fn run_check(dir: &Path) -> CliResult<Step> {
     })
 }
 
-/// A secret is stored, requested, approved and read back masked. The value
-/// never reaches the output, and nothing here touches the real vault key.
-async fn run_secret(db: &Db, dir: &Path) -> CliResult<Step> {
-    let started = Instant::now();
-    let vault = Vault::open(&dir.join("vault.key"))?;
-    db.set_secret(&vault, "DEMO_TOKEN", "tok-demo-1234", "demo secret")
-        .await?;
-    let mut results = vec![
-        match db.reveal_secret(&vault, "DEMO_TOKEN", "demo-agent").await {
-            Ok(_) => "no grant: value revealed (this should not happen)".to_string(),
-            Err(err) => format!("no grant: {err}"),
-        },
-    ];
-    let grant = db
-        .request_secret_access("DEMO_TOKEN", "demo-agent", "run the demo deploy")
-        .await?;
-    db.decide_secret_grant(grant.id, true).await?;
-    results.push(
-        match db.reveal_secret(&vault, "DEMO_TOKEN", "demo-agent").await {
-            Ok(_) => "approved: the agent gets the value, the output shows ••••••".to_string(),
-            Err(err) => format!("approved: {err}"),
-        },
-    );
-    Ok(Step {
-        name: "secret",
-        input: "DEMO_TOKEN".to_string(),
-        results,
-        ms: ms(started.elapsed()),
-    })
-}
-
 async fn demo(args: &DemoArgs) -> CliResult<()> {
     let dir = tempfile::tempdir()?;
     let db = Db::open(&dir.path().join("saispace.db")).await?;
@@ -207,14 +175,12 @@ async fn demo(args: &DemoArgs) -> CliResult<()> {
         run_search(&db, project_id).await?,
         run_recall(&db, project_id).await?,
         run_check(dir.path())?,
-        run_secret(&db, dir.path()).await?,
     ];
     let report = DemoReport {
         isolated_database: true,
         memories_seeded: 3,
         triggers_seeded: 1,
         rules_seeded: 1,
-        secrets_seeded: 1,
         steps,
     };
     if args.json {
@@ -226,11 +192,10 @@ async fn demo(args: &DemoArgs) -> CliResult<()> {
         crate::style::heading("sai demo: temporary database, your saispace.db is not touched")
     );
     crate::out!(
-        "seeded: {} memories, {} error trigger, {} check rule, {} secret\n",
+        "seeded: {} memories, {} error trigger, {} check rule\n",
         report.memories_seeded,
         report.triggers_seeded,
-        report.rules_seeded,
-        report.secrets_seeded
+        report.rules_seeded
     );
     for step in &report.steps {
         crate::out!(

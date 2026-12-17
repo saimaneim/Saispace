@@ -16,16 +16,10 @@ use commands::{
         list_orphan_memory_groups, memory_duplicates, memory_links, memory_stale, memory_triggers,
         memory_usage_stats, set_memory_pinned, update_memory,
     },
-    plan::{goal_create, goal_delete, goal_update, plan_get},
     project::{
         create_project, delete_project, get_project, list_projects, reorder_projects,
         set_project_pinned, update_project,
     },
-    secret::{
-        decide_secret_grant, delete_secret, list_secret_grants, list_secrets, revoke_secret_grant,
-        set_secret,
-    },
-    task::{create_task, delete_task, list_tasks, update_task},
     technology::{
         delete_tech_rule, list_project_tech_rules, list_tech_rules, list_technologies, open_url,
         search_memory, sync_project_stack, upsert_tech_rule,
@@ -85,10 +79,6 @@ pub fn run() {
 
             tauri::async_runtime::block_on(async {
                 let db = Db::open(&db_path).await?;
-                let vault =
-                    saispace_core::Vault::open(&saispace_core::vault_key_path_for(&db_path))?;
-                app.manage(vault);
-
                 app.manage(db.clone());
 
                 spawn_activity_watcher(db, app_handle);
@@ -110,14 +100,6 @@ pub fn run() {
             delete_project,
             set_project_pinned,
             reorder_projects,
-            list_tasks,
-            create_task,
-            update_task,
-            delete_task,
-            plan_get,
-            goal_create,
-            goal_update,
-            goal_delete,
             list_activity,
             list_activity_by_project,
             project_timeline,
@@ -147,13 +129,7 @@ pub fn run() {
             memory_usage_stats,
             memory_stale,
             global_ai_inventory,
-            tech_icon,
-            list_secrets,
-            set_secret,
-            delete_secret,
-            list_secret_grants,
-            decide_secret_grant,
-            revoke_secret_grant
+            tech_icon
         ]);
 
     if let Err(err) = builder.run(tauri::generate_context!()) {

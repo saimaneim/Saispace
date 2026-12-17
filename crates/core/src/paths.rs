@@ -63,14 +63,6 @@ fn env_dir(var: &str) -> Option<PathBuf> {
 }
 
 #[must_use]
-pub fn vault_key_path_for(db_path: &Path) -> PathBuf {
-    if let Some(value) = std::env::var_os("SAISPACE_VAULT_KEY_PATH").filter(|v| !v.is_empty()) {
-        return PathBuf::from(value);
-    }
-    db_path.with_file_name("vault.key")
-}
-
-#[must_use]
 pub fn kpi_events_path_for(db_path: &Path) -> PathBuf {
     db_path.with_file_name("kpi-events.jsonl")
 }

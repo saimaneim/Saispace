@@ -1,7 +1,7 @@
 use crate::db::Db;
 use crate::error::{CoreError, CoreResult};
 use crate::git_history::read_git_history;
-use crate::models::{MemoryKind, PlanFilter, TimelineDay};
+use crate::models::{MemoryKind, TimelineDay};
 use crate::timeline::{COMMIT_LIMIT, TimelineMemory, TimelineSources, build_timeline};
 use chrono::{DateTime, TimeZone, Utc};
 use std::path::PathBuf;
@@ -32,8 +32,8 @@ impl Db {
             .collect())
     }
 
-    /// The project's history grouped by calendar day in `tz`: finished goals
-    /// and tasks, decisions, release tags and one entry per merged change
+    /// The project's history grouped by calendar day in `tz`: decisions,
+    /// release tags and one entry per merged change
     /// of the project's git repository.
     ///
     /// # Errors
@@ -55,27 +55,11 @@ impl Db {
                 entity: "project",
                 id: project_id,
             })?;
-        let goals = self
-            .get_plan(project_id, PlanFilter::All)
-            .await?
-            .goals
-            .into_iter()
-            .map(|item| item.goal)
-            .collect();
-        let tasks = self.list_tasks_by_project(project_id).await?;
         let memories = self.timeline_memories(project_id).await?;
         let path = PathBuf::from(project.path);
         let git =
             tokio::task::spawn_blocking(move || read_git_history(&path, COMMIT_LIMIT)).await?;
 
-        Ok(build_timeline(
-            &TimelineSources {
-                goals,
-                tasks,
-                memories,
-                git,
-            },
-            tz,
-        ))
+        Ok(build_timeline(&TimelineSources { memories, git }, tz))
     }
 }

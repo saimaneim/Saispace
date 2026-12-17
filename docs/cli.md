@@ -125,15 +125,8 @@ given, with a 1,000-byte floor, so smaller values are raised to 1,000. With
 `--source compact`, the notice that tells the agent how to reply is paid for
 out of the same budget. The trailing newline the CLI prints and the agent hook
 envelope around it are not counted, and `--json` is not capped. It is filled
-in order: preferences, host lessons, temporary facts, pinned memories, active
-plan tasks, last session summary and recent titles.
-
-## Plan
-
-```sh
-sai plan                     # goals and tasks
-sai plan goal|task|done|complete
-```
+in order: preferences, host lessons, temporary facts, pinned memories, last
+session summary and recent titles.
 
 ## Checks and rules
 
@@ -145,20 +138,6 @@ sai context src/app.ts       # rules and guides that apply to these files
 
 See [checks.md](checks.md) for the rule format.
 
-## Secrets
-
-```sh
-sai secret list              # names only, never values
-sai secret set OPENAI_API_KEY
-sai secret request OPENAI_API_KEY --agent claude
-sai secret run OPENAI_API_KEY -- <command>
-sai secret rm OPENAI_API_KEY
-```
-
-Agents use secrets with per-agent permission and never see the value; the
-output of `--` is masked. Storage is a ChaCha20-Poly1305 vault in the same
-database.
-
 ## Sync and export
 
 ```sh
@@ -166,7 +145,7 @@ sai sync export | import     # share project memories through .saispace/sync/
 sai export obsidian --out ~/vault   # notes with [[wikilinks]] from the memory graph
 ```
 
-Sync never sends personal notes or secrets.
+Sync never sends personal notes, and credentials are redacted.
 
 ## Import
 
@@ -177,7 +156,7 @@ sai import claude-code [--path DIR] [--project NAME] [--dry-run]
 ```
 
 `claude-code` reads `~/.claude/projects` and imports corrections, resolved
-errors and session summaries. Known credential formats and vault names are
+errors and session summaries. Known credential formats are
 redacted, so review imported summaries before syncing.
 
 ## Skills and setup
@@ -226,9 +205,9 @@ Hermes refuses to touch a `config.yaml` that already has its own
 
 ```sh
 sai migrate [--dry-run] [--to VERSION]  # apply schema migrations, or print their SQL
-sai doctor [--deep] [--json]  # database, index, vault key and connected agents
+sai doctor [--deep] [--json]  # database, index and connected agents
 sai kpi                       # daily memory and learning KPIs
-sai demo [--json]             # search, error recall, checks and secrets on a throwaway database
+sai demo [--json]             # search, error recall and checks on a throwaway database
 sai upgrade [--check]         # install the latest GitHub release, or restore missing parts
 sai tui [--lang en|es]        # browse memories, links, plan, history and status (needs a terminal)
 ```

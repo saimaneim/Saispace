@@ -8,6 +8,7 @@ use crate::error::{CoreError, CoreResult};
 use crate::models::{
     ConsolidateInput, LinkDirection, Memory, MemoryKind, MemoryLink, MemoryRelation, Visibility,
 };
+use crate::secret_scrub::scrub;
 use crate::topic_key::normalize_topic_key;
 use chrono::{DateTime, Utc};
 use std::collections::HashSet;
@@ -395,8 +396,8 @@ impl Db {
         }
         let title = text_with_limit("title", &input.title, MAX_MEMORY_TITLE_CHARS)?;
         let content = text_with_limit("content", &input.content, MAX_MEMORY_CONTENT_CHARS)?;
-        let title = self.scrub_secrets(&title).await?;
-        let content = self.scrub_secrets(&content).await?;
+        let title = scrub(&title).0;
+        let content = scrub(&content).0;
 
         let mut memories = Vec::with_capacity(ids.len());
         for id in &ids {

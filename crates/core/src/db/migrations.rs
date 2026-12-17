@@ -18,7 +18,7 @@ pub const LEGACY_MIGRATIONS_TABLE: &str = "_sqlx_migrations";
 /// Highest schema version this binary knows. The prefix of every migration
 /// file is a timestamp, so the value fits in SQLite's INTEGER and gives a
 /// stable ordering without renaming files that sqlx already applied.
-pub const SCHEMA_VERSION: i64 = 20_261_218_000_000;
+pub const SCHEMA_VERSION: i64 = 20_261_220_000_000;
 
 pub struct Migration {
     pub version: i64,
@@ -85,6 +85,8 @@ embedded![
     ),
     (20_261_217_000_000, "20261217000000_symbol_anchor_blob.sql"),
     (20_261_218_000_000, "20261218000000_root_key_dedupe.sql"),
+    (20_261_219_000_000, "20261219000000_drop_plan.sql"),
+    (20_261_220_000_000, "20261220000000_drop_secrets.sql"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -442,9 +444,23 @@ async fn sync_legacy(pool: &SqlitePool, state: &MigrationState) -> CoreResult<()
     Ok(())
 }
 
-async fn apply_one(pool: &SqlitePool, migration: &Migration) -> CoreResult<()> {
+/// Applies one migration in its own transaction. Returns `false` when another
+/// process recorded it first: the caller's view of what was pending is older
+/// than the database, and replaying the SQL could touch tables a later
+/// migration already dropped.
+async fn apply_one(pool: &SqlitePool, migration: &Migration) -> CoreResult<bool> {
     let started = Instant::now();
     let mut tx = pool.begin().await?;
+
+    let already: Option<i64> =
+        sqlx::query_scalar("SELECT version FROM schema_migrations WHERE version = ?1")
+            .bind(migration.version)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if already.is_some() {
+        tx.commit().await?;
+        return Ok(false);
+    }
 
     sqlx::raw_sql(migration.sql).execute(&mut *tx).await?;
 
@@ -469,7 +485,7 @@ async fn apply_one(pool: &SqlitePool, migration: &Migration) -> CoreResult<()> {
     .await?;
 
     tx.commit().await?;
-    Ok(())
+    Ok(true)
 }
 
 /// Applies pending migrations, optionally stopping at `target`.
@@ -512,8 +528,9 @@ pub async fn migrate(pool: &SqlitePool, target: Option<i64>) -> CoreResult<Migra
         .iter()
         .filter(|m| m.version > current && m.version <= target)
     {
-        apply_one(pool, migration).await?;
-        applied.push(migration.version);
+        if apply_one(pool, migration).await? {
+            applied.push(migration.version);
+        }
     }
 
     let after = inspect(pool).await?;

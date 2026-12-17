@@ -22,73 +22,10 @@ export interface UpdateProjectInput {
   status?: ProjectStatus;
 }
 
-export type TaskStatus = "todo" | "in_progress" | "blocked" | "done" | "cancelled";
-export type TaskPriority = "low" | "medium" | "high" | "urgent";
-
-export interface Task {
-  id: string;
-  project_id: string;
-  title: string;
-  status: TaskStatus;
-  priority: TaskPriority;
-  goal_id: string | null;
-  created_at: string;
-  updated_at: string;
-  completed_at?: string | null;
-}
-
-export interface CreateTaskInput {
-  project_id: string;
-  title: string;
-  priority?: TaskPriority;
-  goal_id?: string | null;
-}
-
-export interface UpdateTaskInput {
-  title?: string;
-  status?: TaskStatus;
-  priority?: TaskPriority;
-}
-
-export type GoalStatus = "active" | "completed" | "archived";
-export type PlanFilter = "active" | "completed" | "all";
-
-export interface Goal {
-  id: string;
-  project_id: string;
-  title: string;
-  criteria: string | null;
-  status: GoalStatus;
-  position: number;
-  created_at: string;
-  updated_at: string;
-  completed_at: string | null;
-}
-
-export interface UpdateGoalInput {
-  title?: string;
-  criteria?: string | null;
-  status?: GoalStatus;
-  position?: number;
-}
-
-export interface GoalWithTasks {
-  goal: Goal;
-  done: number;
-  total: number;
-  tasks: Task[];
-}
-
-export interface Plan {
-  goals: GoalWithTasks[];
-  loose_tasks: Task[];
-  counts: { active: number; completed: number; all: number };
-}
-
 export type Actor = { type: "user" } | { type: "agent"; name: string };
 
 export type ActionKind = "create" | "read" | "update" | "delete";
-export type EntityKind = "project" | "task" | "context_notes" | "tech_rule" | "stack" | "search";
+export type EntityKind = "project" | "context_notes" | "tech_rule" | "stack" | "search";
 
 export interface ActivityEvent {
   id: string;
@@ -153,7 +90,7 @@ export interface UpsertTechRuleInput {
   rule: string;
 }
 
-export type SearchKind = "project" | "task" | "tech_rule" | "memory";
+export type SearchKind = "project" | "tech_rule" | "memory";
 
 export interface SearchHit {
   kind: SearchKind;
@@ -303,29 +240,7 @@ export interface AiInventory {
   warnings: string[];
 }
 
-export interface SecretMeta {
-  id: string;
-  name: string;
-  description: string;
-  created_at: string;
-  updated_at: string;
-  last_used_at: string | null;
-}
-
-export type GrantStatus = "pending" | "approved" | "denied";
-
-export interface SecretGrant {
-  id: string;
-  secret_id: string;
-  secret_name: string;
-  agent: string;
-  status: GrantStatus;
-  reason: string;
-  created_at: string;
-  decided_at: string | null;
-}
-
-export type TimelineKind = "goal_completed" | "release" | "task_completed" | "commit" | "memory";
+export type TimelineKind = "release" | "commit" | "memory";
 
 export interface TimelineItem {
   kind: TimelineKind;
@@ -333,7 +248,6 @@ export interface TimelineItem {
   title: string;
   detail: string | null;
   label: string | null;
-  goal: string | null;
   link: string | null;
   hash: string | null;
   pr: number | null;

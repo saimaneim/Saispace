@@ -123,7 +123,7 @@ pub enum MemoryCommand {
         )]
         shared: bool,
     },
-    #[command(about = "FTS5 search over memories, notes, tasks and rules")]
+    #[command(about = "FTS5 search over memories, notes and rules")]
     Search {
         #[arg(help = "Search text")]
         query: String,
@@ -735,7 +735,7 @@ async fn search(
         crate::out!("{}", serde_json::to_string_pretty(&hits)?);
     } else {
         for h in &hits {
-            // Memories print their short id; tasks and rules keep the full
+            // Memories print their short id; rules keep the full
             // one, which their own commands expect.
             let id = if h.kind == SearchKind::Memory {
                 short_id(h.id)
@@ -1210,9 +1210,6 @@ async fn context(
     let mut context = db.memory_context(scope, limit).await?;
     let hosts = saispace_core::recall::detect_hosts(|key| std::env::var(key).ok());
     db.attach_environment(&mut context, scope, &hosts).await?;
-    if let Some(p) = &project {
-        db.attach_open_tasks(&mut context, p.id).await?;
-    }
     db.attach_temporary(&mut context, chrono::Utc::now())
         .await?;
     if json {

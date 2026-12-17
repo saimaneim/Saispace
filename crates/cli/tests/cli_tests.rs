@@ -497,93 +497,6 @@ fn sai_with_stdin_env(
 
 #[cfg(unix)]
 #[test]
-fn secret_run_needs_approval_and_masks_value() {
-    let sb = Sandbox::new("secret");
-    let repo = sb.repo();
-    let set = sai_with_stdin(
-        &sb,
-        &["secret", "set", "DEMO_TOKEN", "--description", "demo"],
-        "tok-123456\n",
-    );
-    assert_eq!(
-        set.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&set.stderr)
-    );
-
-    let denied = sb.sai(
-        &repo,
-        &[
-            "secret",
-            "run",
-            "-s",
-            "DEMO_TOKEN=TOK",
-            "--reason",
-            "test",
-            "--",
-            "sh",
-            "-c",
-            "echo $TOK",
-        ],
-    );
-    assert_eq!(denied.status.code(), Some(3));
-    assert!(!stdout(&denied).contains("tok-123456"));
-
-    let listed = stdout(&sb.sai(&repo, &["secret", "list"]));
-    assert!(listed.contains("pending"), "{listed}");
-    assert!(!listed.contains("tok-123456"));
-
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("rt");
-    runtime.block_on(async {
-        let db = saispace_core::Db::open(&sb.root.join("db/saispace.db"))
-            .await
-            .expect("db");
-        let grants = db.list_secret_grants().await.expect("grants");
-        assert_eq!(grants[0].reason, "test");
-        db.decide_secret_grant(grants[0].id, true)
-            .await
-            .expect("approve");
-    });
-
-    let echoed = sb.sai(
-        &repo,
-        &[
-            "secret",
-            "run",
-            "-s",
-            "DEMO_TOKEN=TOK",
-            "--",
-            "sh",
-            "-c",
-            "echo value=$TOK; exit 7",
-        ],
-    );
-    assert_eq!(echoed.status.code(), Some(7));
-    let text = stdout(&echoed);
-    assert!(text.contains("value=••••••"), "{text}");
-    assert!(!text.contains("tok-123456"));
-
-    let compared = sb.sai(
-        &repo,
-        &[
-            "secret",
-            "run",
-            "-s",
-            "DEMO_TOKEN",
-            "--",
-            "sh",
-            "-c",
-            "test \"$DEMO_TOKEN\" = tok-123456",
-        ],
-    );
-    assert_eq!(compared.status.code(), Some(0));
-}
-
-#[test]
 fn memory_edit_updates_fields_and_validates_input() {
     let sb = Sandbox::new("mem-edit");
     let repo = sb.repo();
@@ -1671,10 +1584,9 @@ fn demo_runs_on_a_throwaway_database() {
     );
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("demo json");
     assert_eq!(report["memories_seeded"], 3);
-    assert_eq!(report["secrets_seeded"], 1);
     let steps = report["steps"].as_array().expect("steps");
     let names: Vec<&str> = steps.iter().filter_map(|s| s["name"].as_str()).collect();
-    assert_eq!(names, ["search", "trigger recall", "check", "secret"]);
+    assert_eq!(names, ["search", "trigger recall", "check"]);
     assert!(
         steps
             .iter()
@@ -2041,36 +1953,6 @@ fn sync_import_registers_the_project_on_a_fresh_clone() {
     assert!(listed.contains("Shared decision"), "{listed}");
     let again = sb.sai(&repo, &["sync", "import"]);
     assert!(stdout(&again).contains("0 new"), "{}", stdout(&again));
-}
-
-#[test]
-fn completing_a_goal_with_open_tasks_is_refused() {
-    let sb = Sandbox::new("plan-complete");
-    let repo = sb.repo();
-    let goal = stdout(&sb.sai(&repo, &["plan", "goal", "Ship 1.0"]));
-    let goal_id = goal.split_whitespace().nth(1).expect("goal id").to_string();
-    let task = stdout(&sb.sai(
-        &repo,
-        &["plan", "task", "Write the docs", "--goal", &goal_id],
-    ));
-    let task_id = task.split_whitespace().nth(1).expect("task id").to_string();
-
-    let refused = sb.sai(&repo, &["plan", "complete", &goal_id]);
-    assert!(
-        !refused.status.success(),
-        "the goal was completed with an open task"
-    );
-    let message = String::from_utf8_lossy(&refused.stderr).into_owned();
-    assert!(message.contains("Write the docs"), "{message}");
-    assert!(stdout(&sb.sai(&repo, &["plan"])).contains("Write the docs"));
-
-    assert!(sb.sai(&repo, &["plan", "done", &task_id]).status.success());
-    let completed = sb.sai(&repo, &["plan", "complete", &goal_id]);
-    assert!(
-        completed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&completed.stderr)
-    );
 }
 
 #[test]

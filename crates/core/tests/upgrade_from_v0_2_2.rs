@@ -21,16 +21,11 @@ fn copy_fixture(tag: &str) -> (tempfile::TempDir, PathBuf) {
 
 const TABLES: &[&str] = &[
     "projects",
-    "tasks",
-    "activity_events",
     "project_technologies",
     "tech_rules",
     "memories",
-    "secrets",
-    "secret_grants",
     "memory_links",
     "kpi_snapshots",
-    "goals",
     "memory_triggers",
     "memory_expiry",
     "memory_anchors",

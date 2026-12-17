@@ -1,7 +1,7 @@
 //! Coherence reviews opened by `.agents/links` drift links: "this input
 //! changed, does the target still say the truth?".
 //!
-//! A drift is not a plan task. It is kept until the target is updated in the
+//! A drift is kept until the target is updated in the
 //! same diff (closed as `updated`) or a human/agent acknowledges that the
 //! target is still accurate (`acked`, storing the new hash so a pure refactor
 //! never asks twice).

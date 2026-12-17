@@ -27,7 +27,6 @@ interface SidebarProps {
   isOpen: boolean;
   isGlobalSelected: boolean;
   onSelectGlobal: () => void;
-  pendingRequests: number;
 }
 
 /** Sidebar zones: dropping a project in one pins it or sets its status. */
@@ -177,7 +176,6 @@ export function Sidebar({
   isOpen,
   isGlobalSelected,
   onSelectGlobal,
-  pendingRequests,
 }: SidebarProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -348,14 +346,6 @@ export function Sidebar({
               />
             )}
             <span className="flex-1">Global</span>
-            {pendingRequests > 0 && (
-              <span
-                className="bg-accent text-accent-ink flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums"
-                title={t("Secret access requests")}
-              >
-                {pendingRequests}
-              </span>
-            )}
           </button>
         </div>
 

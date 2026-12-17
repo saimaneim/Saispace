@@ -66,7 +66,7 @@ impl SaiSpaceServer {
 
     #[tool(
         name = "search_memory",
-        description = "FTS5 search over memories, project names, tasks and tech rules: current project plus global by default, all=true for every project. Falls back to any term when all terms miss"
+        description = "FTS5 search over memories, project names and tech rules: current project plus global by default, all=true for every project. Falls back to any term when all terms miss"
     )]
     async fn search_memory(
         &self,
@@ -114,7 +114,7 @@ impl SaiSpaceServer {
         })
         .await;
         // Memories travel with their short id; the rank and project id are
-        // noise to the agent. Tasks and rules keep the full id their tools need.
+        // noise to the agent. Rules keep the full id their tools need.
         let compact: Vec<serde_json::Value> = hits
             .iter()
             .map(|h| {

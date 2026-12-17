@@ -1,15 +1,16 @@
 use crate::db::memory_graph::short_id;
-use crate::models::{
-    Memory, MemoryContext, MemoryKind, MemoryLink, MemoryRelation, Project, TaskStatus,
-};
+use crate::models::{Memory, MemoryContext, MemoryKind, MemoryLink, MemoryRelation, Project};
 use std::fmt::Write as _;
 
 /// Default size cap of the session context, in bytes. Sections are filled in
-/// priority order (preferences, environment, temporary, pinned, plan, last
-/// session, memories) and stop when the cap is reached.
+/// priority order (preferences, environment, recurring mistakes, temporary,
+/// pinned, last session, memories) and stop when the cap is reached.
 pub const CONTEXT_BUDGET: usize = 8_000;
 /// Smallest accepted cap: enough for the header and the top preferences.
 pub const MIN_CONTEXT_BUDGET: usize = 1_000;
+/// Share of the budget preferences may take (in percent), so the project's
+/// own memories still fit after them.
+const PREFERENCES_SHARE_PERCENT: usize = 45;
 
 /// Context budget from `SAISPACE_CONTEXT_BYTES`, or the default.
 #[must_use]
@@ -65,6 +66,25 @@ impl Budget {
                 break;
             }
         }
+    }
+
+    /// [`Self::section`] limited to `cap` bytes of its own: past it the
+    /// section ends with the cut note and later sections still get the rest.
+    fn section_capped(
+        &mut self,
+        out: &mut String,
+        header: &str,
+        lines: impl Iterator<Item = String>,
+        cap: usize,
+    ) {
+        if self.full {
+            return;
+        }
+        let max = self.max;
+        self.max = (out.len() + cap).min(max);
+        self.section(out, header, lines);
+        self.max = max;
+        self.full = out.len() + CUT_NOTE.len() > max;
     }
 }
 
@@ -148,6 +168,24 @@ fn render_environment(out: &mut String, budget: &mut Budget, context: &MemoryCon
     budget.section(out, &header, lines);
 }
 
+/// Lessons recalled again and again: named up front so the agent avoids the
+/// mistake instead of paying a failed call to be reminded.
+fn render_recurring(out: &mut String, budget: &mut Budget, context: &MemoryContext) {
+    let lines = context.recurring.iter().map(|m| {
+        format!(
+            "- {}: {} [{}]\n",
+            excerpt(&m.title, 90),
+            crate::recall::lesson_text(&m.content, 160),
+            short_id(m.id)
+        )
+    });
+    budget.section(
+        out,
+        "\n## Recurring mistakes\nThese errors keep coming back: avoid them before you run the command.\n",
+        lines,
+    );
+}
+
 fn render_temporary(out: &mut String, budget: &mut Budget, context: &MemoryContext) {
     let lines = context.temporary.iter().map(|t| {
         format!(
@@ -161,30 +199,6 @@ fn render_temporary(out: &mut String, budget: &mut Budget, context: &MemoryConte
     budget.section(
         out,
         "\n## Temporary state\nFacts that expire: weigh them before acting (e.g. do not delegate to a provider out of quota).\n",
-        lines,
-    );
-}
-
-fn render_open_tasks(out: &mut String, budget: &mut Budget, context: &MemoryContext) {
-    let lines = context.open_tasks.iter().map(|t| {
-        let status = match t.status {
-            TaskStatus::InProgress => " (in progress)",
-            TaskStatus::Blocked => " (blocked)",
-            _ => "",
-        };
-        let goal = t
-            .goal
-            .as_deref()
-            .map_or_default(|g| format!(" · {}", excerpt(g, 50)));
-        format!(
-            "- {}{status}{goal} · {}\n",
-            excerpt(&t.title, 90),
-            short_id(t.id)
-        )
-    });
-    budget.section(
-        out,
-        "\n## Open plan tasks\nFinish them or tell the user why not; when one is done, `sai plan done <id>` (or complete_task).\n",
         lines,
     );
 }
@@ -224,8 +238,15 @@ pub fn render_context_within(
             short_id(m.id)
         )
     });
-    budget.section(&mut out, "\n## User preferences\n", preferences);
+    let preferences_cap = budget.max * PREFERENCES_SHARE_PERCENT / 100;
+    budget.section_capped(
+        &mut out,
+        "\n## User preferences\n",
+        preferences,
+        preferences_cap,
+    );
     render_environment(&mut out, &mut budget, context);
+    render_recurring(&mut out, &mut budget, context);
     render_temporary(&mut out, &mut budget, context);
     let pinned = context.pinned.iter().map(|m| {
         format!(
@@ -237,7 +258,6 @@ pub fn render_context_within(
         )
     });
     budget.section(&mut out, "\n## Pinned\n", pinned);
-    render_open_tasks(&mut out, &mut budget, context);
     if let Some(m) = &context.last_session {
         let header = format!(
             "\n## Last session · {} · {}\n",
@@ -279,8 +299,8 @@ pub fn render_context_within(
         && context.pinned.is_empty()
         && context.last_session.is_none()
         && context.memories.is_empty()
-        && context.open_tasks.is_empty()
         && context.temporary.is_empty()
+        && context.recurring.is_empty()
     {
         out.push_str("\nNo memories yet.\n");
     }
@@ -495,6 +515,24 @@ mod tests {
         assert!(rendered.len() <= 2_000, "{}", rendered.len());
         assert!(rendered.contains("Preferencia 0"));
         assert_eq!(rendered.matches("… more with").count(), 1);
+    }
+
+    #[test]
+    fn preferences_leave_room_for_recurring_mistakes_and_memories() {
+        let prefs: Vec<Memory> = (0..80)
+            .map(|i| memory(&format!("Preferencia {i}"), &"texto largo ".repeat(20)))
+            .collect();
+        let context = MemoryContext {
+            preferences: prefs,
+            recurring: vec![memory("Quote the glob", "Learned: quote it.")],
+            memories: vec![memory("Own decision", "made here")],
+            ..MemoryContext::default()
+        };
+        let rendered = render_context_within(None, &context, 4_000);
+        assert!(rendered.len() <= 4_000, "{}", rendered.len());
+        assert!(rendered.contains("## Recurring mistakes"), "{rendered}");
+        assert!(rendered.contains("Quote the glob"), "{rendered}");
+        assert!(rendered.contains("Own decision"), "{rendered}");
     }
 
     #[test]

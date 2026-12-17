@@ -4,13 +4,11 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use std::path::Path;
 use std::str::FromStr;
 use std::time::Duration;
-use uuid::Uuid;
 
 pub mod activity;
 pub mod capture;
 pub mod check_failures;
 pub mod drift;
-pub mod goal;
 pub mod import;
 pub mod import_claude_code;
 pub mod import_claude_mem;
@@ -37,10 +35,8 @@ pub mod obsidian;
 pub mod project;
 pub mod project_layout;
 pub mod search;
-pub mod secret;
 pub mod symbol_anchors;
 pub mod sync;
-pub mod task;
 pub mod tech_rule;
 pub mod technology;
 pub mod timeline;
@@ -278,40 +274,6 @@ impl Db {
     /// Returns an error if the database cannot be read.
     pub async fn migration_state(&self) -> CoreResult<migrations::MigrationState> {
         migrations::inspect(&self.pool).await
-    }
-
-    /// Resolves a full UUID or a unique hex suffix (the 8-digit short id
-    /// printed in listings) against one table.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if nothing matches, or a suffix matches several rows.
-    async fn resolve_short_id(&self, table: &str, entity: &str, raw: &str) -> CoreResult<Uuid> {
-        let raw = raw.trim();
-        if let Ok(id) = Uuid::parse_str(raw) {
-            return Ok(id);
-        }
-        let hex: String = raw.chars().filter(|c| *c != '-').collect();
-        if !(6..=32).contains(&hex.len()) || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Err(CoreError::Validation(format!(
-                "'{raw}' is not a {entity} id: pass the full id or its last 8 hex digits"
-            )));
-        }
-        // The table name is a code literal, never user input.
-        let sql = format!("SELECT id FROM {table} WHERE lower(hex(id)) LIKE '%' || ?1 LIMIT 3");
-        let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
-            .bind(hex.to_ascii_lowercase())
-            .fetch_all(&self.pool)
-            .await?;
-        match ids.as_slice() {
-            [id] => Ok(*id),
-            [] => Err(CoreError::Validation(format!(
-                "no {entity} with id ending in {hex}"
-            ))),
-            _ => Err(CoreError::Validation(format!(
-                "id {hex} matches several {entity}s: use more digits"
-            ))),
-        }
     }
 
     #[must_use]

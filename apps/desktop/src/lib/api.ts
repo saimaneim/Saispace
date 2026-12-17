@@ -8,30 +8,20 @@ import type {
   AiInventory,
   ContextFile,
   CreateProjectInput,
-  CreateTaskInput,
   DirectoryListing,
   DuplicatePair,
-  Goal,
-  GoalWithTasks,
   Memory,
   MemoryLink,
   MemoryUsageStats,
   OrphanGroup,
-  Plan,
-  PlanFilter,
   Project,
   SearchHit,
-  SecretGrant,
-  SecretMeta,
   StaleReport,
-  Task,
   Technology,
   TechRule,
   TimelineDay,
-  UpdateGoalInput,
   UpdateMemoryInput,
   UpdateProjectInput,
-  UpdateTaskInput,
   UpsertTechRuleInput,
 } from "./types";
 
@@ -57,7 +47,6 @@ export function formatError(err: unknown): string {
  */
 const CACHED_READS = new Set([
   "list_projects",
-  "plan_get",
   "project_timeline",
   "list_context_files",
   "read_context_file",
@@ -71,8 +60,7 @@ const CACHED_READS = new Set([
 ]);
 const readCache = new Map<string, unknown>();
 const inflight = new Map<string, Promise<unknown>>();
-const WRITES =
-  /^(create|update|delete|set|reorder|goal|write|upsert|link|sync|decide|revoke|install)_/;
+const WRITES = /^(create|update|delete|set|reorder|write|upsert|link|sync|decide|revoke|install)_/;
 /** Bumped by every write: reads started before it never reach the cache. */
 let writeEpoch = 0;
 
@@ -151,30 +139,6 @@ export const api = {
   reorderProjects: (ids: string[]) =>
     invokeOrFallback<void>("reorder_projects", { ids }, undefined),
 
-  getPlan: (projectId: string, filter: PlanFilter) =>
-    invokeOrFallback<Plan>(
-      "plan_get",
-      { projectId, filter },
-      { goals: [], loose_tasks: [], counts: { active: 0, completed: 0, all: 0 } },
-    ),
-
-  createGoal: (projectId: string, title: string, criteria: string | null, tasks: string[]) =>
-    invokeOrFallback<GoalWithTasks>("goal_create", { projectId, title, criteria, tasks }),
-
-  updateGoal: (id: string, input: UpdateGoalInput) =>
-    invokeOrFallback<Goal>("goal_update", { id, input }),
-
-  deleteGoal: (id: string) => invokeOrFallback<void>("goal_delete", { id }),
-
-  listTasks: (projectId: string) => invokeOrFallback<Task[]>("list_tasks", { projectId }, []),
-
-  createTask: (input: CreateTaskInput) => invokeOrFallback<Task>("create_task", { input }),
-
-  updateTask: (id: string, input: UpdateTaskInput) =>
-    invokeOrFallback<Task>("update_task", { id, input }),
-
-  deleteTask: (id: string) => invokeOrFallback<void>("delete_task", { id }),
-
   listActivity: (limit?: number) =>
     invokeOrFallback<ActivityEvent[]>("list_activity", { limit }, []),
 
@@ -249,20 +213,6 @@ export const api = {
       warnings: [],
     }),
 
-  listSecrets: () => invokeOrFallback<SecretMeta[]>("list_secrets", undefined, []),
-
-  setSecret: (name: string, value: string, description: string) =>
-    invokeOrFallback<SecretMeta>("set_secret", { name, value, description }),
-
-  deleteSecret: (name: string) => invokeOrFallback<void>("delete_secret", { name }),
-
-  listSecretGrants: () => invokeOrFallback<SecretGrant[]>("list_secret_grants", undefined, []),
-
-  decideSecretGrant: (id: string, approve: boolean) =>
-    invokeOrFallback<void>("decide_secret_grant", { id, approve }),
-
-  revokeSecretGrant: (id: string) => invokeOrFallback<void>("revoke_secret_grant", { id }),
-
   projectFavicon: (id: string) => invokeOrFallback<string | null>("project_favicon", { id }, null),
   techIcon: (name: string, pkg?: string) =>
     invokeOrFallback<string | null>("tech_icon", { name, package: pkg ?? null }, null),
@@ -309,7 +259,6 @@ export const api = {
 
 /** Last known answers, to paint a screen before its fresh read returns. */
 export const cached = {
-  plan: (projectId: string, filter: PlanFilter) => peek<Plan>("plan_get", { projectId, filter }),
   timeline: (projectId: string) => peek<TimelineDay[]>("project_timeline", { projectId }),
   contextFiles: (projectId: string) => peek<ContextFile[]>("list_context_files", { projectId }),
   technologies: (projectId: string) => peek<Technology[]>("list_technologies", { projectId }),
@@ -324,7 +273,6 @@ export const cached = {
 export function prefetchProject(projectId: string) {
   if (!isTauri()) return;
   const quiet = () => {};
-  api.getPlan(projectId, "all").catch(quiet);
   api.projectTimeline(projectId).catch(quiet);
   api.listContextFiles(projectId).catch(quiet);
   api.listTechnologies(projectId).catch(quiet);

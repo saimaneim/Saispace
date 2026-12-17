@@ -2,7 +2,6 @@ import {
   BookOpen,
   Brain,
   ChevronDown,
-  CircleCheck,
   ExternalLink,
   FileCode,
   Flag,
@@ -17,26 +16,24 @@ import {
   ShieldCheck,
   Sparkles,
   Tag,
-  Target,
   Undo2,
   Wrench,
   Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, cached } from "../lib/api";
-import type { Project, TimelineDay, TimelineItem, TimelineKind } from "../lib/types";
+import type { Project, TimelineDay, TimelineItem } from "../lib/types";
 import { cn } from "../lib/utils";
 import { getLocale, t } from "../lib/i18n";
 
-type Filter = "all" | "plan" | "code";
+type Filter = "all" | "decisions" | "code";
 
 const FILTERS: { id: Filter; label: string; icon: typeof Layers }[] = [
   { id: "all", label: t("All"), icon: Layers },
-  { id: "plan", label: "Plan", icon: Target },
+  { id: "decisions", label: t("Decisions"), icon: Brain },
   { id: "code", label: t("Code"), icon: GitMerge },
 ];
 
-const PLAN_KINDS: TimelineKind[] = ["goal_completed", "task_completed", "memory"];
 const VISIBLE_FILES = 12;
 
 interface Look {
@@ -61,10 +58,6 @@ const COMMIT_LOOKS: Record<string, Omit<Look, "label">> = {
 
 function lookFor(item: TimelineItem): Look {
   switch (item.kind) {
-    case "goal_completed":
-      return { icon: Flag, tone: "text-accent", label: t("Goal") };
-    case "task_completed":
-      return { icon: CircleCheck, tone: "text-pulse-green", label: t("Task") };
     case "release":
       return { icon: Tag, tone: "text-paper", label: t(item.label ?? "Release") };
     case "memory":
@@ -109,7 +102,6 @@ const timeOf = (iso: string) =>
   );
 
 function hasDetails(item: TimelineItem): boolean {
-  if (item.kind === "goal_completed") return false;
   return Boolean(item.detail || item.hash || item.link || item.files.length > 0);
 }
 
@@ -153,41 +145,6 @@ function ItemDetails({ item }: { item: TimelineItem }) {
         </ul>
       )}
     </div>
-  );
-}
-
-function GoalChip({ title }: { title: string }) {
-  return (
-    <span
-      title={title}
-      className="text-fog flex max-w-[40%] min-w-0 flex-shrink items-center gap-1 text-xs"
-    >
-      <Target className="h-3.5 w-3.5 flex-shrink-0" />
-      <span className="truncate">{title}</span>
-    </span>
-  );
-}
-
-function MilestoneRow({ item }: { item: TimelineItem }) {
-  return (
-    <li
-      aria-label={t("Goal completed: {title}", { title: item.title })}
-      className="relative flex min-w-0 gap-3 py-1"
-    >
-      <span className="bg-accent text-accent-ink relative z-10 mt-1.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md">
-        <Flag className="h-4 w-4" />
-      </span>
-      <div className="bg-accent/10 min-w-0 flex-1 rounded-lg px-3 py-2">
-        <p title={item.title} className="text-paper truncate text-sm font-semibold">
-          {item.title}
-        </p>
-        {item.detail && (
-          <p className="text-mist mt-0.5 line-clamp-2 text-xs leading-5 break-words">
-            {item.detail}
-          </p>
-        )}
-      </div>
-    </li>
   );
 }
 
@@ -247,7 +204,7 @@ function ItemRow({ item }: { item: TimelineItem }) {
         {item.title}
       </span>
       {/* Commit titles already start with their type; these do not. */}
-      {(item.kind === "memory" || item.kind === "task_completed") && (
+      {item.kind === "memory" && (
         <span
           className="bg-obsidian text-fog flex h-5 flex-shrink-0 items-center rounded px-1.5 text-[11px]"
           title={label}
@@ -255,7 +212,6 @@ function ItemRow({ item }: { item: TimelineItem }) {
           {label}
         </span>
       )}
-      {item.goal && <GoalChip title={item.goal} />}
       {item.pr !== null && (
         <span className="text-ash flex-shrink-0 font-mono text-xs tabular-nums">#{item.pr}</span>
       )}
@@ -327,7 +283,7 @@ export function HistoryTab({ project, refreshKey, onError }: HistoryTabProps) {
   const visible = useMemo(() => {
     if (!days) return null;
     if (filter === "all") return days;
-    const keep = (item: TimelineItem) => PLAN_KINDS.includes(item.kind) === (filter === "plan");
+    const keep = (item: TimelineItem) => (item.kind === "memory") === (filter === "decisions");
     return days
       .map((day) => ({ ...day, items: day.items.filter(keep) }))
       .filter((day) => day.items.length > 0);
@@ -395,9 +351,7 @@ export function HistoryTab({ project, refreshKey, onError }: HistoryTabProps) {
                 </h3>
                 <ol className="before:bg-obsidian relative min-w-0 before:absolute before:top-3 before:bottom-3 before:left-[13px] before:w-0.5 before:rounded-full">
                   {day.items.map((item, index) =>
-                    item.kind === "goal_completed" ? (
-                      <MilestoneRow key={`${item.kind}-${item.at}-${index}`} item={item} />
-                    ) : item.kind === "release" ? (
+                    item.kind === "release" ? (
                       <ReleaseRow key={`${item.kind}-${item.title}-${index}`} item={item} />
                     ) : (
                       <ItemRow key={`${item.kind}-${item.hash ?? item.at}-${index}`} item={item} />

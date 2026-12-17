@@ -5,23 +5,16 @@ import type {
   AiInventory,
   ContextFile,
   CreateProjectInput,
-  CreateTaskInput,
   DirectoryListing,
-  Goal,
   Memory,
   MemoryKind,
-  Plan,
-  PlanFilter,
   Project,
-  Task,
   Technology,
   TechRule,
   TimelineDay,
   TimelineItem,
-  UpdateGoalInput,
   UpdateMemoryInput,
   UpdateProjectInput,
-  UpdateTaskInput,
 } from "../lib/types";
 
 /**
@@ -35,8 +28,6 @@ import type {
 export interface FakeBackendOptions {
   projects?: Project[];
   memories?: Memory[];
-  tasks?: Task[];
-  goals?: Goal[];
   /** Directory tree for the picker: absolute path -> child folder names. */
   directories?: Record<string, string[]>;
   home?: string;
@@ -80,38 +71,6 @@ export function makeProject(overrides: Partial<Project> = {}): Project {
     sort_order: 0,
     created_at: now(),
     updated_at: now(),
-    ...overrides,
-  };
-}
-
-export function makeTask(overrides: Partial<Task> = {}): Task {
-  const timestamp = now();
-  return {
-    id: nextId("task"),
-    project_id: "proj-1",
-    title: "Tarea",
-    status: "todo",
-    priority: "medium",
-    goal_id: null,
-    created_at: timestamp,
-    updated_at: timestamp,
-    completed_at: null,
-    ...overrides,
-  };
-}
-
-export function makeGoal(overrides: Partial<Goal> = {}): Goal {
-  const timestamp = now();
-  return {
-    id: nextId("goal"),
-    project_id: "proj-1",
-    title: "Meta",
-    criteria: null,
-    status: "active",
-    position: 0,
-    created_at: timestamp,
-    updated_at: timestamp,
-    completed_at: null,
     ...overrides,
   };
 }
@@ -170,7 +129,6 @@ export function makeTimelineItem(overrides: Partial<TimelineItem> = {}): Timelin
     title: "Cambio",
     detail: null,
     label: null,
-    goal: null,
     link: null,
     hash: null,
     pr: null,
@@ -186,20 +144,12 @@ const localDay = (iso: string) => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
-const KIND_ORDER: TimelineItem["kind"][] = [
-  "goal_completed",
-  "release",
-  "task_completed",
-  "commit",
-  "memory",
-];
+const KIND_ORDER: TimelineItem["kind"][] = ["release", "commit", "memory"];
 
 export function installFakeBackend(options: FakeBackendOptions = {}) {
   const home = options.home ?? "/home/test";
   const projects: Project[] = [...(options.projects ?? [])];
   const memories: Memory[] = [...(options.memories ?? [])];
-  const tasks: Task[] = [...(options.tasks ?? [])];
-  const goals: Goal[] = [...(options.goals ?? [])];
   const contextFiles: ContextFile[] = [...(options.contextFiles ?? [])];
   const contextContents: Record<string, string> = { ...(options.contextContents ?? {}) };
   const technologies: Technology[] = [...(options.technologies ?? [])];
@@ -225,44 +175,10 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
     return memory;
   };
 
-  const findGoal = (id: unknown) => {
-    const goal = goals.find((item) => item.id === id);
-    if (!goal) throw new CommandError(`Meta no encontrada: ${id}`, "not_found");
-    return goal;
-  };
-
-  const findTask = (id: unknown) => {
-    const task = tasks.find((item) => item.id === id);
-    if (!task) throw new CommandError(`Tarea no encontrada: ${id}`, "not_found");
-    return task;
-  };
-
-  // Mirrors `Db::project_timeline`: finished goals and tasks plus decisions
-  // come from the shared state, git entries from `options.gitHistory`.
+  // Mirrors `Db::project_timeline`: decisions come from the shared state, git entries from `options.gitHistory`.
   const buildTimeline = (projectId: unknown): TimelineDay[] => {
     findProject(projectId);
-    const goalTitle = (id: string | null) => goals.find((goal) => goal.id === id)?.title ?? null;
     const items: TimelineItem[] = [
-      ...goals
-        .filter((g) => g.project_id === projectId && g.status === "completed" && g.completed_at)
-        .map((g) =>
-          makeTimelineItem({
-            kind: "goal_completed",
-            at: g.completed_at as string,
-            title: g.title,
-            detail: g.criteria,
-          }),
-        ),
-      ...tasks
-        .filter((t) => t.project_id === projectId && t.status === "done" && t.completed_at)
-        .map((t) =>
-          makeTimelineItem({
-            kind: "task_completed",
-            at: t.completed_at as string,
-            title: t.title,
-            goal: goalTitle(t.goal_id),
-          }),
-        ),
       ...memories
         .filter(
           (m) =>
@@ -290,39 +206,6 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
       else days.push({ date, items: [item] });
     }
     return days;
-  };
-
-  const buildPlan = (projectId: unknown, filter: PlanFilter): Plan => {
-    findProject(projectId);
-    const projectGoals = goals
-      .filter((goal) => goal.project_id === projectId)
-      .sort((a, b) => a.position - b.position);
-    const visibleGoals = projectGoals.filter((goal) => {
-      if (filter === "all") return true;
-      return goal.status === filter;
-    });
-
-    return {
-      goals: visibleGoals.map((goal) => {
-        const goalTasks = tasks
-          .filter((task) => task.goal_id === goal.id)
-          .map((task) => ({ ...task }));
-        return {
-          goal: { ...goal },
-          done: goalTasks.filter((task) => task.status === "done").length,
-          total: goalTasks.length,
-          tasks: goalTasks,
-        };
-      }),
-      loose_tasks: tasks
-        .filter((task) => task.project_id === projectId && task.goal_id === null)
-        .map((task) => ({ ...task })),
-      counts: {
-        active: projectGoals.filter((goal) => goal.status === "active").length,
-        completed: projectGoals.filter((goal) => goal.status === "completed").length,
-        all: projectGoals.length,
-      },
-    };
   };
 
   const handlers: Record<string, Handler> = {
@@ -375,113 +258,6 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
       });
     },
     project_favicon: () => null,
-
-    // Plan and tasks
-    plan_get: ({ projectId, filter }) =>
-      buildPlan(projectId, (filter as PlanFilter | undefined) ?? "active"),
-    goal_create: ({ projectId, title: titleValue, criteria: criteriaValue, tasks: taskValues }) => {
-      findProject(projectId);
-      const title = String(titleValue).trim();
-      if (!title) throw new CommandError("El título no puede estar vacío");
-      const criteria =
-        typeof criteriaValue === "string" && criteriaValue.trim() ? criteriaValue.trim() : null;
-      const siblings = goals.filter((goal) => goal.project_id === projectId);
-      const goal = makeGoal({
-        project_id: String(projectId),
-        title,
-        criteria,
-        position: siblings.length ? Math.max(...siblings.map((item) => item.position)) + 1 : 0,
-      });
-      goals.push(goal);
-      const createdTasks = (taskValues as string[]).map((taskTitle) =>
-        makeTask({
-          project_id: String(projectId),
-          goal_id: goal.id,
-          title: taskTitle,
-        }),
-      );
-      tasks.push(...createdTasks);
-      return {
-        goal: { ...goal },
-        done: 0,
-        total: createdTasks.length,
-        tasks: createdTasks.map((task) => ({ ...task })),
-      };
-    },
-    goal_update: ({ id, input }) => {
-      const goal = findGoal(id);
-      const patch = input as UpdateGoalInput;
-      if (patch.title !== undefined) {
-        if (!patch.title.trim()) throw new CommandError("El título no puede estar vacío");
-        goal.title = patch.title.trim();
-      }
-      if (patch.criteria !== undefined) goal.criteria = patch.criteria?.trim() || null;
-      if (patch.position !== undefined) goal.position = patch.position;
-      if (patch.status !== undefined) {
-        goal.status = patch.status;
-        if (patch.status === "completed") goal.completed_at = now();
-        if (patch.status === "active") goal.completed_at = null;
-      }
-      goal.updated_at = now();
-      return { ...goal };
-    },
-    goal_delete: ({ id }) => {
-      findGoal(id);
-      for (const task of tasks) {
-        if (task.goal_id === id) {
-          task.goal_id = null;
-          task.updated_at = now();
-        }
-      }
-      goals.splice(
-        goals.findIndex((goal) => goal.id === id),
-        1,
-      );
-    },
-    list_tasks: ({ projectId }) => {
-      findProject(projectId);
-      return tasks.filter((task) => task.project_id === projectId).map((task) => ({ ...task }));
-    },
-    create_task: ({ input }) => {
-      const create = input as CreateTaskInput;
-      findProject(create.project_id);
-      const title = create.title.trim();
-      if (!title) throw new CommandError("El título no puede estar vacío");
-      const goalId = create.goal_id ?? null;
-      if (goalId && findGoal(goalId).project_id !== create.project_id) {
-        throw new CommandError("La meta pertenece a otro proyecto", "invalid_input");
-      }
-      const task = makeTask({
-        project_id: create.project_id,
-        title,
-        priority: create.priority ?? "medium",
-        goal_id: goalId,
-      });
-      tasks.push(task);
-      return { ...task };
-    },
-    update_task: ({ id, input }) => {
-      const task = findTask(id);
-      const patch = input as UpdateTaskInput;
-      if (patch.title !== undefined) {
-        if (!patch.title.trim()) throw new CommandError("El título no puede estar vacío");
-        task.title = patch.title.trim();
-      }
-      if (patch.priority !== undefined) task.priority = patch.priority;
-      if (patch.status !== undefined) {
-        task.status = patch.status;
-        task.completed_at = patch.status === "done" ? now() : null;
-      }
-      task.updated_at = now();
-      return { ...task };
-    },
-    delete_task: ({ id }) => {
-      findTask(id);
-      tasks.splice(
-        tasks.findIndex((task) => task.id === id),
-        1,
-      );
-    },
 
     project_timeline: ({ projectId }) => buildTimeline(projectId),
 
@@ -543,7 +319,6 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
     // Everything else the shell polls on mount.
     list_activity: ({ limit }) => activity.slice(0, (limit as number | undefined) ?? 60),
     list_activity_by_project: ({ projectId }) => activity.filter((a) => a.project_id === projectId),
-    list_secret_grants: () => [],
     list_context_files: () => contextFiles,
     read_context_file: ({ relativePath }) => contextContents[String(relativePath)] ?? "",
     write_context_file: ({ relativePath, content }) => {
@@ -623,8 +398,6 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
   return {
     projects,
     memories,
-    tasks,
-    goals,
     contextFiles,
     contextContents,
     technologies,

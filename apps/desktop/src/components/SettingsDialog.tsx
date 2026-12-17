@@ -7,7 +7,6 @@ import {
   FileText,
   History,
   Info,
-  ListTodo,
   Loader2,
   Palette,
   Pipette,
@@ -24,9 +23,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dial
 import { getLang, type Lang, setLang, t } from "../lib/i18n";
 import { hasUnsaved } from "../lib/unsaved";
 
-const TAB_OPTIONS: { id: DefaultTabId; label: string; short?: string; icon: typeof ListTodo }[] = [
+const TAB_OPTIONS: { id: DefaultTabId; label: string; short?: string; icon: typeof FileText }[] = [
   { id: "context", label: t("Context"), icon: FileText },
-  { id: "plan", label: "Plan", icon: ListTodo },
   { id: "history", label: t("History"), icon: History },
   { id: "tech", label: t("Technologies"), short: t("Tech"), icon: Boxes },
   { id: "memory", label: t("Memory"), icon: Brain },

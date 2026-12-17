@@ -19,6 +19,10 @@ fi
 (cd apps/desktop && bun run check && bun run lint && bun test)
 (cd integrations/opencode && bun check && bun test)
 # Debug build, already compiled by the tests above (CI runs the bench the same way).
+# A throwaway database: this build may carry migrations the installed sai
+# does not know yet, and opening the real one would migrate it for good.
+SAISPACE_DB_PATH="$(mktemp -d)/saispace.db"
+export SAISPACE_DB_PATH
 cargo run -q -p saispace-cli -- check
 cargo run -q -p saispace-cli -- link check --strict
 cargo run -q -p saispace-cli -- drift check --changed --strict

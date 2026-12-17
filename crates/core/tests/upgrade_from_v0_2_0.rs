@@ -19,16 +19,11 @@ fn copy_fixture(tag: &str) -> (tempfile::TempDir, PathBuf) {
 
 const TABLES: &[&str] = &[
     "projects",
-    "tasks",
-    "activity_events",
     "project_technologies",
     "tech_rules",
     "memories",
-    "secrets",
-    "secret_grants",
     "memory_links",
     "kpi_snapshots",
-    "goals",
     "memory_triggers",
     "memory_expiry",
     "memory_anchors",
@@ -70,6 +65,8 @@ async fn upgrade_from_v0_2_0() {
             20_261_215_000_000,
             20_261_216_000_000,
             20_261_217_000_000,
+            20_261_218_000_000,
+            20_261_219_000_000,
             migrations::SCHEMA_VERSION
         ]
     );
