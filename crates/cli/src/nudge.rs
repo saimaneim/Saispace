@@ -75,6 +75,16 @@ pub struct HookPayload {
     /// Cursor's failure message for `postToolUseFailure`.
     #[serde(default)]
     pub error_message: Option<String>,
+    /// Antigravity's tool call (`name`, `args`) in `PostToolUse`.
+    #[serde(default, rename = "toolCall")]
+    tool_call: Option<serde_json::Value>,
+    /// Antigravity's tool output in `PostToolUse`.
+    #[serde(default)]
+    pub result: Option<String>,
+    /// Antigravity's model call within the turn: `PreInvocation` fires for
+    /// each one, the user's prompt only arrives with the first.
+    #[serde(default, rename = "invocationNum")]
+    invocation_num: Option<u64>,
 }
 
 /// Which agent's hook schema the output must follow.
@@ -100,6 +110,42 @@ pub(crate) fn dialect_from_env() -> Option<Dialect> {
 }
 
 impl HookPayload {
+    /// Antigravity's tool fields in the names every other agent uses: its
+    /// `toolCall` and `result`, and a non-empty `error` as a failed call.
+    #[must_use]
+    pub fn normalized(mut self) -> Self {
+        let Some(call) = self.tool_call.take() else {
+            return self;
+        };
+        if self.tool_name.is_none() {
+            self.tool_name = call
+                .get("name")
+                .and_then(|n| n.as_str())
+                .map(str::to_string);
+        }
+        if self.tool_input.is_none() {
+            self.tool_input = call.get("args").cloned();
+        }
+        let failed = self
+            .error
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|e| !e.trim().is_empty());
+        if failed {
+            self.hook_event_name_camel = Some("PostToolUseFailure".to_string());
+            self.hook_event_name = None;
+        } else {
+            self.error = None;
+        }
+        self
+    }
+
+    /// Whether this is a later model call of a turn already seen (Antigravity).
+    #[must_use]
+    pub fn is_follow_up_invocation(&self) -> bool {
+        self.invocation_num.is_some_and(|n| n > 0)
+    }
+
     /// Claude Code's event name, also for each agent's own spelling.
     #[must_use]
     pub fn event(&self) -> &str {
@@ -227,7 +273,9 @@ fn read_payload() -> Option<HookPayload> {
     if buf.is_empty() {
         return None;
     }
-    serde_json::from_slice(&buf).ok()
+    serde_json::from_slice::<HookPayload>(&buf)
+        .ok()
+        .map(HookPayload::normalized)
 }
 
 fn is_single_normal_component(id: &str) -> bool {
@@ -389,7 +437,7 @@ fn handle_user_prompt(payload: &HookPayload) {
     else {
         return;
     };
-    if !is_correction(prompt) {
+    if payload.is_follow_up_invocation() || !is_correction(prompt) {
         return;
     }
     crate::out!(

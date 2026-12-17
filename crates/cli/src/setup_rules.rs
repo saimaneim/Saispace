@@ -22,7 +22,7 @@ const WORKFLOW_END: &str = "<!-- saispace:workflow:end -->";
 pub const WORKFLOW: &str = include_str!("../../../integrations/agents/workflow.md");
 const CURSOR_RULE: &str = ".cursor/rules/saispace.mdc";
 /// Agents whose global file also gets the saispace workflow block.
-const WORKFLOW_AGENTS: [&str; 2] = ["Codex", "Windsurf"];
+const WORKFLOW_AGENTS: [&str; 3] = ["Codex", "Gemini CLI and Antigravity", "Hermes"];
 
 /// An agent and where it keeps its global instructions.
 pub struct Target {
@@ -46,7 +46,7 @@ pub fn targets(home: &Path) -> Vec<Target> {
     let claude = env_dir("CLAUDE_CONFIG_DIR").unwrap_or_else(|| home.join(".claude"));
     let xdg = env_dir("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
     let codex = env_dir("CODEX_HOME").unwrap_or_else(|| home.join(".codex"));
-    let windsurf = home.join(".codeium/windsurf");
+    let hermes = env_dir("HERMES_HOME").unwrap_or_else(|| home.join(".hermes"));
     let kiro = home.join(".kiro");
     vec![
         Target {
@@ -70,9 +70,9 @@ pub fn targets(home: &Path) -> Vec<Target> {
             dir: home.join(".gemini"),
         },
         Target {
-            name: "Windsurf",
-            file: Some(windsurf.join("memories/global_rules.md")),
-            dir: windsurf,
+            name: "Hermes",
+            file: Some(hermes.join("SOUL.md")),
+            dir: hermes,
         },
         Target {
             name: "Kiro",

@@ -10,31 +10,15 @@ pub const SERVER_NAME: &str = "saispace";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum McpClient {
     Cursor,
-    Windsurf,
     Vscode,
     Codex,
     GeminiCli,
     Antigravity,
     ClaudeDesktop,
     Zed,
-    Cline,
-    RooCode,
-    KiloCode,
-    Amp,
     QwenCode,
-    Crush,
     Kiro,
-    Junie,
-    Droid,
-    Continue,
-    LmStudio,
     Hermes,
-    Openclaw,
-    DeepseekHarness,
-    Devin,
-    Pi,
-    Manus,
-    Grok,
 }
 
 /// How a client spells the server's transport, when it asks for one.
@@ -48,73 +32,39 @@ pub enum Transport {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigFormat {
     Json,
-    /// Codex and Grok: a `[mcp_servers.<name>]` table in `config.toml`.
+    /// Codex: a `[mcp_servers.<name>]` table in `config.toml`.
     Toml,
     /// Hermes: an `mcp_servers` mapping in `config.yaml`.
     YamlMap,
-    /// `DeepSeek Harness`: a list of `- insert:` rows in `cordis.patch.yml`.
-    YamlPatch,
 }
 
 impl McpClient {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 10] = [
         Self::Cursor,
-        Self::Windsurf,
         Self::Vscode,
         Self::Codex,
         Self::GeminiCli,
         Self::Antigravity,
         Self::ClaudeDesktop,
         Self::Zed,
-        Self::Cline,
-        Self::RooCode,
-        Self::KiloCode,
-        Self::Amp,
         Self::QwenCode,
-        Self::Crush,
         Self::Kiro,
-        Self::Junie,
-        Self::Droid,
-        Self::Continue,
-        Self::LmStudio,
         Self::Hermes,
-        Self::Openclaw,
-        Self::DeepseekHarness,
-        Self::Devin,
-        Self::Pi,
-        Self::Manus,
-        Self::Grok,
     ];
 
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Self::Cursor => "Cursor",
-            Self::Windsurf => "Windsurf",
             Self::Vscode => "VS Code",
             Self::Codex => "Codex",
             Self::GeminiCli => "Gemini CLI",
             Self::Antigravity => "Antigravity",
             Self::ClaudeDesktop => "Claude Desktop",
             Self::Zed => "Zed",
-            Self::Cline => "Cline",
-            Self::RooCode => "Roo Code",
-            Self::KiloCode => "Kilo Code",
-            Self::Amp => "Amp",
             Self::QwenCode => "Qwen Code",
-            Self::Crush => "Crush",
             Self::Kiro => "Kiro",
-            Self::Junie => "Junie",
-            Self::Droid => "Factory Droid",
-            Self::Continue => "Continue",
-            Self::LmStudio => "LM Studio",
             Self::Hermes => "Hermes",
-            Self::Openclaw => "OpenClaw",
-            Self::DeepseekHarness => "DeepSeek Harness",
-            Self::Devin => "Devin",
-            Self::Pi => "Pi",
-            Self::Manus => "Manus",
-            Self::Grok => "Grok",
         }
     }
 
@@ -124,31 +74,15 @@ impl McpClient {
     pub fn agent_name(self) -> &'static str {
         match self {
             Self::Cursor => "cursor",
-            Self::Windsurf => "windsurf",
             Self::Vscode => "vscode",
             Self::Codex => "codex",
             Self::GeminiCli => "gemini-cli",
             Self::Antigravity => "antigravity",
             Self::ClaudeDesktop => "claude-desktop",
             Self::Zed => "zed",
-            Self::Cline => "cline",
-            Self::RooCode => "roo-code",
-            Self::KiloCode => "kilo-code",
-            Self::Amp => "amp",
             Self::QwenCode => "qwen-code",
-            Self::Crush => "crush",
             Self::Kiro => "kiro",
-            Self::Junie => "junie",
-            Self::Droid => "droid",
-            Self::Continue => "continue",
-            Self::LmStudio => "lm-studio",
             Self::Hermes => "hermes",
-            Self::Openclaw => "openclaw",
-            Self::DeepseekHarness => "deepseek-harness",
-            Self::Devin => "devin",
-            Self::Pi => "pi",
-            Self::Manus => "manus",
-            Self::Grok => "grok",
         }
     }
 
@@ -158,7 +92,6 @@ impl McpClient {
         let xdg = config_home(home);
         match self {
             Self::Cursor => home.join(".cursor/mcp.json"),
-            Self::Windsurf => home.join(".codeium/windsurf/mcp_config.json"),
             Self::Vscode => vscode_user_dir(home).join("mcp.json"),
             Self::Codex => codex_home(home).join("config.toml"),
             Self::GeminiCli => home.join(".gemini/settings.json"),
@@ -166,48 +99,20 @@ impl McpClient {
             Self::ClaudeDesktop => claude_desktop_dir(home).join("claude_desktop_config.json"),
             Self::Zed if cfg!(windows) => app_data_dir(home).join("Zed/settings.json"),
             Self::Zed => xdg.join("zed/settings.json"),
-            Self::Cline => self
-                .install_dir(home)
-                .join("settings/cline_mcp_settings.json"),
-            Self::RooCode | Self::KiloCode => {
-                self.install_dir(home).join("settings/mcp_settings.json")
-            }
-            Self::Amp => xdg.join("amp/settings.json"),
             Self::QwenCode => home.join(".qwen/settings.json"),
-            Self::Crush => xdg.join("crush/crush.json"),
             Self::Kiro => kiro_home(home).join("settings/mcp.json"),
-            Self::Junie => home.join(".junie/mcp/mcp.json"),
-            Self::Droid => home.join(".factory/mcp.json"),
-            Self::Continue => home.join(".continue/mcpServers/saispace.json"),
-            Self::LmStudio => home.join(".lmstudio/mcp.json"),
             Self::Hermes => agent_home(home, "HERMES_HOME", ".hermes").join("config.yaml"),
-            Self::Openclaw => env_dir("OPENCLAW_CONFIG_PATH").unwrap_or_else(|| {
-                agent_home(home, "OPENCLAW_HOME", ".openclaw").join("openclaw.json")
-            }),
-            Self::DeepseekHarness => agent_home(home, "DSH_HOME", ".dsh").join("cordis.patch.yml"),
-            Self::Devin if cfg!(windows) => app_data_dir(home).join("devin/mcp_config.json"),
-            Self::Devin => config_home(home).join("devin/mcp_config.json"),
-            Self::Pi => agent_home(home, "PI_CODING_AGENT_DIR", ".pi/agent").join("mcp.json"),
-            Self::Manus => agent_home(home, "MANUS_HOME", ".manus").join("mcp.json"),
-            Self::Grok => agent_home(home, "GROK_HOME", ".grok").join("config.toml"),
         }
     }
 
     /// Directory whose presence means the client is installed.
     #[must_use]
     pub fn install_dir(self, home: &Path) -> PathBuf {
-        let global_storage =
-            |extension: &str| vscode_user_dir(home).join("globalStorage").join(extension);
         match self {
             Self::Vscode => vscode_user_dir(home),
             Self::Codex => codex_home(home),
             Self::ClaudeDesktop => claude_desktop_dir(home),
-            Self::Cline => global_storage("saoudrizwan.claude-dev"),
-            Self::RooCode => global_storage("rooveterinaryinc.roo-cline"),
-            Self::KiloCode => global_storage("kilocode.kilo-code"),
             Self::Kiro => kiro_home(home),
-            Self::Junie => home.join(".junie"),
-            Self::Continue => home.join(".continue"),
             _ => self
                 .config_path(home)
                 .parent()
@@ -221,27 +126,14 @@ impl McpClient {
         match self {
             Self::Vscode => "servers",
             Self::Zed => "context_servers",
-            Self::Crush => "mcp",
-            Self::Amp => "amp.mcpServers",
-            Self::Openclaw => "mcp.servers",
             _ => "mcpServers",
-        }
-    }
-
-    /// Where the servers map lives. One part is a literal key (Amp really
-    /// spells it `amp.mcpServers`); several nest (`mcp.servers`).
-    #[must_use]
-    pub fn servers_path(self) -> Vec<&'static str> {
-        match self {
-            Self::Openclaw => vec!["mcp", "servers"],
-            _ => vec![self.servers_key()],
         }
     }
 
     #[must_use]
     pub fn transport(self) -> Transport {
         match self {
-            Self::Vscode | Self::Crush | Self::Droid => Transport::Stdio,
+            Self::Vscode => Transport::Stdio,
             _ => Transport::Implicit,
         }
     }
@@ -257,16 +149,11 @@ impl McpClient {
                 .lines()
                 .any(|line| line.trim() == "[mcp_servers.saispace]"),
             ConfigFormat::YamlMap => yaml_map_has_server(&text, SERVER_NAME),
-            ConfigFormat::YamlPatch => {
-                text.contains("id: mcp-saispace") && text.contains("serverName: saispace")
-            }
             ConfigFormat::Json => {
                 let root = serde_json::from_str::<serde_json::Value>(&text)
                     .or_else(|_| serde_json::from_str(&strip_jsonc(&text)));
                 root.is_ok_and(|root| {
-                    self.servers_path()
-                        .iter()
-                        .try_fold(&root, |value, part| value.get(part))
+                    root.get(self.servers_key())
                         .is_some_and(|servers| servers.get(SERVER_NAME).is_some())
                 })
             }
@@ -276,9 +163,8 @@ impl McpClient {
     #[must_use]
     pub fn format(self) -> ConfigFormat {
         match self {
-            Self::Codex | Self::Grok => ConfigFormat::Toml,
+            Self::Codex => ConfigFormat::Toml,
             Self::Hermes => ConfigFormat::YamlMap,
-            Self::DeepseekHarness => ConfigFormat::YamlPatch,
             _ => ConfigFormat::Json,
         }
     }
@@ -426,53 +312,24 @@ mod tests {
     }
 
     #[test]
-    fn newer_agents_write_where_their_client_reads() {
-        let overrides = [
-            "HERMES_HOME",
-            "OPENCLAW_CONFIG_PATH",
-            "OPENCLAW_HOME",
-            "DSH_HOME",
-            "PI_CODING_AGENT_DIR",
-            "MANUS_HOME",
-            "GROK_HOME",
-            "XDG_CONFIG_HOME",
-            "APPDATA",
-        ];
-        if overrides.iter().any(|var| std::env::var_os(var).is_some()) {
-            // A developer's own override legitimately moves these files.
+    fn hermes_writes_where_hermes_reads() {
+        if std::env::var_os("HERMES_HOME").is_some() {
+            // A developer's own override legitimately moves the file.
             return;
         }
         let home = tempfile::tempdir().expect("tempdir");
-        for (client, relative) in [
-            (McpClient::Hermes, ".hermes/config.yaml"),
-            (McpClient::Openclaw, ".openclaw/openclaw.json"),
-            (McpClient::DeepseekHarness, ".dsh/cordis.patch.yml"),
-            (McpClient::Devin, ".config/devin/mcp_config.json"),
-            (McpClient::Pi, ".pi/agent/mcp.json"),
-            (McpClient::Manus, ".manus/mcp.json"),
-            (McpClient::Grok, ".grok/config.toml"),
-        ] {
-            assert_eq!(
-                client.config_path(home.path()),
-                home.path().join(relative),
-                "{}",
-                client.agent_name()
-            );
-        }
+        assert_eq!(
+            McpClient::Hermes.config_path(home.path()),
+            home.path().join(".hermes/config.yaml")
+        );
     }
 
     #[test]
     fn wiring_checks_match_where_setup_writes() {
-        let overrides = [
-            "HERMES_HOME",
-            "OPENCLAW_CONFIG_PATH",
-            "OPENCLAW_HOME",
-            "DSH_HOME",
-            "GROK_HOME",
-            "XDG_CONFIG_HOME",
-            "APPDATA",
-        ];
-        if overrides.iter().any(|var| std::env::var_os(var).is_some()) {
+        if ["HERMES_HOME", "CODEX_HOME", "XDG_CONFIG_HOME", "APPDATA"]
+            .iter()
+            .any(|var| std::env::var_os(var).is_some())
+        {
             return;
         }
         let home = tempfile::tempdir().expect("tempdir");
@@ -482,33 +339,20 @@ mod tests {
             std::fs::write(path, body).expect("write");
         };
         write(
-            ".config/amp/settings.json",
-            r#"{"amp.mcpServers": {"saispace": {"command": "saispace-mcp"}}}"#,
-        );
-        assert!(McpClient::Amp.is_wired(home.path()), "amp literal key");
-        write(
-            ".openclaw/openclaw.json",
-            r#"{"mcp": {"servers": {"saispace": {"command": "saispace-mcp"}}}}"#,
-        );
-        assert!(McpClient::Openclaw.is_wired(home.path()), "nested key");
-        write(
             ".hermes/config.yaml",
-            "mcp_servers:\n  saispace:\n    command: saispace-mcp\n",
+            "mcp_servers:
+  saispace:
+    command: saispace-mcp
+",
         );
         assert!(McpClient::Hermes.is_wired(home.path()), "yaml map");
         write(
-            ".dsh/cordis.patch.yml",
-            "- insert:\n    - id: mcp-saispace\n      name: x\n      config:\n        serverName: saispace\n",
+            ".codex/config.toml",
+            "[mcp_servers.saispace]
+command = \"saispace-mcp\"
+",
         );
-        assert!(
-            McpClient::DeepseekHarness.is_wired(home.path()),
-            "patch row"
-        );
-        write(
-            ".grok/config.toml",
-            "[mcp_servers.saispace]\ncommand = \"saispace-mcp\"\n",
-        );
-        assert!(McpClient::Grok.is_wired(home.path()), "toml table");
+        assert!(McpClient::Codex.is_wired(home.path()), "toml table");
     }
 
     #[test]

@@ -7,4 +7,4 @@ fix = "Use McpClient::config_path / install_dir"
 
 [check]
 kind = "forbid"
-pattern = 'join\(r?#*"[^"]*(\.cursor/mcp\.json|windsurf/mcp_config\.json|claude_desktop_config\.json|cline_mcp_settings\.json|\.junie/mcp|mcp-config\.json|\.factory/mcp\.json|\.lmstudio/mcp\.json)|join\(r?#*"\.(cursor|junie|factory|lmstudio|copilot|kiro)"\)\s*\.join\("(settings/mcp|mcp)'
+pattern = 'join\(r?#*"[^"]*(\.cursor/mcp\.json|claude_desktop_config\.json)|join\(r?#*"\.(cursor|kiro)"\)\s*\.join\("(settings/mcp|mcp)'

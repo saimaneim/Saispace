@@ -4,6 +4,58 @@ A memory can be anchored to a function, method, struct, trait or class. The
 goal is to avoid marking it stale when only a comment or formatting changed,
 and to catch a real body or signature change.
 
+## Walkthrough
+
+A complete flow on a throwaway repo. IDs and hashes vary; the verdicts do not.
+
+```sh
+(
+set -e
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
+  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX GIT_CONFIG
+cd "$(mktemp -d)"
+export SAISPACE_DB_PATH="$(mktemp -d)/saispace.db"
+unset SAISPACE_PROJECT
+git init
+git config user.name demo
+git config user.email demo@example.com
+printf 'fn add(a: i32, b: i32) -> i32 { a + b }\n' > lib.rs
+git add . && git -c commit.gpgSign=false commit -qm initial
+sai init demo
+sai anchor index --full
+# indexed 1 file(s), 1 symbol(s), 0 skipped, 0 removed
+
+MID=$(sai memory save --title "add" --content "add sums two numbers" | head -1 | awk '{print $1}')
+sai anchor add "$MID" --symbol add --file lib.rs --kind body
+# anchored <id> to add (body)
+# a moved symbol swaps its old anchor atomically:
+# sai anchor add "$MID" --symbol add --file new.rs --replace add --replace-file lib.rs
+
+sai anchor refresh
+# memory | symbol | verdict | reason
+# <id> | add | fresh | -
+# checked 1 anchor(s)
+
+sai anchor explain "$MID"
+# memory | symbol | verdict | reason
+# <id> | add | fresh | -
+#   lib.rs:function anchor_hash=<hash> current_hash=<hash> reason=- commit=<sha>
+
+printf 'fn add(a: i32, b: i32) -> i32 { a + b + 1 }\n' > lib.rs
+git add . && git -c commit.gpgSign=false commit -qm "change body"
+sai anchor index
+# indexed 1 file(s), 1 symbol(s), 0 skipped, 0 removed
+
+sai anchor refresh
+# memory | symbol | verdict | reason
+# <id> | add | stale | body_changed
+# checked 1 anchor(s)
+
+sai anchor explain "$MID"
+#   lib.rs:function anchor_hash=<hash> current_hash=<hash> reason=body_changed commit=<sha>
+)
+```
+
 ## Semantic policy
 
 - `body` (default): compares `body_hash`. Comments, whitespace and formatting

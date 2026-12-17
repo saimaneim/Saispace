@@ -2656,43 +2656,6 @@
     "args": []
   },
   {
-    "command": "sai setup amp",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
     "command": "sai setup antigravity",
     "aliases": [],
     "hidden": false,
@@ -2841,43 +2804,6 @@
     ]
   },
   {
-    "command": "sai setup cline",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
     "command": "sai setup codex",
     "aliases": [],
     "hidden": false,
@@ -2916,80 +2842,6 @@
   },
   {
     "command": "sai setup codex-hooks",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
-    "command": "sai setup continue",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
-    "command": "sai setup crush",
     "aliases": [],
     "hidden": false,
     "args": [
@@ -3100,117 +2952,6 @@
     ]
   },
   {
-    "command": "sai setup deepseek-harness",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
-    "command": "sai setup devin",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
-    "command": "sai setup droid",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
     "command": "sai setup gemini-cli",
     "aliases": [],
     "hidden": false,
@@ -3285,118 +3026,7 @@
     ]
   },
   {
-    "command": "sai setup grok",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
     "command": "sai setup hermes",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
-    "command": "sai setup junie",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
-    "command": "sai setup kilo-code",
     "aliases": [],
     "hidden": false,
     "args": [
@@ -3470,121 +3100,10 @@
     ]
   },
   {
-    "command": "sai setup lm-studio",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
     "command": "sai setup manual",
     "aliases": [],
     "hidden": false,
     "args": []
-  },
-  {
-    "command": "sai setup manus",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
-    "command": "sai setup openclaw",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
   },
   {
     "command": "sai setup opencode",
@@ -3624,43 +3143,6 @@
       {
         "id": "force",
         "long": "force",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
-    "command": "sai setup pi",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
         "short": null,
         "aliases": [],
         "positional": false,
@@ -3750,43 +3232,6 @@
     ]
   },
   {
-    "command": "sai setup roo-code",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
     "command": "sai setup rules",
     "aliases": [],
     "hidden": false,
@@ -3837,43 +3282,6 @@
   },
   {
     "command": "sai setup vscode",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "uninstall",
-        "long": "uninstall",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "dry_run",
-        "long": "dry-run",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
-    "command": "sai setup windsurf",
     "aliases": [],
     "hidden": false,
     "args": [

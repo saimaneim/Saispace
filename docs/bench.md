@@ -189,9 +189,9 @@ Auto-generated from the newest `bench/history.jsonl` record; `sai check --fix` k
 | `holdout_correction_fpr` | 0.026 |
 | `holdout_correction_precision` | 0.922 |
 | `holdout_correction_recall` | 0.504 |
-| `index_bytes` | 2889.000 |
-| `index_tokens_est` | 723.000 |
-| `mcp_surface_tokens_est` | 2644.000 |
+| `index_bytes` | 2414.000 |
+| `index_tokens_est` | 604.000 |
+| `mcp_surface_tokens_est` | 1763.000 |
 | `recall_precision` | 1.000 |
 | `recall_recall` | 1.000 |
 | `search_mrr` | 0.889 |

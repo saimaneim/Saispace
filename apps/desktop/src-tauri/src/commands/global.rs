@@ -251,12 +251,10 @@ fn icon_alias(query: &str) -> Option<&'static str> {
         "mcp" => Some("model context protocol"),
         "workers" | "wrangler" => Some("cloudflare workers"),
         "cargo" => Some("rust"),
-        "junie" => Some("jetbrains"),
         "antigravity" | "googleantigravity" => Some("google antigravity"),
         "aws" | "awssdk" | "amazonwebservices" => Some("amazon web services"),
         "tailwind" | "tailwindcss" => Some("tailwind css"),
         "nextjs" | "next" => Some("next.js"),
-        "deepseekharness" => Some("deepseek"),
         _ => None,
     }
 }

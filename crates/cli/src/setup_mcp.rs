@@ -75,14 +75,6 @@ fn hermes_block(client: Client, command: &str) -> String {
     format!("{}\n", lines.join("\n"))
 }
 
-fn dsh_block(client: Client, command: &str) -> String {
-    format!(
-        "- insert:\n    - id: mcp-{SERVER}\n      name: '@deepseek-ai/dsh-mcp-client'\n      config:\n        serverName: {SERVER}\n        transport: stdio\n        command: {}\n        args: []\n        env:\n          SAISPACE_AGENT_NAME: {}\n",
-        yaml_scalar(command),
-        client.agent_name()
-    )
-}
-
 /// Index of the line that starts our `saispace:` row inside the Hermes
 /// mapping, when the marked block exists.
 fn hermes_child_span(lines: &[String]) -> Option<(usize, usize)> {
@@ -157,53 +149,6 @@ fn without_hermes_block(text: &str) -> String {
         }
     }
     let mut out = lines.join("\n");
-    if !out.is_empty() {
-        out.push('\n');
-    }
-    out
-}
-
-/// `text` without the `DeepSeek` row for saispace, keeping every sibling plugin
-/// and every later patch operation.
-fn without_dsh_block(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let Some(row) = lines.iter().position(|line| {
-        line.trim_start()
-            .strip_prefix("- id:")
-            .is_some_and(|value| value.trim() == format!("mcp-{SERVER}"))
-    }) else {
-        return text.to_string();
-    };
-    let indent = lines[row].len() - lines[row].trim_start().len();
-    let mut end = row + 1;
-    while end < lines.len() {
-        let line_indent = lines[end].len() - lines[end].trim_start().len();
-        if !lines[end].trim().is_empty() && line_indent <= indent {
-            break;
-        }
-        end += 1;
-    }
-    let header = lines[..row]
-        .iter()
-        .rposition(|line| line.trim_end() == "- insert:");
-    let sibling = header.is_some_and(|header| {
-        let stop = lines[header + 1..]
-            .iter()
-            .position(|l| l.trim_end() == "- insert:")
-            .map_or(lines.len(), |offset| header + 1 + offset);
-        (header + 1..stop).any(|i| i != row && lines[i].trim_start().starts_with("- "))
-    });
-    let mut out_lines: Vec<&str> = Vec::with_capacity(lines.len());
-    for (index, line) in lines.iter().enumerate() {
-        if index >= row && index < end {
-            continue;
-        }
-        if header == Some(index) && !sibling {
-            continue;
-        }
-        out_lines.push(line);
-    }
-    let mut out = out_lines.join("\n");
     if !out.is_empty() {
         out.push('\n');
     }
@@ -351,26 +296,11 @@ pub(crate) fn plan_install(client: Client, path: &Path, command: &str) -> CliRes
                 Step::write(path, next, format!("adds mcp_servers.{SERVER}")).with_backup_of(path),
             ])
         }
-        ConfigFormat::YamlPatch => {
-            let current = read_text(path)?;
-            let block = dsh_block(client, command);
-            let mut next = without_dsh_block(&current).trim_end().to_string();
-            if !next.is_empty() {
-                next.push('\n');
-            }
-            next.push_str(&block);
-            if next == current {
-                return Ok(Vec::new());
-            }
-            Ok(vec![
-                Step::write(path, next, "adds the saispace MCP client row").with_backup_of(path),
-            ])
-        }
         ConfigFormat::Json => {
             let mut root = read_settings_object(path)?;
             let entry = json_entry(client, command);
             let key = client.servers_key();
-            let parts = client.servers_path();
+            let parts = [key];
             let servers = servers_object(&mut root, &parts)
                 .map_err(|err| CliError::Usage(format!("{}: {err}", path.display())))?;
             let verb = match servers.get(SERVER) {
@@ -425,20 +355,10 @@ pub(crate) fn plan_uninstall(client: Client, path: &Path) -> CliResult<Vec<Step>
                     .with_backup_of(path),
             ])
         }
-        ConfigFormat::YamlPatch => {
-            let current = fs::read_to_string(path)?;
-            let next = without_dsh_block(&current);
-            if next == current {
-                return Ok(Vec::new());
-            }
-            Ok(vec![
-                Step::write(path, next, "removes the saispace MCP client row").with_backup_of(path),
-            ])
-        }
         ConfigFormat::Json => {
             let mut root = read_settings_object(path)?;
             let key = client.servers_key();
-            let parts = client.servers_path();
+            let parts = [key];
             let Some(servers) = navigate_mut(&mut root, &parts) else {
                 return Ok(Vec::new());
             };
@@ -504,7 +424,7 @@ pub fn manual(command: &str) -> String {
     }))
     .unwrap_or_default();
     format!(
-        "JSON (Cursor, Windsurf, Claude Desktop, Gemini and most others):\n{json}\n\nTOML (Codex, Grok):\n{}",
+        "JSON (Cursor, Claude Desktop, Gemini and most others):\n{json}\n\nTOML (Codex):\n{}",
         toml_block(Client::Codex, command)
     )
 }
@@ -553,9 +473,7 @@ mod tests {
         };
         let cases = [
             (Client::Zed, "context_servers", None),
-            (Client::Crush, "mcp", Some("stdio")),
-            (Client::Amp, "amp.mcpServers", None),
-            (Client::Droid, "mcpServers", Some("stdio")),
+            (Client::Vscode, "servers", Some("stdio")),
             (Client::Kiro, "mcpServers", None),
         ];
         for (client, key, transport) in cases {
@@ -568,27 +486,7 @@ mod tests {
     }
 
     #[test]
-    fn openclaw_nests_servers_and_grok_writes_toml() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let openclaw = dir.path().join("openclaw.json");
-        fs::write(&openclaw, r#"{"theme":"dark"}"#).expect("seed");
-        assert!(install(Client::Openclaw, &openclaw, "saispace-mcp").expect("install"));
-        let v: Value =
-            serde_json::from_str(&fs::read_to_string(&openclaw).expect("read")).expect("json");
-        assert_eq!(v["mcp"]["servers"]["saispace"]["command"], "saispace-mcp");
-        assert_eq!(v["theme"], "dark");
-
-        let grok = dir.path().join("config.toml");
-        fs::write(&grok, "model = \"grok-4\"\n").expect("seed");
-        assert!(install(Client::Grok, &grok, "saispace-mcp").expect("install"));
-        let text = fs::read_to_string(&grok).expect("read");
-        assert!(text.contains("[mcp_servers.saispace]"), "{text}");
-        assert!(text.contains("SAISPACE_AGENT_NAME = \"grok\""), "{text}");
-        assert!(text.contains("model = \"grok-4\""), "{text}");
-    }
-
-    #[test]
-    fn hermes_and_deepseek_get_their_own_yaml() {
+    fn hermes_gets_its_own_yaml() {
         let dir = tempfile::tempdir().expect("tempdir");
         let hermes = dir.path().join("config.yaml");
         fs::write(&hermes, "theme: dark\n").expect("seed");
@@ -599,17 +497,6 @@ mod tests {
         assert!(text.contains("theme: dark"), "{text}");
         uninstall(Client::Hermes, &hermes).expect("uninstall");
         assert_eq!(fs::read_to_string(&hermes).expect("read"), "theme: dark\n");
-
-        let dsh = dir.path().join("cordis.patch.yml");
-        fs::write(&dsh, "- insert:\n    - id: otre\n      name: x\n").expect("seed");
-        assert!(install(Client::DeepseekHarness, &dsh, "saispace-mcp").expect("install"));
-        let text = fs::read_to_string(&dsh).expect("read");
-        assert!(text.contains("id: mcp-saispace"), "{text}");
-        assert!(text.contains("id: otre"), "{text}");
-        uninstall(Client::DeepseekHarness, &dsh).expect("uninstall");
-        let text = fs::read_to_string(&dsh).expect("read");
-        assert!(!text.contains("mcp-saispace"), "{text}");
-        assert!(text.contains("id: otre"), "{text}");
     }
 
     #[test]
@@ -645,24 +532,6 @@ mod tests {
     }
 
     #[test]
-    fn deepseek_leaves_a_similarly_named_plugin_alone() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let dsh = dir.path().join("cordis.patch.yml");
-        fs::write(
-            &dsh,
-            "- insert:\n    - id: mcp-saispace-dev\n      name: otro\n",
-        )
-        .expect("seed");
-        install(Client::DeepseekHarness, &dsh, "saispace-mcp").expect("install");
-        let text = fs::read_to_string(&dsh).expect("read");
-        assert_eq!(text.matches("mcp-saispace").count(), 2, "{text}");
-        uninstall(Client::DeepseekHarness, &dsh).expect("uninstall");
-        let text = fs::read_to_string(&dsh).expect("read");
-        assert!(text.contains("mcp-saispace-dev"), "{text}");
-        assert!(!text.contains("id: mcp-saispace\n"), "{text}");
-    }
-
-    #[test]
     fn yaml_blocks_refresh_and_keep_siblings() {
         let dir = tempfile::tempdir().expect("tempdir");
         let hermes = dir.path().join("config.yaml");
@@ -680,22 +549,6 @@ mod tests {
         assert!(!text.contains("mcp_servers"), "{text}");
         assert!(text.contains("model: hermes-4"), "{text}");
         assert!(text.contains("theme: dark"), "{text}");
-
-        let dsh = dir.path().join("cordis.patch.yml");
-        fs::write(
-            &dsh,
-            "- insert:\n    - id: mcp-otro\n      name: otro\n    - id: mcp-saispace\n      name: '@deepseek-ai/dsh-mcp-client'\n      config:\n        command: old\n",
-        )
-        .expect("seed");
-        install(Client::DeepseekHarness, &dsh, "/new/saispace-mcp").expect("install");
-        let text = fs::read_to_string(&dsh).expect("read");
-        assert!(text.contains("id: mcp-otro"), "sibling kept: {text}");
-        assert!(text.contains("/new/saispace-mcp"), "{text}");
-        assert_eq!(text.matches("mcp-saispace").count(), 1, "{text}");
-        uninstall(Client::DeepseekHarness, &dsh).expect("uninstall");
-        let text = fs::read_to_string(&dsh).expect("read");
-        assert!(!text.contains("mcp-saispace"), "{text}");
-        assert!(text.contains("id: mcp-otro"), "{text}");
     }
 
     #[test]

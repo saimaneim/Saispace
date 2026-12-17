@@ -1,23 +1,21 @@
 # saispace
 
-Local project memory, static checks and a two-level plan for AI coding agents.
+Local project memory and static checks for AI coding agents.
 One SQLite database, no daemon, no account and no API key in the hot path.
 
 Four interfaces over the same data:
 
 - **`sai`** — CLI for memories, `sai check`, KPIs and benchmarks.
 - **`saispace-mcp`** — MCP server over stdio, so any agent can read and write the same memory.
-- **`sai tui`** — read-only terminal browser for memories, links, plan, history and status (EN/ES).
+- **`sai tui`** — read-only terminal browser for memories, history and status (EN/ES).
 - **Desktop app** — Tauri 2 application over the same database.
 
-The database lives in the platform's data folder, and anything written from
-one interface is visible in the others:
+Works with Claude Code, Codex, Cursor, OpenCode, Gemini CLI, Antigravity,
+Hermes, Qwen Code, Kiro, Zed, VS Code and Claude Desktop (`sai setup <agent>`),
+and with any other MCP client through `sai setup manual`.
 
-- Linux: `~/.local/share/saispace/saispace.db` (or `$XDG_DATA_HOME/saispace`)
-- macOS: `~/Library/Application Support/saispace/saispace.db`
-- Windows: `%APPDATA%\saispace\saispace.db`
-
-Set `SAISPACE_DB_PATH` to use another file.
+Anything written from one interface is visible in the others
+([where the database lives](docs/cli.md#database)).
 
 ## Requirements
 
@@ -50,15 +48,16 @@ verify saispace on their own.
 
 ## Measured baseline
 
-| Metric | Value (`sai bench`) |
-|---|---|
-| Correction detection | F1 0.936 (holdout 0.652) |
-| Error recall by trigger | precision 1.000, coverage 1.000 |
-| Search quality (FTS5) | Recall@5 0.933, MRR 0.889 |
-| LongMemEval-S retrieval | any-hit@5 0.952, recall-all@5 0.756 (500 questions) |
-| Session index size | 2,889 bytes (~723 tokens) |
-| MCP fixed surface | ~2,663 tokens |
-| Latency, 1,000 memories | search p50 1.2 ms, save p50 4.4 ms, context p50 26 ms |
+Public datasets, retrieval only (lexical FTS5, no embeddings, no LLM calls).
+Method and per-category tables are in [docs/bench.md](docs/bench.md):
+
+| Dataset | any-hit@5 | recall-all@5 | Query p50 |
+|---|---|---|---|
+| LongMemEval-S (500 questions) | 0.952 | 0.756 | 4.8 ms |
+| LongMemEval-M (500 questions) | 0.832 | 0.582 | ~37 ms |
+| LoCoMo (1,536 questions) | 0.486 | 0.398 | 3.7 ms |
+
+Shipped fixtures, from the last `sai bench --record` run:
 
 <!-- sai:link:bench-readme -->
 | Metric | Value |
@@ -72,9 +71,9 @@ verify saispace on their own.
 | `holdout_correction_fpr` | 0.026 |
 | `holdout_correction_precision` | 0.922 |
 | `holdout_correction_recall` | 0.504 |
-| `index_bytes` | 2889.000 |
-| `index_tokens_est` | 723.000 |
-| `mcp_surface_tokens_est` | 2644.000 |
+| `index_bytes` | 2414.000 |
+| `index_tokens_est` | 604.000 |
+| `mcp_surface_tokens_est` | 1763.000 |
 | `recall_precision` | 1.000 |
 | `recall_recall` | 1.000 |
 | `search_mrr` | 0.889 |
@@ -96,64 +95,8 @@ Run `sai bench` to verify on your hardware. The fixtures live in
 - **Links that never drift:** `.agents/links/*.toml` keeps versions, generated benchmark blocks and docs sets in step, and `sai drift` queues the reviews a change owes.
 - **Secrets stay out:** credentials matching known formats are redacted before writing to SQLite.
 - **Captured from git:** `sai capture git` turns fix/feat commits into memories anchored to the files they touched, and `sai sync jsonl` versions them as a deterministic file.
-- **Anchored to the symbol:** `sai anchor index` parses Rust, Python, TS/JS and Go; `sai anchor add` ties a memory to a function, method, struct, trait or class. `sai anchor refresh` marks it `stale` when the selected hash changed (`body` by default, `signature` with `--kind signature`) or when the file cannot be verified, and `orphaned` only when the symbol disappeared. Comments and reformatting stay fresh.
+- **Anchored to the symbol:** `sai anchor index` parses Rust, Python, TS/JS and Go; `sai anchor add` ties a memory to a function, method, struct, trait or class. `sai anchor refresh` marks it `stale` when the selected hash changed (`body` by default, `signature` with `--kind signature`) or when the file cannot be verified, and `orphaned` only when the symbol disappeared. Comments and reformatting stay fresh; see [docs/symbol-anchoring.md](docs/symbol-anchoring.md) for a walkthrough.
 - **History survives:** replacing, merging or consolidating a memory keeps the old version as superseded instead of deleting it (`--supersedes`, `--include-superseded` to audit), and `sai sync` shares non-personal project memory through git.
-
-## Symbol anchoring (v0.3.0)
-
-A complete flow on a throwaway repo. IDs and hashes vary; the verdicts do not.
-
-```sh
-(
-set -e
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
-  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX GIT_CONFIG
-cd "$(mktemp -d)"
-export SAISPACE_DB_PATH="$(mktemp -d)/saispace.db"
-unset SAISPACE_PROJECT
-git init
-git config user.name demo
-git config user.email demo@example.com
-printf 'fn add(a: i32, b: i32) -> i32 { a + b }\n' > lib.rs
-git add . && git -c commit.gpgSign=false commit -qm initial
-sai init demo
-sai anchor index --full
-# indexed 1 file(s), 1 symbol(s), 0 skipped, 0 removed
-
-MID=$(sai memory save --title "add" --content "add sums two numbers" | head -1 | awk '{print $1}')
-sai anchor add "$MID" --symbol add --file lib.rs --kind body
-# anchored <id> to add (body)
-# a moved symbol swaps its old anchor atomically:
-# sai anchor add "$MID" --symbol add --file new.rs --replace add --replace-file lib.rs
-
-sai anchor refresh
-# memory | symbol | verdict | reason
-# <id> | add | fresh | -
-# checked 1 anchor(s)
-
-sai anchor explain "$MID"
-# memory | symbol | verdict | reason
-# <id> | add | fresh | -
-#   lib.rs:function anchor_hash=<hash> current_hash=<hash> reason=- commit=<sha>
-
-printf 'fn add(a: i32, b: i32) -> i32 { a + b + 1 }\n' > lib.rs
-git add . && git -c commit.gpgSign=false commit -qm "change body"
-sai anchor index
-# indexed 1 file(s), 1 symbol(s), 0 skipped, 0 removed
-
-sai anchor refresh
-# memory | symbol | verdict | reason
-# <id> | add | stale | body_changed
-# checked 1 anchor(s)
-
-sai anchor explain "$MID"
-#   lib.rs:function anchor_hash=<hash> current_hash=<hash> reason=body_changed commit=<sha>
-)
-```
-
-`body` ignores comments and formatting but treats a literal change as
-semantic. See [docs/symbol-anchoring.md](docs/symbol-anchoring.md) for the
-policy, qualified names and limitations.
 
 ## Docs
 
@@ -177,7 +120,7 @@ crates/mcp      `saispace-mcp` binary (rmcp, stdio transport)
 crates/rules    Rule engine for `.agents/checks` (`sai check`)
 crates/tui      Terminal viewer (`sai tui`)
 apps/desktop    Tauri 2 desktop app (React + Vite frontend, Rust backend)
-integrations/   Agent integrations (OpenCode plugin, Codex/Cursor/Windsurf docs)
+integrations/   Agent integrations (OpenCode and Hermes plugins, Codex/Cursor docs)
 ```
 
 ## Tests

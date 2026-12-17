@@ -8,7 +8,7 @@ const AGENTS: &[&str] = &[
     "claude",
     "rules",
     "cursor",
-    "windsurf",
+    "hermes",
     "vscode",
     "codex",
     "gemini-cli",
@@ -30,7 +30,10 @@ impl Home {
         }
         let json = "{\n  \"mcpServers\": {\n    \"otro\": {\n      \"command\": \"x\"\n    }\n  },\n  \"theme\": \"dark\"\n}\n";
         home.write(".cursor/mcp.json", json);
-        home.write(".codeium/windsurf/mcp_config.json", json);
+        home.write(
+            ".hermes/config.yaml",
+            "model: hermes-4\nplugins:\n  enabled:\n    - google\n  disabled: []\n",
+        );
         home.write(".gemini/config/mcp_config.json", json);
         home.write(".codex/config.toml", "model = \"o3\"\n");
         home.write(".codex/AGENTS.md", "Mis reglas de Codex\n");
@@ -62,6 +65,7 @@ impl Home {
             .env("APPDATA", self.path().join("AppData/Roaming"))
             .env_remove("CODEX_HOME")
             .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("HERMES_HOME")
             .env("SAISPACE_DB_PATH", self.path().join("db/s.db"))
             .output()
             .expect("run sai");
@@ -209,4 +213,22 @@ fn install_then_uninstall_restores_the_original_files() {
     }
     let extra: Vec<_> = after.keys().filter(|p| !before.contains_key(*p)).collect();
     assert!(extra.is_empty(), "left behind: {extra:?}");
+}
+
+#[test]
+fn hermes_gets_the_mcp_server_the_plugin_and_its_switch() {
+    let home = Home::new();
+    home.sai(&["setup", "hermes"]);
+    let config = fs::read_to_string(home.path().join(".hermes/config.yaml")).expect("config");
+    assert!(config.contains("mcp_servers:\n  saispace:"), "{config}");
+    assert!(config.contains("    - saispace\n    - google"), "{config}");
+    let plugin = home.path().join(".hermes/plugins/saispace");
+    assert!(plugin.join("plugin.yaml").is_file());
+    let module = fs::read_to_string(plugin.join("__init__.py")).expect("module");
+    assert!(module.contains("def register(ctx"), "{module}");
+
+    home.sai(&["setup", "hermes", "--uninstall"]);
+    assert!(!plugin.exists(), "plugin removed");
+    let config = fs::read_to_string(home.path().join(".hermes/config.yaml")).expect("config");
+    assert!(!config.contains("saispace"), "{config}");
 }
