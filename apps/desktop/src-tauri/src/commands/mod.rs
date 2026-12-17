@@ -6,6 +6,5 @@ pub mod fs;
 pub mod global;
 pub mod memory;
 pub mod project;
-pub mod secret;
 pub mod technology;
 pub mod timeline;

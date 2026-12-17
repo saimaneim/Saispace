@@ -53,16 +53,6 @@ Hooks remind you. `sai setup claude` installs `sai memory context` on SessionSta
 | Stack | `get_project_context` re-detects it from the manifests on every call. Never type versions by hand. |
 | Rules about a technology | `upsert_tech_rule`: one short sentence per dependency name and optional version prefix (`tauri`, `2`). |
 
-## Secrets
-
-The user stores tokens and API keys in saispace (app: Global > Claves). Agents never see or print values.
-
-1. `list_secrets` (MCP) or `sai secret list`: names and your access (approved, pending, denied, none).
-2. No access: `request_secret_access` with a short `reason`, or `sai secret request NAME --reason "..."`. Tell the user to approve it in the app. Approval is per agent and lasts until revoked.
-3. Use it: `sai secret run -s NAME[=ENV_VAR] -- <command>`. The value is injected as an env var and masked as `••••••` in output. Exit code 3 means access is still missing.
-
-Never echo, log, write to files or save to memory a secret value. Never ask the user to paste a secret in chat when a stored one exists.
-
 ## Verifiable code rules (`sai`)
 
 When a correction will repeat and can be checked with a regex, a required pattern or a line limit, turn it into a rule instead of prose. Rules live in `.agents/checks/<id>.toml` (legacy `.saispace/rules` is still read) and cost zero prompt tokens.

@@ -6,6 +6,7 @@ use crate::models::{
     ConsolidateHint, Memory, MemoryContext, MemoryKind, MemoryScope, SaveMemoryInput, SearchKind,
     SimilarMemory,
 };
+use crate::secret_scrub::scrub;
 use crate::topic_key::normalize_topic_key;
 use chrono::{DateTime, Utc};
 use std::collections::HashSet;
@@ -492,8 +493,8 @@ impl Db {
     ) -> CoreResult<PreparedMemory> {
         let title = text_with_limit("title", &input.title, MAX_MEMORY_TITLE_CHARS)?;
         let content = text_with_limit("content", &input.content, MAX_MEMORY_CONTENT_CHARS)?;
-        let title = self.scrub_secrets(&title).await?;
-        let content = self.scrub_secrets(&content).await?;
+        let title = scrub(&title).0;
+        let content = scrub(&content).0;
         let project_name = match (input.project_id, input.project_name.as_deref()) {
             (Some(id), _) => {
                 self.get_project(id)

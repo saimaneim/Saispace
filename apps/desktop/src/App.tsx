@@ -61,7 +61,6 @@ export function App() {
   const [focusSeq, setFocusSeq] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isGlobal, setIsGlobal] = useState(false);
-  const [pendingRequests, setPendingRequests] = useState(0);
 
   const activeProject = projects.find((p) => p.id === selectedProjectId) ?? projects[0] ?? null;
   const activeProjectId = activeProject?.id ?? null;
@@ -121,21 +120,6 @@ export function App() {
     },
     [reportError, refreshAll],
   );
-
-  const refreshPending = useCallback(async () => {
-    try {
-      const grants = await api.listSecretGrants();
-      setPendingRequests(grants.filter((g) => g.status === "pending").length);
-    } catch {
-      setPendingRequests(0);
-    }
-  }, []);
-
-  useEffect(() => {
-    refreshPending();
-    const timer = window.setInterval(refreshPending, 5000);
-    return () => window.clearInterval(timer);
-  }, [refreshPending]);
 
   useEffect(() => {
     if (activeProjectId) prefetchProject(activeProjectId);
@@ -284,7 +268,6 @@ export function App() {
         onSelectProject={selectProject}
         isGlobalSelected={isGlobal}
         onSelectGlobal={() => setIsGlobal(true)}
-        pendingRequests={pendingRequests}
         onOpenDirectoryPicker={() => setIsPickerOpen(true)}
         onMove={moveProject}
         isOpen={isSidebarOpen}
@@ -362,8 +345,6 @@ export function App() {
             {isGlobal ? (
               <GlobalView
                 refreshKey={activities[0]?.id ?? null}
-                pendingRequests={pendingRequests}
-                onSecretsChanged={refreshPending}
                 focusMemoryId={focusMemoryId}
                 focusSeq={focusSeq}
               />

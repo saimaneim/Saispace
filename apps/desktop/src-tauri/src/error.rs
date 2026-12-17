@@ -31,8 +31,6 @@ impl Serialize for CommandError {
             CommandError::Core(CoreError::Migration(_) | CoreError::Schema(_)) => "migration",
             CommandError::Core(CoreError::Json(_)) => "json",
             CommandError::Core(CoreError::Join(_)) => "internal",
-            CommandError::Core(CoreError::Vault(_)) => "vault",
-            CommandError::Core(CoreError::SecretAccess { .. }) => "forbidden",
             CommandError::Connection(_) => "connection",
             CommandError::Io(_) => "io",
         };

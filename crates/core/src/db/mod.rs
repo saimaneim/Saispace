@@ -35,7 +35,6 @@ pub mod obsidian;
 pub mod project;
 pub mod project_layout;
 pub mod search;
-pub mod secret;
 pub mod symbol_anchors;
 pub mod sync;
 pub mod tech_rule;

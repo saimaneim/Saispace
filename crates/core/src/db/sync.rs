@@ -3,13 +3,14 @@
 //! and `import` merges it back, newest `updated_at` wins.
 //!
 //! Only `scope = project` memories of that project travel, with their links,
-//! triggers and the tech rules of its stack. Personal and global memories and
-//! the vault never leave the machine.
+//! triggers and the tech rules of its stack. Personal and global memories never
+//! leave the machine.
 
 use crate::db::Db;
 use crate::db::memory::MEMORY_COLUMNS;
 use crate::error::{CoreError, CoreResult};
 use crate::models::{Memory, MemoryKind, Project, UpsertTechRuleInput};
+use crate::secret_scrub::scrub;
 use chrono::{DateTime, Utc};
 use flate2::Compression;
 use flate2::read::GzDecoder;
@@ -128,8 +129,8 @@ impl Db {
         m: &SyncMemory,
         report: &mut ImportReport,
     ) -> CoreResult<Uuid> {
-        let title = self.scrub_secrets(&m.title).await?;
-        let content = self.scrub_secrets(&m.content).await?;
+        let title = scrub(&m.title).0;
+        let content = scrub(&m.content).0;
         let topic = m.topic_key.clone().unwrap_or_default();
         let existing: Option<(Uuid, DateTime<Utc>)> = sqlx::query_as(
             "SELECT id, updated_at FROM memories

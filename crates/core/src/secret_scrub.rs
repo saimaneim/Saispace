@@ -45,15 +45,14 @@ fn is_placeholder(value: &str) -> bool {
     let v = value.trim_matches(|c| c == '<' || c == '>' || c == '$' || c == '{' || c == '}');
     v.chars()
         .all(|c| c == '*' || c == 'x' || c == 'X' || c == '.')
-        || v.starts_with("sai secret")
         || value.starts_with('$')
         || value.starts_with('<')
 }
 
 /// Returns `text` with credentials replaced by [`REDACTED`] and how many were
-/// replaced. `vault_names` are the names of secrets kept in the vault.
+/// replaced.
 #[must_use]
-pub fn scrub(text: &str, vault_names: &[String]) -> (String, usize) {
+pub fn scrub(text: &str) -> (String, usize) {
     // The patterns are constants covered by tests; `None` cannot happen.
     let (Some(token_re), Some(assignment), Some(credential)) = (
         TOKEN_SHAPES.as_ref(),
@@ -76,9 +75,7 @@ pub fn scrub(text: &str, vault_names: &[String]) -> (String, usize) {
     let assigned = assignment.replace_all(&shaped, |caps: &regex::Captures| {
         let key = &caps[1];
         let value = &caps[2];
-        let sensitive =
-            credential.is_match(key) || vault_names.iter().any(|n| n.eq_ignore_ascii_case(key));
-        if !sensitive || is_placeholder(value) || value == REDACTED {
+        if !credential.is_match(key) || is_placeholder(value) || value == REDACTED {
             return caps[0].to_string();
         }
         count += 1;
@@ -92,7 +89,7 @@ pub fn scrub(text: &str, vault_names: &[String]) -> (String, usize) {
 /// (`password=hunter2`) would otherwise be kept verbatim; callers that
 /// persist text where no redaction follows drop it instead.
 #[must_use]
-pub fn has_credential_assignment(text: &str, vault_names: &[String]) -> bool {
+pub fn has_credential_assignment(text: &str) -> bool {
     let (Some(assignment), Some(credential)) = (ANY_ASSIGNMENT.as_ref(), CREDENTIAL_NAME.as_ref())
     else {
         return false;
@@ -100,9 +97,7 @@ pub fn has_credential_assignment(text: &str, vault_names: &[String]) -> bool {
     assignment.captures_iter(text).any(|caps: regex::Captures| {
         let key = &caps[1];
         let value = &caps[2];
-        (credential.is_match(key) || vault_names.iter().any(|n| n.eq_ignore_ascii_case(key)))
-            && !is_placeholder(value)
-            && value != REDACTED
+        credential.is_match(key) && !is_placeholder(value) && value != REDACTED
     })
 }
 
@@ -119,15 +114,13 @@ mod tests {
     fn redacts_known_shapes_and_named_values() {
         let text = "token ghp_abcdefghijklmnopqrstuvwxyz0123456789 y \
                     OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwx \
-                    DEPLOY_HOOK=https://x.example/abcdef123 \
                     url postgres://app:hunter2secret@db:5432/app";
-        let (out, n) = scrub(text, &["DEPLOY_HOOK".to_string()]);
+        let (out, n) = scrub(text);
         assert!(!out.contains("ghp_abc"), "{out}");
         assert!(!out.contains("sk-proj"), "{out}");
-        assert!(!out.contains("x.example"), "{out}");
         assert!(!out.contains("hunter2"), "{out}");
         assert!(out.contains("postgres://app:[REDACTED]@db"), "{out}");
-        assert_eq!(n, 4, "{out}");
+        assert_eq!(n, 3, "{out}");
     }
 
     #[test]
@@ -135,21 +128,20 @@ mod tests {
         for text in [
             "Usa WAL: PRAGMA journal_mode=WAL para varios lectores",
             "API_KEY=<tu clave> o API_KEY=$OPENAI_API_KEY",
-            "la clave se lee con `sai secret run OPENAI_API_KEY -- cmd`",
             "TIMEOUT=30000 y RETRIES=5",
             "PASSWORD=********",
         ] {
-            assert_eq!(scrub(text, &[]), (text.to_string(), 0), "{text}");
+            assert_eq!(scrub(text), (text.to_string(), 0), "{text}");
         }
     }
 
     #[test]
     fn skips_exact_redacted_marker_but_redacts_embedded_secrets() {
         assert_eq!(
-            scrub("PASSWORD=[REDACTED]", &[]),
+            scrub("PASSWORD=[REDACTED]"),
             ("PASSWORD=[REDACTED]".to_string(), 0)
         );
-        let (out, n) = scrub("PASSWORD=[REDACTED]real_secret", &[]);
+        let (out, n) = scrub("PASSWORD=[REDACTED]real_secret");
         assert_eq!(out, "PASSWORD=[REDACTED]");
         assert_eq!(n, 1);
     }
@@ -162,12 +154,12 @@ mod tests {
             "PASSWORD=hunter2",
             "db_password: hunter2",
         ] {
-            assert!(has_credential_assignment(text, &[]), "{text}");
+            assert!(has_credential_assignment(text), "{text}");
         }
         for text in ["PASSWORD=<tu clave>", "PASSWORD=****", "TIMEOUT=30000"] {
-            assert!(!has_credential_assignment(text, &[]), "{text}");
+            assert!(!has_credential_assignment(text), "{text}");
         }
-        let (out, n) = scrub(r#"{"password": "hunter2secret"}"#, &[]);
+        let (out, n) = scrub(r#"{"password": "hunter2secret"}"#);
         assert!(!out.contains("hunter2secret"), "{out}");
         assert_eq!(n, 1, "{out}");
     }

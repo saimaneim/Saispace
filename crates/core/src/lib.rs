@@ -14,7 +14,6 @@ pub mod secret_scrub;
 pub mod tech;
 pub mod timeline;
 pub mod topic_key;
-pub mod vault;
 
 pub use db::Db;
 pub use db::DuplicatePair;
@@ -26,7 +25,6 @@ pub use error::{CoreError, CoreResult};
 pub use models::*;
 pub use paths::{
     PROJECT_MARKER, canonical_project_path, default_db_path, detect_agent_name,
-    detect_project_root, find_project_marker, kpi_events_path_for, project_key, vault_key_path_for,
+    detect_project_root, find_project_marker, kpi_events_path_for, project_key,
 };
 pub use topic_key::normalize_topic_key;
-pub use vault::Vault;

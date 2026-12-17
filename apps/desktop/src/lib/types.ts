@@ -240,28 +240,6 @@ export interface AiInventory {
   warnings: string[];
 }
 
-export interface SecretMeta {
-  id: string;
-  name: string;
-  description: string;
-  created_at: string;
-  updated_at: string;
-  last_used_at: string | null;
-}
-
-export type GrantStatus = "pending" | "approved" | "denied";
-
-export interface SecretGrant {
-  id: string;
-  secret_id: string;
-  secret_name: string;
-  agent: string;
-  status: GrantStatus;
-  reason: string;
-  created_at: string;
-  decided_at: string | null;
-}
-
 export type TimelineKind = "release" | "commit" | "memory";
 
 export interface TimelineItem {

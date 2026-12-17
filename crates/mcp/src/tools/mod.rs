@@ -2,7 +2,6 @@ pub mod conflict;
 pub mod maintenance;
 pub mod memory;
 pub mod project;
-pub mod secret;
 pub mod technology;
 
 use rmcp::model::{CallToolResult, ContentBlock};

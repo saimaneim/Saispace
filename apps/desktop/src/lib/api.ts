@@ -16,8 +16,6 @@ import type {
   OrphanGroup,
   Project,
   SearchHit,
-  SecretGrant,
-  SecretMeta,
   StaleReport,
   Technology,
   TechRule,
@@ -214,20 +212,6 @@ export const api = {
       hooks: [],
       warnings: [],
     }),
-
-  listSecrets: () => invokeOrFallback<SecretMeta[]>("list_secrets", undefined, []),
-
-  setSecret: (name: string, value: string, description: string) =>
-    invokeOrFallback<SecretMeta>("set_secret", { name, value, description }),
-
-  deleteSecret: (name: string) => invokeOrFallback<void>("delete_secret", { name }),
-
-  listSecretGrants: () => invokeOrFallback<SecretGrant[]>("list_secret_grants", undefined, []),
-
-  decideSecretGrant: (id: string, approve: boolean) =>
-    invokeOrFallback<void>("decide_secret_grant", { id, approve }),
-
-  revokeSecretGrant: (id: string) => invokeOrFallback<void>("revoke_secret_grant", { id }),
 
   projectFavicon: (id: string) => invokeOrFallback<string | null>("project_favicon", { id }, null),
   techIcon: (name: string, pkg?: string) =>

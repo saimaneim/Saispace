@@ -135,8 +135,6 @@ async fn assert_expected_tools(
         "memory_timeline",
         "tidy_memories",
         "resolve_conflict",
-        "list_secrets",
-        "request_secret_access",
         "mem_anchor_status",
     ] {
         assert!(tool_names.iter().any(|name| name == expected));
@@ -573,43 +571,6 @@ async fn test_memory_tools_replace_engram_flow() {
 
     client.cancel().await.expect("cancel client failed");
     let _ = server_task.await;
-}
-
-#[tokio::test]
-async fn test_secret_tools_never_expose_values() {
-    let server = setup_test_server().await;
-    let db = server.db.clone();
-    let (client, server_task) = connect(server).await;
-    let key_dir = std::env::temp_dir().join(format!("sai-mcp-vault-{}", uuid::Uuid::now_v7()));
-    let vault = saispace_core::Vault::open(&key_dir.join("vault.key")).expect("vault");
-    db.set_secret(&vault, "STRIPE_KEY", "sk_live_value", "pagos")
-        .await
-        .expect("set");
-
-    let listed = call(&client, "list_secrets", json!({})).await;
-    assert_eq!(listed.is_error, Some(false));
-    let listed = text_json(&listed);
-    assert_eq!(listed["secrets"][0]["name"], "STRIPE_KEY");
-    assert!(listed["secrets"][0]["access"].is_null());
-    assert!(!listed.to_string().contains("sk_live_value"));
-
-    let requested = call(
-        &client,
-        "request_secret_access",
-        json!({ "name": "STRIPE_KEY", "reason": "deploy" }),
-    )
-    .await;
-    assert_eq!(text_json(&requested)["status"], "pending");
-    let grants = db.list_secret_grants().await.expect("grants");
-    assert_eq!(grants[0].agent, "test-agent");
-    assert_eq!(grants[0].reason, "deploy");
-
-    let missing = call(&client, "request_secret_access", json!({ "name": "NOPE" })).await;
-    assert_eq!(missing.is_error, Some(true));
-
-    let _ = std::fs::remove_dir_all(key_dir);
-    client.cancel().await.expect("cancel");
-    server_task.await.expect("server task");
 }
 
 async fn register_test_project(

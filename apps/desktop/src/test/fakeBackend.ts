@@ -319,7 +319,6 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
     // Everything else the shell polls on mount.
     list_activity: ({ limit }) => activity.slice(0, (limit as number | undefined) ?? 60),
     list_activity_by_project: ({ projectId }) => activity.filter((a) => a.project_id === projectId),
-    list_secret_grants: () => [],
     list_context_files: () => contextFiles,
     read_context_file: ({ relativePath }) => contextContents[String(relativePath)] ?? "",
     write_context_file: ({ relativePath, content }) => {

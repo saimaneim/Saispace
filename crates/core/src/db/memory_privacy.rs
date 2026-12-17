@@ -4,23 +4,10 @@
 use crate::db::Db;
 use crate::error::{CoreError, CoreResult};
 use crate::models::{Memory, Visibility};
-use crate::secret_scrub::scrub;
 use sqlx::Connection as _;
 use uuid::Uuid;
 
 impl Db {
-    /// `text` without credentials (token shapes and values of vault names).
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the vault names cannot be read.
-    pub async fn scrub_secrets(&self, text: &str) -> CoreResult<String> {
-        let names: Vec<String> = sqlx::query_scalar("SELECT name FROM secrets")
-            .fetch_all(self.pool())
-            .await?;
-        Ok(scrub(text, &names).0)
-    }
-
     /// # Errors
     ///
     /// Returns an error if the memory does not exist or cannot be updated.

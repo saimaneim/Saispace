@@ -24,8 +24,6 @@ const TABLES: &[&str] = &[
     "project_technologies",
     "tech_rules",
     "memories",
-    "secrets",
-    "secret_grants",
     "memory_links",
     "kpi_snapshots",
     "memory_triggers",

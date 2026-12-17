@@ -29,7 +29,6 @@ pub enum EntityKind {
     Stack,
     Search,
     Memory,
-    Secret,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

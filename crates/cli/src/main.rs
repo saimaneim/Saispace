@@ -32,7 +32,6 @@ mod migrate;
 mod nudge;
 mod recall;
 mod rules;
-mod secret;
 mod setup;
 mod setup_mcp;
 mod setup_plan;
@@ -92,7 +91,7 @@ enum Command {
     #[command(about = "Index symbols and inspect symbol-level memory anchors")]
     #[command(subcommand)]
     Anchor(AnchorCommand),
-    #[command(about = "Check the database, index, vault key and connected agents (read-only)")]
+    #[command(about = "Check the database, index and connected agents (read-only)")]
     Doctor(doctor::DoctorArgs),
     #[command(about = "Coherence reviews opened when a watched input changes its target")]
     Drift(drift::DriftArgs),
@@ -120,9 +119,6 @@ enum Command {
     #[command(about = "Import memory from other tools")]
     #[command(subcommand)]
     Import(ImportCommand),
-    #[command(about = "Stored secrets: agents use them with permission, never seeing their value")]
-    #[command(subcommand)]
-    Secret(secret::SecretCommand),
     #[command(about = "Skills from .agents/skills for agents that do not read them on their own")]
     #[command(subcommand)]
     Skills(SkillsCommand),
@@ -131,9 +127,7 @@ enum Command {
     Setup(setup::SetupCommand),
     #[command(about = "Measure memory quality and efficiency on deterministic fixtures")]
     Bench(bench::BenchArgs),
-    #[command(
-        about = "Try saispace on a throwaway database: search, error recall, checks and secrets"
-    )]
+    #[command(about = "Try saispace on a throwaway database: search, error recall and checks")]
     Demo(demo::DemoArgs),
     #[command(about = "Turn recent commits into memories (opt-in, no model involved)")]
     #[command(subcommand)]
@@ -221,7 +215,6 @@ fn main() -> ExitCode {
         Command::Import(ImportCommand::ClaudeCode(args)) => {
             memory::run(memory::MemoryCommand::ImportClaudeCode(args)).map(|()| ExitCode::SUCCESS)
         }
-        Command::Secret(cmd) => secret::run(cmd),
         Command::Skills(SkillsCommand::Sync(args)) => skills::run(&args),
         Command::Setup(cmd) => setup::run(&cmd),
         Command::Bench(args) => bench::run(&args),

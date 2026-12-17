@@ -22,8 +22,6 @@ const TABLES: &[&str] = &[
     "project_technologies",
     "tech_rules",
     "memories",
-    "secrets",
-    "secret_grants",
     "memory_links",
     "kpi_snapshots",
     "memory_triggers",
@@ -63,7 +61,7 @@ async fn upgrade_from_v0_1_0() {
         .await
         .expect("upgrade fixture");
     assert_eq!(report.adopted, 15);
-    assert_eq!(report.applied.len(), 13);
+    assert_eq!(report.applied.len(), 14);
     assert_eq!(report.current, migrations::SCHEMA_VERSION);
 
     let after = counts(&db).await;
@@ -74,8 +72,8 @@ async fn upgrade_from_v0_1_0() {
     );
 
     let state = db.migration_state().await.expect("new state");
-    assert_eq!(state.applied.len(), 28);
-    assert_eq!(state.legacy.len(), 28);
+    assert_eq!(state.applied.len(), 29);
+    assert_eq!(state.legacy.len(), 29);
 
     for (query, title) in [
         ("sqlite", "SQLite as single store"),

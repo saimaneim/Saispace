@@ -6,7 +6,6 @@ use crate::db::Db;
 use crate::error::CoreResult;
 use crate::mcp_clients::McpClient;
 use crate::models::MemoryScope;
-use crate::paths::vault_key_path_for;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::fs;
@@ -150,8 +149,6 @@ pub async fn run(
         Err(err) => check("search index", false, err.to_string()),
     });
 
-    checks.push(vault_key_check(&vault_key_path_for(db_path)));
-
     let project = db.find_project_for_path(cwd).await.ok().flatten();
     checks.push(conflicts_check(&db, project.as_ref().map(|p| p.id)).await);
     let project = project.map(|p| p.name);
@@ -177,7 +174,6 @@ fn fresh_report(version: &str, db_path: &Path, home: Option<&Path>) -> DoctorRep
         true,
         "not created yet: the first save creates it (sai demo uses a throwaway one)",
     )];
-    checks.push(vault_key_check(&vault_key_path_for(db_path)));
     if let Some(home) = home {
         checks.extend(integration_checks(home));
     }
@@ -210,33 +206,6 @@ async fn conflicts_check(db: &Db, project_id: Option<uuid::Uuid>) -> Check {
             ),
         ),
         Err(err) => check("memory conflicts", false, err.to_string()),
-    }
-}
-
-fn vault_key_check(path: &Path) -> Check {
-    let Ok(meta) = fs::metadata(path) else {
-        return check("vault key", true, "not created (no secrets yet)");
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mode = meta.permissions().mode() & 0o777;
-        // No group or other bits (the low six) set.
-        let private = mode.trailing_zeros() >= 6;
-        check(
-            "vault key",
-            private,
-            if private {
-                format!("mode {mode:o}, private")
-            } else {
-                format!("mode {mode:o}: run chmod 600 {}", path.display())
-            },
-        )
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = meta;
-        check("vault key", true, "present")
     }
 }
 
@@ -344,18 +313,5 @@ mod tests {
         assert!(report.healthy(), "{:?}", report.checks);
         assert_eq!(report.project.as_deref(), Some("demo"));
         assert!(report.db_bytes > 0);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn world_readable_vault_key_fails() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let dir = tempfile::tempdir().expect("tempdir");
-        let key = dir.path().join("vault.key");
-        fs::write(&key, "k").expect("key");
-        fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).expect("chmod");
-        assert!(!vault_key_check(&key).ok);
-        fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).expect("chmod");
-        assert!(vault_key_check(&key).ok);
     }
 }

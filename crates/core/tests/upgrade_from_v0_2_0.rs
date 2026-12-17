@@ -22,8 +22,6 @@ const TABLES: &[&str] = &[
     "project_technologies",
     "tech_rules",
     "memories",
-    "secrets",
-    "secret_grants",
     "memory_links",
     "kpi_snapshots",
     "memory_triggers",
@@ -68,6 +66,7 @@ async fn upgrade_from_v0_2_0() {
             20_261_216_000_000,
             20_261_217_000_000,
             20_261_218_000_000,
+            20_261_219_000_000,
             migrations::SCHEMA_VERSION
         ]
     );

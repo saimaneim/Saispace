@@ -105,8 +105,8 @@ pub(crate) fn non_empty(value: Option<String>) -> Option<String> {
 }
 
 /// Scrubs, trims and caps `text` exactly as it will be stored.
-fn clean_text(text: &str, vault_names: &[String], max_chars: usize) -> (String, usize) {
-    let (scrubbed, redactions) = scrub(text, vault_names);
+fn clean_text(text: &str, max_chars: usize) -> (String, usize) {
+    let (scrubbed, redactions) = scrub(text);
     let capped: String = scrubbed.trim().chars().take(max_chars).collect();
     (capped.trim().to_string(), redactions)
 }
@@ -291,10 +291,10 @@ struct ExistingMemory {
 
 /// Candidate triggers with the ones that carry a credential dropped: an
 /// imported trigger is never a secret lifted from a transcript.
-fn importable_triggers(candidate_triggers: &[String], vault_names: &[String]) -> Vec<String> {
+fn importable_triggers(candidate_triggers: &[String]) -> Vec<String> {
     candidate_triggers
         .iter()
-        .filter(|t| scrub(t, vault_names).1 == 0 && !has_credential_assignment(t, vault_names))
+        .filter(|t| scrub(t).1 == 0 && !has_credential_assignment(t))
         .cloned()
         .collect()
 }
@@ -389,14 +389,11 @@ impl Db {
             .map(|p| (p.name.to_lowercase(), (p.id, p.name)))
             .collect();
         let orphan_names = self.orphan_spellings(&candidates).await?;
-        let vault_names: Vec<String> = sqlx::query_scalar("SELECT name FROM secrets")
-            .fetch_all(self.pool())
-            .await?;
 
         let mut seen = HashSet::new();
         for candidate in candidates {
             let target = Target::resolve(candidate.project.as_deref(), &projects, &orphan_names);
-            self.import_candidate(candidate, target, &vault_names, &mut seen, &mut report)
+            self.import_candidate(candidate, target, &mut seen, &mut report)
                 .await?;
         }
         Ok(report)
@@ -441,10 +438,9 @@ impl Db {
         memory_id: Uuid,
         candidate_triggers: &[String],
         source: &str,
-        vault_names: &[String],
         report: &mut ImportReport,
     ) {
-        let triggers = importable_triggers(candidate_triggers, vault_names);
+        let triggers = importable_triggers(candidate_triggers);
         if triggers.is_empty() {
             return;
         }
@@ -463,7 +459,6 @@ impl Db {
             project_id,
             project_name,
         }: Target,
-        vault_names: &[String],
         seen: &mut HashSet<(String, String)>,
         report: &mut ImportReport,
     ) -> CoreResult<()> {
@@ -476,10 +471,9 @@ impl Db {
                 .push(format!("{}: empty topic", candidate.source));
             return Ok(());
         }
-        let (title, title_redactions) =
-            clean_text(&candidate.title, vault_names, MAX_MEMORY_TITLE_CHARS);
+        let (title, title_redactions) = clean_text(&candidate.title, MAX_MEMORY_TITLE_CHARS);
         let (content, content_redactions) =
-            clean_text(&candidate.content, vault_names, MAX_MEMORY_CONTENT_CHARS);
+            clean_text(&candidate.content, MAX_MEMORY_CONTENT_CHARS);
         if title.is_empty() || content.is_empty() {
             report
                 .skipped
@@ -514,7 +508,6 @@ impl Db {
                         existing.id,
                         &candidate.triggers,
                         &candidate.source,
-                        vault_names,
                         report,
                     )
                     .await;
@@ -557,7 +550,6 @@ impl Db {
                         memory.id,
                         &candidate.triggers,
                         &candidate.source,
-                        vault_names,
                         report,
                     )
                     .await;
@@ -595,11 +587,11 @@ mod tests {
             r#""password":"hunter2""#.to_string(),
             "password='hunter2'".to_string(),
         ];
-        let kept = importable_triggers(&short, &[]);
+        let kept = importable_triggers(&short);
         assert_eq!(kept.len(), 0, "{kept:?}");
         let benign = vec!["Permission denied (publickey)".to_string()];
         assert_eq!(
-            importable_triggers(&benign, &[]),
+            importable_triggers(&benign),
             vec!["Permission denied (publickey)"]
         );
     }

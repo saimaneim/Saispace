@@ -20,8 +20,6 @@ uuid = { workspace = true }
 toml = "1.2"
 regex = "1.13"
 flate2 = "1"
-chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
-getrandom = "0.4"
 blake3 = "1"
 sha2 = "0.11"
 tree-sitter = { workspace = true }

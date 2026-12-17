@@ -63,7 +63,6 @@ impl SaiSpaceServer {
         tool_router.merge(Self::technology_tool_router());
         tool_router.merge(Self::memory_tool_router());
         tool_router.merge(Self::conflict_tool_router());
-        tool_router.merge(Self::secret_tool_router());
         tool_router.merge(Self::maintenance_tool_router());
         for route in tool_router.map.values_mut() {
             route.attr.input_schema = std::sync::Arc::new(compact_schema(&route.attr.input_schema));

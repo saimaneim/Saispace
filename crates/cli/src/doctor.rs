@@ -1,4 +1,4 @@
-//! `sai doctor`: read-only health report (database, index, vault key, agents).
+//! `sai doctor`: read-only health report (database, index, agents).
 
 use crate::CliResult;
 use saispace_core::default_db_path;

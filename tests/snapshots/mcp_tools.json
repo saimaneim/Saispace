@@ -58,7 +58,7 @@
   },
   {
     "name": "doctor",
-    "description": "Read-only health check: DB, index, vault key, agents",
+    "description": "Read-only health check: DB, index, agents",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -137,13 +137,6 @@
   {
     "name": "list_projects",
     "description": "List all projects in SaiSpace",
-    "inputSchema": {
-      "type": "object"
-    }
-  },
-  {
-    "name": "list_secrets",
-    "description": "Stored secret names (never values) and this agent's access. Use approved ones with: sai secret run -s NAME[=ENV_VAR] -- <command>",
     "inputSchema": {
       "type": "object"
     }
@@ -239,27 +232,6 @@
       "required": [
         "name",
         "path"
-      ],
-      "type": "object"
-    }
-  },
-  {
-    "name": "request_secret_access",
-    "description": "Ask the user to approve a stored secret (once, in the app); then use it with sai secret run without seeing its value",
-    "inputSchema": {
-      "properties": {
-        "name": {
-          "type": "string"
-        },
-        "reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "name"
       ],
       "type": "object"
     }

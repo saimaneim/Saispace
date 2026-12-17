@@ -48,7 +48,7 @@ pub struct RegisterProjectResponse {
 impl SaiSpaceServer {
     #[tool(
         name = "doctor",
-        description = "Read-only health check: DB, index, vault key, agents"
+        description = "Read-only health check: DB, index, agents"
     )]
     async fn doctor(&self, Parameters(params): Parameters<DoctorParams>) -> CallToolResult {
         let db_path = match saispace_core::default_db_path() {
