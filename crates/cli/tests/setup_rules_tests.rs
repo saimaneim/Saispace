@@ -9,7 +9,7 @@ struct Sandbox {
 impl Sandbox {
     fn new() -> Self {
         let root = tempfile::tempdir().expect("tempdir");
-        for dir in [".codex", ".codeium/windsurf/memories", ".cursor"] {
+        for dir in [".codex", ".hermes", ".cursor"] {
             fs::create_dir_all(root.path().join("home").join(dir)).expect("mkdir");
         }
         fs::create_dir_all(root.path().join("repo/.git")).expect("mkdir repo");
@@ -37,6 +37,7 @@ impl Sandbox {
             .env_remove("XDG_CONFIG_HOME")
             .env_remove("CODEX_HOME")
             .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("HERMES_HOME")
             .env("SAISPACE_DB_PATH", self.root.path().join("db/s.db"))
             .output()
             .expect("run sai");
@@ -57,7 +58,7 @@ fn read(path: &Path) -> String {
 fn workflow_is_installed_idempotently_and_uninstalled_to_the_original_bytes() {
     let sb = Sandbox::new();
     let codex = sb.home().join(".codex/AGENTS.md");
-    let windsurf = sb.home().join(".codeium/windsurf/memories/global_rules.md");
+    let hermes = sb.home().join(".hermes/SOUL.md");
     let mdc = sb.repo().join(".cursor/rules/saispace.mdc");
     let codex_original = "# Mis reglas de Codex\n\n- usa tabs\n";
     fs::write(&codex, codex_original).expect("codex");
@@ -77,14 +78,14 @@ fn workflow_is_installed_idempotently_and_uninstalled_to_the_original_bytes() {
         codex_text.ends_with(codex_original),
         "user text kept: {codex_text}"
     );
-    assert!(read(&windsurf).contains("sai check"));
+    assert!(read(&hermes).contains("sai check"));
     let rule = read(&mdc);
     assert!(rule.starts_with("---\ndescription:") && rule.contains("alwaysApply: true"));
 
-    let snapshot = [read(&codex), read(&windsurf), read(&mdc)];
+    let snapshot = [read(&codex), read(&hermes), read(&mdc)];
     let again = sb.sai(&sb.repo(), &["setup", "rules"]);
     assert_eq!(
-        [read(&codex), read(&windsurf), read(&mdc)],
+        [read(&codex), read(&hermes), read(&mdc)],
         snapshot,
         "idempotent"
     );
@@ -98,7 +99,7 @@ fn workflow_is_installed_idempotently_and_uninstalled_to_the_original_bytes() {
     sb.sai(&sb.repo(), &["setup", "rules", "--uninstall"]);
     assert_eq!(read(&codex), codex_original, "original bytes restored");
     assert!(
-        !windsurf.exists(),
+        !hermes.exists(),
         "file that only held saispace blocks removed"
     );
     assert!(!sb.repo().join(".cursor").exists(), "cursor rule removed");
@@ -168,9 +169,7 @@ fn dry_run_describes_workflow_and_cursor_changes_without_touching_disk() {
         "{stdout}"
     );
     assert!(
-        stdout.contains(
-            "creates ~/.codeium/windsurf/memories/global_rules.md: adds the saispace workflow"
-        ),
+        stdout.contains("creates ~/.hermes/SOUL.md: adds the saispace workflow"),
         "{stdout}"
     );
     assert!(

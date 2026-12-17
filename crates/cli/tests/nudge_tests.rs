@@ -215,6 +215,17 @@ fn gemini_and_antigravity_reminders_follow_their_envelopes() {
         CORRECTION_REMINDER
     );
 
+    // Later model calls of the same turn carry the same prompt: no repeat.
+    let later = sb.run_env(
+        &["memory", "nudge"],
+        Some(
+            r#"{"hookEventName":"PreInvocation","conversationId":"ag-1","invocationNum":2,"workspacePaths":["/tmp"],"lastUserInput":"No hagas eso, usa pnpm"}"#,
+        ),
+        &[("SAISPACE_HOOK_DIALECT", "antigravity")],
+    );
+    assert!(later.status.success());
+    assert_eq!(String::from_utf8_lossy(&later.stdout).trim(), "");
+
     // Copilot drops command output on prompt submission, so it just lets the
     // prompt through while the correction is counted.
     let copilot = sb.run_env(

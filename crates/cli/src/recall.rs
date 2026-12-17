@@ -125,6 +125,10 @@ pub(crate) fn haystack(payload: &HookPayload) -> Option<String> {
         if let Some(v) = &payload.tool_output {
             collect_strings(v, &mut text);
         }
+        if let Some(result) = &payload.result {
+            text.push_str(result);
+            text.push('\n');
+        }
     }
     if let Some(v) = &payload.error {
         collect_strings(v, &mut text);
@@ -185,6 +189,11 @@ fn quotes_title(haystack: &str, title: &str) -> bool {
 }
 
 pub async fn run(payload: HookPayload) {
+    // Antigravity sends one text for output and error: a call that worked
+    // printed it on purpose, so only a failed call recalls a lesson.
+    if payload.dialect() == Dialect::Antigravity && payload.event() == "PostToolUse" {
+        return;
+    }
     let Some(haystack) = haystack(&payload) else {
         return;
     };
@@ -239,8 +248,10 @@ pub async fn run(payload: HookPayload) {
                 "additionalContext": context,
             }
         }),
-        // Antigravity's tool hook only accepts an empty object: no recall there.
-        Dialect::Antigravity => return,
+        // Antigravity replaces the tool's output with what the hook returns.
+        Dialect::Antigravity => serde_json::json!({
+            "overwriteResult": format!("{}\n\n{context}", payload.result.as_deref().unwrap_or_default()),
+        }),
         Dialect::Copilot => serde_json::json!({ "additionalContext": context }),
     };
     let Ok(line) = serde_json::to_string(&output) else {

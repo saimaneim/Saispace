@@ -3,6 +3,16 @@
 `sai` is one binary over one SQLite database. Output is plain text when piped,
 colored when it runs in a terminal; `NO_COLOR=1` turns color off.
 
+## Database
+
+One SQLite file in the platform's data folder, shared by every interface:
+
+- Linux: `~/.local/share/saispace/saispace.db` (or `$XDG_DATA_HOME/saispace`)
+- macOS: `~/Library/Application Support/saispace/saispace.db`
+- Windows: `%APPDATA%\saispace\saispace.db`
+
+Set `SAISPACE_DB_PATH` to use another file.
+
 ## Projects
 
 The project is resolved from `SAISPACE_PROJECT`, then the nearest
@@ -167,19 +177,16 @@ sai setup claude             # Claude Code memory hooks (MCP server: see mcp.md)
 sai setup cursor-hooks       # Cursor memory hooks (~/.cursor/hooks.json)
 sai setup gemini-cli-hooks   # Gemini CLI hooks (~/.gemini/settings.json)
 sai setup qwen-code-hooks    # Qwen Code hooks (~/.qwen/settings.json)
-sai setup antigravity-hooks  # Antigravity session index (~/.gemini/config/hooks.json)
+sai setup antigravity-hooks  # Antigravity hooks (~/.gemini/config/hooks.json)
 sai setup codex-hooks        # Codex hooks (~/.codex/hooks.json)
-sai setup copilot-cli-hooks  # GitHub Copilot CLI hooks (~/.copilot/hooks/saispace.json)
 sai setup opencode           # OpenCode plugin
 sai setup cursor             # any client in `sai setup --help`, backs up with .bak
 sai setup rules              # copy ~/.config/saispace/rules.md to every installed agent
 ```
 
-Setup targets: `claude`, `opencode`, `cursor`, `windsurf`, `vscode`, `codex`,
-`gemini-cli`, `antigravity`, `claude-desktop`, `zed`, `cline`, `roo-code`,
-`kilo-code`, `amp`, `qwen-code`, `crush`, `kiro`, `junie`, `droid`,
-`continue`, `lm-studio`, `hermes`, `openclaw`, `deepseek-harness`, `devin`,
-`pi`, `manus`, `grok` and `manual` (prints the config to paste).
+Setup targets: `claude`, `opencode`, `cursor`, `vscode`, `codex`,
+`gemini-cli`, `antigravity`, `claude-desktop`, `zed`, `qwen-code`, `kiro`,
+`hermes` and `manual` (prints the config to paste into any other MCP client).
 
 The `-hooks` variants install the memory lifecycle hooks where the client
 supports them instead of only registering the MCP server: `cursor-hooks`,
@@ -188,18 +195,10 @@ Each installed hook pins the dialect its client expects
 (`SAISPACE_HOOK_DIALECT=...`), so the response keeps the right shape even when
 the hook payload never arrives.
 
-Each client gets the file it really reads:
-
-- `hermes` → `~/.hermes/config.yaml` (`HERMES_HOME`)
-- `openclaw` → `~/.openclaw/openclaw.json`, under `mcp.servers` (`OPENCLAW_HOME`, `OPENCLAW_CONFIG_PATH`)
-- `deepseek-harness` → `~/.dsh/cordis.patch.yml` as a `@deepseek-ai/dsh-mcp-client` row (`DSH_HOME`)
-- `devin` → `~/.config/devin/mcp_config.json` (`%APPDATA%\devin` on Windows)
-- `pi` → `~/.pi/agent/mcp.json` (`PI_CODING_AGENT_DIR`)
-- `manus` → `~/.manus/mcp.json` (`MANUS_HOME`)
-- `grok` → `~/.grok/config.toml`, a `[mcp_servers.saispace]` table (`GROK_HOME`)
-
-Hermes refuses to touch a `config.yaml` that already has its own
-`mcp_servers:` block and prints the row to paste instead of guessing.
+`hermes` writes `~/.hermes/config.yaml` (`HERMES_HOME`), adds the memory
+plugin under `plugins/saispace` and enables it in `plugins.enabled`. It refuses
+to touch a `config.yaml` that already has its own `mcp_servers:` block and
+prints the row to paste instead of guessing.
 
 ## Diagnostics and upkeep
 
@@ -284,5 +283,5 @@ Every folder under `integrations/`, kept in step by `.agents/links/agents-docs.t
 - `claude-plugin`
 - `codex`
 - `cursor`
+- `hermes`
 - `opencode`
-- `windsurf`

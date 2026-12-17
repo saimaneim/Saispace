@@ -202,7 +202,7 @@ fn cursor_tool_events_get_additional_context_and_use_workspace_roots() {
 }
 
 #[test]
-fn gemini_after_tool_recalls_and_antigravity_stays_quiet() {
+fn gemini_and_antigravity_recall_in_their_own_envelopes() {
     let sb = Sandbox::new("gemini-recall");
     let cwd = sb.project().display().to_string();
     sb.ok(
@@ -242,16 +242,35 @@ fn gemini_after_tool_recalls_and_antigravity_stays_quiet() {
         .expect("additionalContext");
     assert!(context.contains("pkill -f se mata a sí mismo"), "{context}");
 
-    // Antigravity's tool hook only accepts `{}`: saispace stays silent.
+    // Antigravity appends the lesson to the failed tool's own output.
     let antigravity = serde_json::json!({
         "hookEventName": "PostToolUse",
         "conversationId": "ag-1",
         "workspacePaths": [cwd],
         "toolCall": { "name": "run_command", "args": { "CommandLine": "pkill -f x" } },
+        "result": "Terminated",
         "error": "Exit code 144",
     });
+    let out = sb.hook_env(&antigravity, &[("SAISPACE_HOOK_DIALECT", "antigravity")]);
+    let value: serde_json::Value = serde_json::from_str(out.trim()).expect("antigravity json");
+    let overwritten = value["overwriteResult"].as_str().expect("overwriteResult");
+    assert!(overwritten.starts_with("Terminated\n\n"), "{overwritten}");
+    assert!(
+        overwritten.contains("pkill -f se mata a sí mismo"),
+        "{overwritten}"
+    );
+
+    // A call that worked and prints the error recalls nothing.
+    let printed = serde_json::json!({
+        "hookEventName": "PostToolUse",
+        "conversationId": "ag-2",
+        "workspacePaths": [cwd],
+        "toolCall": { "name": "run_command", "args": { "CommandLine": "cat notes.md" } },
+        "result": "we saw Exit code 144 yesterday",
+        "error": "",
+    });
     assert_eq!(
-        sb.hook_env(&antigravity, &[("SAISPACE_HOOK_DIALECT", "antigravity")])
+        sb.hook_env(&printed, &[("SAISPACE_HOOK_DIALECT", "antigravity")])
             .trim(),
         ""
     );

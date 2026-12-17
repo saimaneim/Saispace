@@ -14,19 +14,25 @@ error trigger.
 `sai setup claude` installs the Claude Code hooks, `sai setup cursor-hooks`
 the Cursor ones (`~/.cursor/hooks.json`), `sai setup gemini-cli-hooks` and
 `sai setup qwen-code-hooks` the Gemini-style JSON hooks, `sai setup codex-hooks`
-Codex and `sai setup copilot-cli-hooks` GitHub Copilot CLI; the OpenCode
-plugin handles the same lifecycle events there. All of them write to the same
+Codex and `sai setup antigravity-hooks` Antigravity. `sai setup hermes` installs
+a Hermes plugin (`~/.hermes/plugins/saispace`) next to the MCP server, and the
+OpenCode plugin handles the same lifecycle events there. All of them write to the same
 database, so a lesson learned in one agent is available in the others.
 
 Session hooks hand their payload to `sai memory context` on stdin. If the pipe
 stays silent, the command gives up after a second and prints the context
 anyway, so a broken hook cannot block the agent's session.
 
-Cursor and Copilot have no command hook that adds context to a prompt, so their
-correction nudge is counted in `sai kpi` but not shown to the agent; lessons
-still come back after a tool error or a repeated failure. Antigravity's
-`PostToolUse` only accepts an empty object, so `sai setup antigravity-hooks`
-injects the index at session start and nothing after a tool.
+Cursor has no command hook that adds context to a prompt, so its correction
+nudge is counted in `sai kpi` but not shown to the agent; lessons still come
+back after a tool error or a repeated failure.
+
+Antigravity gets the whole cycle: the index at `SessionStart`, the correction
+nudge at `PreInvocation` (first invocation of a turn only), recalled lessons
+appended to a failed tool's result through `overwriteResult`, and the `Stop`
+nudge. Hermes gets the same through its plugin hooks: `pre_llm_call` injects
+the index on the first turn and the nudge on every user message, and
+`transform_tool_result` appends the lesson to a failed tool call.
 
 ## Versioning
 
