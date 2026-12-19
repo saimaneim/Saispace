@@ -1,4 +1,4 @@
-# saispace
+# Saispace
 
 Local project memory and static checks for AI coding agents.
 One SQLite database, no daemon, no account and no API key in the hot path.
