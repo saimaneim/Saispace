@@ -50,6 +50,8 @@ const CORRECTION_PHRASES: &[&[&str]] = &[
     &["de", "nuevo", "lo", "mismo"],
     &["again", "the", "same"],
     &["hiciste", "mal"],
+    &["lo", "haces", "mal"],
+    &["estas", "ignorando"],
     &[SENTENCE, "para", "de"],
     // Rule words count only when they open a sentence ("Nunca uses unwrap"),
     // not inside one ("explica por qué nunca pasa").
@@ -756,6 +758,20 @@ fn neutral_deja_enclitic_at(tokens: &[String], i: usize) -> bool {
                 .is_some_and(|t| matches!(t.as_str(), "esta" | "estaba")))
 }
 
+/// Words that only accept what the agent proposed ("Sí, bórralo").
+const CONSENT_TOKENS: &[&str] = &[
+    "si", "ok", "okay", "vale", "dale", "claro", "perfecto", "listo", "yes", "sure",
+];
+
+/// An enclitic right after a plain "yes" carries out the agent's own proposal.
+fn consented_enclitic_at(tokens: &[String], i: usize) -> bool {
+    let start = sentence_start(tokens, i);
+    start < i
+        && tokens[start..i]
+            .iter()
+            .all(|t| CONSENT_TOKENS.contains(&t.as_str()))
+}
+
 fn demonstrative_blame_is_guarded(tokens: &[String], start: usize) -> bool {
     matches!(tokens[start].as_str(), "this" | "that")
         && start
@@ -767,7 +783,9 @@ fn demonstrative_blame_is_guarded(tokens: &[String], start: usize) -> bool {
 fn lexical_signal_at(tokens: &[String], i: usize) -> bool {
     let word = tokens[i].as_str();
     if second_person_past_blame_at(tokens, i)
-        || (corrective_enclitic(word) && !neutral_deja_enclitic_at(tokens, i))
+        || (corrective_enclitic(word)
+            && !neutral_deja_enclitic_at(tokens, i)
+            && !consented_enclitic_at(tokens, i))
         || english_negated_action_at(tokens, i)
         || durable_rule_at(tokens, i)
         || deja_de_infinitive_at(tokens, i)
@@ -810,7 +828,30 @@ fn correction_signal_at(tokens: &[String], i: usize) -> bool {
     lexical_signal_at(tokens, i)
 }
 
+/// "??? lee lo que te puse": a burst of question marks is disbelief at the
+/// agent's last answer, not a question.
+fn question_burst(text: &str) -> bool {
+    text.trim_start().starts_with("??") || text.contains("???")
+}
+
+/// "no me gusta" read on the text itself: tokens drop the comma that turns
+/// "no, me gustó" into approval.
+fn dislike(text: &str) -> bool {
+    let lower: String = text.to_lowercase().chars().map(deaccent).collect();
+    ["no me gusta", "no me gusto"].iter().any(|phrase| {
+        lower.match_indices(phrase).any(|(at, _)| {
+            lower[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphanumeric())
+        })
+    })
+}
+
 fn is_correction_stripped(stripped: &str) -> bool {
+    if question_burst(stripped) || dislike(stripped) {
+        return true;
+    }
     let tokens = tokenize_prefix(stripped);
     if tokens.is_empty() {
         return false;
@@ -1082,6 +1123,11 @@ mod tests {
     fn detects_spanish_and_english_corrections_case_and_accent_insensitively() {
         for sample in [
             "No hagas eso",
+            "??? lee lo que te puse",
+            "EL BACKUP YA ERA UN BACKUP ????",
+            "el layout no me gusta, prueba otra cosa",
+            "cada vez que haces esta tarea lo haces mal",
+            "estás ignorando el audio",
             "TE DIJE que uses bun",
             "ya te dije ayer",
             "Otra vez lo mismo",
@@ -1117,6 +1163,11 @@ mod tests {
     fn avoids_noise_and_respects_word_boundaries() {
         for sample in [
             "run it again",
+            "Sí, bórrala",
+            "vale, quítalo y sube el cambio",
+            "no no, me gustó, síguelo",
+            "cómo se configura aquí ?? ya tengo sesión",
+            "¿te gusta más el azul?",
             "Handle wrong passwords correctly",
             "Explain why this never happens",
             "explica por qué nunca pasa",

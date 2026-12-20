@@ -187,3 +187,20 @@
 {"prompt": "no me deja entrar xd", "correction": false}
 {"prompt": "no borres nada de eso aun", "correction": false}
 {"prompt": "el cleinte dijo que han desaparecido los datos", "correction": false}
+{"prompt":"Sí, bórrala","correction":false}
+{"prompt":"Sí, arréglalos","correction":false}
+{"prompt":"si, actualízala","correction":false}
+{"prompt":"vale, quítalo y sube el cambio","correction":false}
+{"prompt":"ok, renómbralos con el prefijo nuevo","correction":false}
+{"prompt":"??? la sesión está ahí, tienes esa pestaña abierta","correction":true}
+{"prompt":"???? de qué hablas, siempre has usado el mismo modelo","correction":true}
+{"prompt":"?? qué estás viendo, el único documento es una imagen","correction":true}
+{"prompt":"EL BACKUP YA ERA UN BACKUP ????","correction":true}
+{"prompt":"cómo se configura esto aquí ?? ya tengo sesión, investiga","correction":false}
+{"prompt":"¿qué opinas? ¿lo hacemos así?","correction":false}
+{"prompt":"cada vez que haces esta tarea lo haces mal, analiza cómo mejorarla","correction":true}
+{"prompt":"el texto del logo no me gusta, arregla eso y listo","correction":true}
+{"prompt":"hazlo de nuevo, no me gustó, hay tablas sin paginar","correction":true}
+{"prompt":"bro, literalmente estás ignorando el audio","correction":true}
+{"prompt":"si te gusta la idea, prepárala","correction":false}
+{"prompt":"¿te gusta más el azul o el verde?","correction":false}
