@@ -37,7 +37,12 @@ sai memory merge 90f0ad12 55b298f2 --title "…" --content -   # archive, never 
 sai memory tidy [--apply]       # merge look-alikes, archive surplus sessions, attach orphans
 sai memory purge <id> --yes     # irreversible, trace-free delete
 sai memory save --personal …    # personal note: never exported
+sai memory edit 90f0ad12 --trigger "exit code 144" --trigger 'cmd:\bpkill\s+-f\s+[^\[]'
 ```
+
+A trigger brings a lesson back on its own: error text recalls it after the
+tool fails, `env:<host>` loads it in that host, and `cmd:<regex>` stops a
+matching shell command before it runs (once per session).
 
 Saving again with the same `--topic` updates the memory instead of creating a
 duplicate. Mentioning another memory's id or `topic_key` in the content creates

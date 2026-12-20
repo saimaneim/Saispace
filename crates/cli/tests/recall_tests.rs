@@ -132,6 +132,63 @@ fn cursor_failure(session: &str, root: &str, command: &str, message: &str) -> se
 }
 
 #[test]
+fn command_guard_denies_a_known_mistake_once_per_session() {
+    let sb = Sandbox::new("guard");
+    let cwd = sb.project().display().to_string();
+    let saved = sb.ok(
+        &[
+            "memory",
+            "save",
+            "--global",
+            "--kind",
+            "bugfix",
+            "--title",
+            "pkill -f kills itself",
+            "--content",
+            "Learned: use pkill -f \"[p]attern\" or the PID.",
+            "--trigger",
+            "Exit code 144",
+            "--trigger",
+            r#"cmd:\bpkill\s+-f\s+["']?[^\["'\s]"#,
+        ],
+        &[],
+    );
+    assert!(saved.contains("cmd:"), "{saved}");
+    let pre = |session: &str, command: &str| {
+        serde_json::json!({
+            "hook_event_name": "PreToolUse",
+            "session_id": session,
+            "cwd": cwd,
+            "tool_name": "Bash",
+            "tool_input": { "command": command },
+        })
+    };
+
+    let denied = sb.hook(&pre("s1", "pkill -f vite"));
+    let value: serde_json::Value = serde_json::from_str(denied.trim()).expect("guard json");
+    assert_eq!(value["hookSpecificOutput"]["permissionDecision"], "deny");
+    let reason = value["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .expect("reason");
+    assert!(reason.contains("[p]attern"), "{reason}");
+
+    // The fixed command passes, and a repeat in the same session is intended.
+    assert_eq!(sb.hook(&pre("s2", "pkill -f \"[v]ite\"")).trim(), "");
+    assert_eq!(sb.hook(&pre("s1", "pkill -f vite")).trim(), "");
+
+    // The guard never recalls after the fact on its own.
+    let post = serde_json::json!({
+        "hook_event_name": "PostToolUseFailure",
+        "session_id": "s3",
+        "cwd": cwd,
+        "tool_name": "Bash",
+        "tool_input": { "command": "echo pkill -f vite" },
+        "error": "boom",
+    });
+    assert_eq!(sb.hook(&post).trim(), "");
+}
+
+#[test]
 fn cursor_tool_events_get_additional_context_and_use_workspace_roots() {
     let sb = Sandbox::new("cursor");
     let cwd = sb.project().display().to_string();

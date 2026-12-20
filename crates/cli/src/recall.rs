@@ -1,9 +1,14 @@
 //! `PostToolUse` / `PostToolUseFailure`: when a tool call shows an error (or a
 //! command) that a saved lesson names in its triggers, hand that lesson to the
 //! agent before it retries. Each lesson shows once per session.
+//!
+//! `PreToolUse`: a shell command that matches a lesson's `cmd:` guard is
+//! denied once per session with the fix, before the known mistake runs.
 
 use crate::nudge::{Dialect, HookPayload, append_kpi_event, now_rfc3339, session_marker_path_in};
-use saispace_core::recall::{MAX_RECALL_HITS, detect_hosts, normalize_text, render_recall};
+use saispace_core::recall::{
+    MAX_RECALL_HITS, detect_hosts, normalize_text, render_guard, render_recall,
+};
 use saispace_core::{Db, MemoryScope, default_db_path};
 use serde_json::Value;
 use std::fs;
@@ -188,6 +193,86 @@ fn quotes_title(haystack: &str, title: &str) -> bool {
     title.chars().count() >= MIN_QUOTED_TITLE_CHARS && haystack.contains(&title)
 }
 
+/// The shell command of a `PreToolUse` call, when the tool runs one.
+fn shell_command(payload: &HookPayload) -> Option<&str> {
+    payload
+        .tool_input
+        .as_ref()?
+        .get("command")?
+        .as_str()
+        .filter(|command| !command.trim().is_empty())
+}
+
+async fn open_project_scope(payload: &HookPayload) -> Option<(Db, MemoryScope)> {
+    let db_path = default_db_path().ok()?;
+    // Never create the database from a hook: no database, no lessons.
+    if !db_path.exists() {
+        return None;
+    }
+    let db = Db::open(&db_path).await.ok()?;
+    let project = match payload
+        .project_dir()
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+    {
+        Some(cwd) => crate::memory::current_project_at(&db, false, cwd).await,
+        None => crate::memory::current_project(&db, false).await,
+    };
+    let scope = MemoryScope::for_project(project.ok().flatten().map(|p| p.id));
+    Some((db, scope))
+}
+
+/// Denies a shell command that matches a lesson's `cmd:` guard, once per
+/// lesson and session: a second identical call is taken as intended.
+pub async fn guard(payload: HookPayload) {
+    // Only Claude's schema (Claude Code, Codex) can deny a call with a reason.
+    if payload.dialect() != Dialect::Claude {
+        return;
+    }
+    let Some(command) = shell_command(&payload) else {
+        return;
+    };
+    let Some(session) = payload.session() else {
+        return;
+    };
+    let Some((db, scope)) = open_project_scope(&payload).await else {
+        return;
+    };
+    let Ok(found) = db.guarded_memories(scope, command).await else {
+        return;
+    };
+    let marker = session_marker_path_in("guarded", session);
+    let already = marker.as_ref().map_or_else(Vec::new, shown_ids);
+    let hits: Vec<_> = found
+        .into_iter()
+        .filter(|m| !already.contains(&m.id))
+        .take(MAX_RECALL_HITS)
+        .collect();
+    if hits.is_empty() {
+        return;
+    }
+    let output = serde_json::json!({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": render_guard(&hits),
+        }
+    });
+    crate::out!("{output}");
+    let ids: Vec<Uuid> = hits.iter().map(|m| m.id).collect();
+    if let Some(path) = &marker {
+        remember_shown(path, &ids);
+    }
+    let _ = db.touch_memories(&ids).await;
+    append_kpi_event(&serde_json::json!({
+        "ts": now_rfc3339(),
+        "event": "guard",
+        "session_id": session,
+        "tool": payload.tool_name,
+        "memories": ids.iter().copied().map(saispace_core::short_id).collect::<Vec<_>>(),
+    }));
+}
+
 pub async fn run(payload: HookPayload) {
     // Antigravity sends one text for output and error: a call that worked
     // printed it on purpose, so only a failed call recalls a lesson.
@@ -201,25 +286,9 @@ pub async fn run(payload: HookPayload) {
     let Some(session) = payload.session() else {
         return;
     };
-    let Ok(db_path) = default_db_path() else {
+    let Some((db, scope)) = open_project_scope(&payload).await else {
         return;
     };
-    // Never create the database from a hook: no database, no lessons.
-    if !db_path.exists() {
-        return;
-    }
-    let Ok(db) = Db::open(&db_path).await else {
-        return;
-    };
-    let project = match payload
-        .project_dir()
-        .map(PathBuf::from)
-        .filter(|p| p.is_dir())
-    {
-        Some(cwd) => crate::memory::current_project_at(&db, false, cwd).await,
-        None => crate::memory::current_project(&db, false).await,
-    };
-    let scope = MemoryScope::for_project(project.ok().flatten().map(|p| p.id));
     let hosts = detect_hosts(|key| std::env::var(key).ok());
     let Ok(found) = db.triggered_memories(scope, &haystack, &hosts, false).await else {
         return;

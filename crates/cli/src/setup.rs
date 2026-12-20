@@ -27,6 +27,8 @@ const CLAUDE_HOOKS: &[(&str, &str)] = &[
         "Stop",
         "sai drift check --changed 1>&2 || true; sai memory nudge 2>/dev/null || true",
     ),
+    // A shell command matching a lesson's `cmd:` guard is stopped before it runs.
+    ("PreToolUse", "sai memory nudge 2>/dev/null || true"),
     // A lesson whose trigger matches a tool's error comes back right away.
     ("PostToolUse", "sai memory nudge 2>/dev/null || true"),
     ("PostToolUseFailure", "sai memory nudge 2>/dev/null || true"),
@@ -618,12 +620,17 @@ fn plan_install_claude(config: &Path) -> CliResult<Vec<Step>> {
                 ))
             })?;
         if !event_has_command(groups, command) {
-            groups.push(serde_json::json!({
+            let mut group = serde_json::json!({
                 "hooks": [{
                     "type": "command",
                     "command": command,
                 }]
-            }));
+            });
+            // Guards only read shell commands: no process for other tools.
+            if event == "PreToolUse" {
+                group["matcher"] = Value::String("Bash".to_string());
+            }
+            groups.push(group);
             added.push(event);
         }
     }

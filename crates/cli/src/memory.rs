@@ -36,7 +36,7 @@ pub enum MemoryCommand {
         #[arg(help = "Global memory, not tied to the project", long)]
         global: bool,
         #[arg(
-            help = "Trigger that recalls it on its own: the error text (\"exit code 144\") or env:t3code / env:opencode. Repeatable",
+            help = "Trigger that recalls it on its own: the error text (\"exit code 144\"), env:t3code / env:opencode, or cmd:<regex> to stop a matching shell command. Repeatable",
             long = "trigger"
         )]
         triggers: Vec<String>,
@@ -101,7 +101,7 @@ pub enum MemoryCommand {
         #[arg(long)]
         topic: Option<String>,
         #[arg(
-            help = "Replace the triggers (error text or env:<host>). Repeatable",
+            help = "Replace the triggers (error text, env:<host> or cmd:<regex>). Repeatable",
             long = "trigger"
         )]
         triggers: Vec<String>,
@@ -456,7 +456,11 @@ pub fn run(cmd: MemoryCommand) -> CliResult<()> {
     if matches!(cmd, MemoryCommand::Nudge) {
         // Tool events need the database; the other hooks answer from stdin.
         if let Some(event) = crate::nudge::run() {
-            runtime()?.block_on(crate::recall::run(event));
+            if event.event() == "PreToolUse" {
+                runtime()?.block_on(crate::recall::guard(event));
+            } else {
+                runtime()?.block_on(crate::recall::run(event));
+            }
         }
         return Ok(());
     }
@@ -1201,6 +1205,11 @@ async fn context(
         read_hook_input()
     };
     let source = source.or_else(|| hook.as_ref().and_then(|h| h.source.clone()));
+    // A resumed session replays its transcript, index included: printing it
+    // again only pays for a second copy.
+    if source.as_deref() == Some("resume") && !json {
+        return Ok(());
+    }
     let is_compact = source.as_deref() == Some("compact");
     let project = match hook.as_ref().and_then(|h| h.cwd.clone()) {
         Some(cwd) => current_project_at(db, false, cwd).await?,

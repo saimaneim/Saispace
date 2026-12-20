@@ -905,6 +905,11 @@ fn memory_context_compact_notice_via_stdin_and_flag() {
     );
     assert!(startup_txt.starts_with("# "), "{startup_txt}");
 
+    // Piped resume -> nothing: the resumed transcript already holds the index.
+    let resume = sai_with_stdin(&sb, &["memory", "context"], r#"{"source":"resume"}"#);
+    assert!(resume.status.success());
+    assert_eq!(stdout(&resume).trim(), "");
+
     // Invalid stdin is ignored: the index still renders, no notice.
     let invalid = sai_with_stdin(&sb, &["memory", "context"], "esto no es json");
     assert!(invalid.status.success());

@@ -705,9 +705,12 @@ impl Db {
                 limit.clamp(1, 100) * 2,
             )
             .await?;
+        // A lesson with a `cmd:` guard is enforced before the command runs,
+        // so its seat goes to one that can only be reminded.
         let recurring_filter = format!(
             "kind = 'bugfix' AND use_count >= {RECURRING_MIN_USES} \
-             AND id IN (SELECT memory_id FROM memory_triggers)"
+             AND id IN (SELECT memory_id FROM memory_triggers) \
+             AND id NOT IN (SELECT memory_id FROM memory_triggers WHERE pattern LIKE 'cmd:%')"
         );
         let mut recurring = self
             .scoped_context_rows_on(&mut tx, scope, &recurring_filter, bound)
