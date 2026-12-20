@@ -4,7 +4,7 @@ use crate::db::Db;
 use crate::db::memory::MEMORY_COLUMNS;
 use crate::error::{CoreError, CoreResult};
 use crate::models::{Memory, MemoryContext, MemoryScope};
-use crate::recall::{MAX_TRIGGERS, normalize_triggers, trigger_fires};
+use crate::recall::{MAX_TRIGGERS, guard_fires, normalize_triggers, trigger_fires};
 use chrono::Utc;
 use uuid::Uuid;
 
@@ -114,6 +114,32 @@ impl Db {
         hosts: &[&str],
         env_only: bool,
     ) -> CoreResult<Vec<Memory>> {
+        self.memories_with_trigger(scope, |pattern| {
+            env_only == pattern.starts_with("env:") && trigger_fires(pattern, haystack, hosts)
+        })
+        .await
+    }
+
+    /// Live memories in `scope` with a `cmd:` guard that matches `command`,
+    /// newest first.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the triggers or memories cannot be loaded.
+    pub async fn guarded_memories(
+        &self,
+        scope: MemoryScope,
+        command: &str,
+    ) -> CoreResult<Vec<Memory>> {
+        self.memories_with_trigger(scope, |pattern| guard_fires(pattern, command))
+            .await
+    }
+
+    async fn memories_with_trigger(
+        &self,
+        scope: MemoryScope,
+        fires: impl Fn(&str) -> bool,
+    ) -> CoreResult<Vec<Memory>> {
         let (mode, project_id) = match scope {
             MemoryScope::All => (0, None),
             MemoryScope::GlobalOnly => (1, None),
@@ -140,10 +166,7 @@ impl Db {
         .await?;
         let mut ids: Vec<Uuid> = Vec::new();
         for (id, pattern) in rows {
-            if env_only != pattern.starts_with("env:") || ids.contains(&id) {
-                continue;
-            }
-            if trigger_fires(&pattern, haystack, hosts) {
+            if !ids.contains(&id) && fires(&pattern) {
                 ids.push(id);
             }
         }

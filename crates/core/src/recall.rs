@@ -1,7 +1,9 @@
 //! Lessons that come back on their own: a memory can carry triggers (an error
 //! text from a tool's output, or `env:<host>`), so when the same failure shows
 //! up again the agent gets the fix before retrying, and when it runs inside a
-//! given host (T3 Code, `OpenCode`…) it starts with that host's lessons.
+//! given host (T3 Code, `OpenCode`…) it starts with that host's lessons. A
+//! `cmd:<regex>` trigger is checked against a shell command before it runs,
+//! so a known mistake is stopped instead of explained after it failed.
 
 use crate::memory_render::excerpt;
 use crate::models::Memory;
@@ -15,6 +17,8 @@ pub const MAX_TRIGGERS: usize = 8;
 /// Shorter patterns match unrelated output (`error`, `failed`).
 pub const MIN_TRIGGER_CHARS: usize = 6;
 pub const MAX_TRIGGER_CHARS: usize = 160;
+/// A regex is denser than plain text: `pkill -f` is already specific.
+pub const MIN_GUARD_CHARS: usize = 4;
 /// Recalled lessons per tool call, so one noisy output cannot flood the turn.
 pub const MAX_RECALL_HITS: usize = 2;
 
@@ -111,6 +115,9 @@ pub fn normalize_text(text: &str) -> String {
 /// Returns a message for an empty, too short or too long pattern, a pattern so
 /// generic it would fire on unrelated failures, or an unknown `env:` host.
 pub fn normalize_trigger(raw: &str) -> Result<String, String> {
+    if let Some(regex) = raw.trim().strip_prefix("cmd:") {
+        return normalize_guard(regex.trim());
+    }
     let pattern = normalize_text(raw);
     if let Some(host) = pattern.strip_prefix("env:") {
         let host = host.trim();
@@ -142,6 +149,29 @@ pub fn normalize_trigger(raw: &str) -> Result<String, String> {
     Ok(pattern)
 }
 
+/// A command guard keeps its regex verbatim: case and spacing are part of it.
+fn normalize_guard(regex: &str) -> Result<String, String> {
+    let chars = regex.chars().count();
+    if !(MIN_GUARD_CHARS..=MAX_TRIGGER_CHARS).contains(&chars) {
+        return Err(format!(
+            "command guard 'cmd:{regex}' must be {MIN_GUARD_CHARS} to {MAX_TRIGGER_CHARS} characters"
+        ));
+    }
+    regex::Regex::new(regex)
+        .map_err(|e| format!("command guard 'cmd:{regex}' is not a valid regex: {e}"))?;
+    Ok(format!("cmd:{regex}"))
+}
+
+/// Whether a `cmd:` trigger matches a shell command about to run. Any other
+/// trigger never guards, and a guard never fires on tool output.
+#[must_use]
+pub fn guard_fires(pattern: &str, command: &str) -> bool {
+    pattern
+        .strip_prefix("cmd:")
+        .and_then(|regex| regex::Regex::new(regex).ok())
+        .is_some_and(|regex| regex.is_match(command))
+}
+
 /// Normalizes, dedupes and caps a trigger list.
 ///
 /// # Errors
@@ -166,6 +196,9 @@ pub fn normalize_triggers<S: AsRef<str>>(raw: &[S]) -> Result<Vec<String>, Strin
 /// and output) or one of the detected hosts.
 #[must_use]
 pub fn trigger_fires(pattern: &str, haystack: &str, hosts: &[&str]) -> bool {
+    if pattern.starts_with("cmd:") {
+        return false;
+    }
     match pattern.strip_prefix("env:") {
         Some(host) => hosts.contains(&host),
         None => haystack.contains(pattern),
@@ -209,6 +242,28 @@ pub fn render_recall(hits: &[Memory]) -> String {
     }
     out.push_str(
         "If the lesson no longer applies or was wrong, fix it under the same topic_key instead of ignoring it.",
+    );
+    out
+}
+
+/// Reason handed to the agent when a command guard stops a call: the lesson
+/// is the fix, so the agent can rewrite the command and run it again.
+#[must_use]
+pub fn render_guard(hits: &[Memory]) -> String {
+    let mut out = String::from(
+        "saispace: this command repeats a known mistake. Rewrite it with the saved fix and run it again:\n",
+    );
+    for m in hits {
+        let _ = writeln!(
+            out,
+            "- {} [{}]: {}",
+            excerpt(&m.title, 90),
+            crate::short_id(m.id),
+            lesson_text(&m.content, 400)
+        );
+    }
+    out.push_str(
+        "The guard stops it once per session: if this exact command is intended, run it again.",
     );
     out
 }
@@ -319,6 +374,18 @@ mod tests {
         );
         let many: Vec<String> = (0..9).map(|i| format!("signature {i}")).collect();
         assert!(normalize_triggers(&many).is_err());
+    }
+
+    #[test]
+    fn command_guards_keep_their_regex_and_only_match_commands() {
+        let guard = normalize_trigger(r#" cmd: \bpkill\s+-f\s+["']?[^\["'\s] "#).expect("guard");
+        assert_eq!(guard, r#"cmd:\bpkill\s+-f\s+["']?[^\["'\s]"#);
+        assert!(normalize_trigger("cmd:(unclosed").is_err());
+        assert!(normalize_trigger("cmd:ab").is_err());
+        assert!(guard_fires(&guard, r#"pkill -f "vite dev""#));
+        assert!(!guard_fires(&guard, r#"pkill -f "[v]ite dev""#));
+        assert!(!guard_fires("exit code 144", "pkill -f vite"));
+        assert!(!trigger_fires(&guard, "pkill -f vite", &[]));
     }
 
     #[test]

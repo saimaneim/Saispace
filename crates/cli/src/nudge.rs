@@ -544,7 +544,7 @@ pub fn run() -> Option<HookPayload> {
     match payload.event() {
         "UserPromptSubmit" => handle_user_prompt(&payload),
         "Stop" => handle_stop(&payload),
-        "PostToolUse" | "PostToolUseFailure" => return Some(payload),
+        "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => return Some(payload),
         _ => {}
     }
     None
