@@ -23,7 +23,7 @@ sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite", "chrono", "uuid
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1.13", features = ["v4", "v7", "serde"] }
 # Grammar crates use tree-sitter-language 0.1, so they share one runtime.
-tree-sitter = "=0.27.2"
+tree-sitter = "=0.27.3"
 tree-sitter-rust = "=0.24.2"
 tree-sitter-python = "=0.25.0"
 tree-sitter-typescript = "=0.23.2"
