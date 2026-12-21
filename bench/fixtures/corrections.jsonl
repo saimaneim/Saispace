@@ -204,3 +204,7 @@
 {"prompt":"bro, literalmente estás ignorando el audio","correction":true}
 {"prompt":"si te gusta la idea, prepárala","correction":false}
 {"prompt":"¿te gusta más el azul o el verde?","correction":false}
+{"prompt":"no me hables de nada que pida inglés","correction":true}
+{"prompt":"no era una tarea, menciónalo como nota y no sobreexpliques","correction":true}
+{"prompt":"no dejes pendientes, revisa todo otra vez","correction":true}
+{"prompt":"¿no hablas inglés?","correction":false}
