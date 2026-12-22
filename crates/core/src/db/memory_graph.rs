@@ -39,7 +39,8 @@ fn is_word_char(c: char) -> bool {
 }
 
 /// True when `needle` appears in `haystack` as a whole token.
-fn contains_token(haystack: &str, needle: &str) -> bool {
+#[must_use]
+pub fn contains_token(haystack: &str, needle: &str) -> bool {
     haystack.match_indices(needle).any(|(start, _)| {
         let before = haystack[..start].chars().next_back();
         let after = haystack[start + needle.len()..].chars().next();

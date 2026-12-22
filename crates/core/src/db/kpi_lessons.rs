@@ -2,7 +2,7 @@
 //! that had already been shown the fix. A lesson that does not hold needs its
 //! cause fixed (a config, an alias, a script), not another reminder.
 
-use super::kpi::read_events;
+use super::kpi::read_matching_events;
 use crate::error::CoreResult;
 use chrono::{DateTime, Duration, Utc};
 use std::collections::{BTreeMap, HashMap};
@@ -47,9 +47,36 @@ pub fn lesson_records(
     log_path: &Path,
     now: DateTime<Utc>,
 ) -> CoreResult<BTreeMap<String, LessonRecord>> {
+    collect_records(log_path, now, |_| true)
+}
+
+/// Like [`lesson_records`], for a hook that needs a few lessons: lines that
+/// name none of `ids` are skipped without parsing them.
+///
+/// # Errors
+///
+/// Returns an error if an existing event log file cannot be opened.
+pub fn lesson_records_of(
+    log_path: &Path,
+    now: DateTime<Utc>,
+    ids: &[String],
+) -> CoreResult<BTreeMap<String, LessonRecord>> {
+    let mut records = collect_records(log_path, now, |line| {
+        ids.iter().any(|id| line.contains(id.as_str()))
+    })?;
+    records.retain(|id, _| ids.contains(id));
+    Ok(records)
+}
+
+fn collect_records(
+    log_path: &Path,
+    now: DateTime<Utc>,
+    wanted: impl Fn(&str) -> bool,
+) -> CoreResult<BTreeMap<String, LessonRecord>> {
     let mut seen: HashMap<(String, String), (DateTime<Utc>, DateTime<Utc>)> = HashMap::new();
     let mut records: BTreeMap<String, LessonRecord> = BTreeMap::new();
-    read_events(log_path, now - Duration::days(RECORD_DAYS), |event| {
+    let cutoff = now - Duration::days(RECORD_DAYS);
+    read_matching_events(log_path, cutoff, wanted, |event| {
         let session = event.session_id.unwrap_or_default();
         for id in event.memories {
             match event.event.as_str() {
@@ -120,6 +147,9 @@ mod tests {
                 sent_anyway: 1,
             }
         );
+        let one = lesson_records_of(&log, now, &["aaaaaaaa".to_string()]).expect("one");
+        assert_eq!(one.len(), 1);
+        assert_eq!(one["aaaaaaaa"], records["aaaaaaaa"]);
         assert!(records["aaaaaaaa"].does_not_hold());
         assert!(!records["bbbbbbbb"].does_not_hold());
         assert!(

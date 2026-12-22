@@ -13,7 +13,8 @@ use saispace_core::recall::{
     render_guard, render_recall,
 };
 use saispace_core::{
-    Db, LessonRecord, MemoryScope, default_db_path, kpi_events_path_for, lesson_records,
+    Db, LessonRecord, MemoryScope, contains_token, default_db_path, kpi_events_path_for,
+    lesson_records_of,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -27,6 +28,8 @@ use uuid::Uuid;
 /// commands print their errors.
 const HAYSTACK_EDGE_BYTES: usize = 16 * 1024;
 const HINTED_DIR: &str = "hinted";
+const RECALLED_DIR: &str = "recalled";
+const GUARDED_DIR: &str = "guarded";
 
 /// Shown once per session, when a shell command reads code that `sai code`
 /// answers in one call.
@@ -170,43 +173,52 @@ fn shown_ids(path: &PathBuf) -> Vec<Uuid> {
         .collect()
 }
 
-fn remember_shown(path: &PathBuf, ids: &[Uuid]) {
-    append_marker_lines(path, ids.iter().map(Uuid::to_string));
-}
-
-fn append_marker_lines(path: &PathBuf, lines: impl IntoIterator<Item = String>) {
-    let Some(dir) = path.parent() else { return };
-    if fs::create_dir_all(dir).is_err() {
-        return;
-    }
+fn append_marker_lines(
+    path: &Path,
+    lines: impl IntoIterator<Item = String>,
+) -> std::io::Result<()> {
+    let dir = path.parent().ok_or(std::io::ErrorKind::NotFound)?;
+    fs::create_dir_all(dir)?;
     prune_old_markers(dir);
-    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
-        for line in lines {
-            let _ = writeln!(file, "{line}");
-        }
+    let mut text = String::new();
+    for line in lines {
+        text.push_str(&line);
+        text.push('\n');
     }
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?
+        .write_all(text.as_bytes())
 }
 
 /// The guards a session already raised: one `<memory id> <command fingerprint>`
 /// line per denial (a bare id, from older binaries, counts as a denial too).
-fn guard_denials(path: &PathBuf) -> Vec<(Uuid, String)> {
-    fs::read_to_string(path)
-        .unwrap_or_default()
+/// `None` when the marker exists but cannot be read.
+fn guard_denials(path: &Path) -> Option<Vec<(Uuid, String)>> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return None,
+    };
+    let denials = text
         .lines()
         .filter_map(|line| {
             let mut parts = line.split_whitespace();
             let id = Uuid::parse_str(parts.next()?).ok()?;
             Some((id, parts.next().unwrap_or_default().to_string()))
         })
-        .collect()
+        .collect();
+    Some(denials)
 }
 
-/// What earlier sessions say about each lesson; empty when there is no log.
-fn records() -> BTreeMap<String, LessonRecord> {
+/// What earlier sessions say about `ids`; empty when there is no log.
+fn records(ids: &[Uuid]) -> BTreeMap<String, LessonRecord> {
+    let ids: Vec<String> = ids.iter().copied().map(saispace_core::short_id).collect();
     default_db_path()
         .ok()
         .map(|db_path| kpi_events_path_for(&db_path))
-        .and_then(|log| lesson_records(&log, chrono::Utc::now()).ok())
+        .and_then(|log| lesson_records_of(&log, chrono::Utc::now(), &ids).ok())
         .unwrap_or_default()
 }
 
@@ -226,10 +238,10 @@ fn log_lesson_event(
     }));
 }
 
-/// Lets a session see its lessons again: a compaction dropped them from the
-/// agent's context.
+/// Lets a session see its lessons again, and its guards stop commands again: a
+/// compaction dropped both from the agent's context.
 pub(crate) fn forget_shown(session: &str) {
-    for dir in ["recalled", HINTED_DIR] {
+    for dir in [RECALLED_DIR, GUARDED_DIR, HINTED_DIR] {
         if let Some(path) = session_marker_path_in(dir, session) {
             let _ = fs::remove_file(path);
         }
@@ -256,6 +268,12 @@ fn prune_old_markers(dir: &Path) {
 
 /// Shorter titles are too common to tell a quote from a coincidence.
 const MIN_QUOTED_TITLE_CHARS: usize = 16;
+
+/// Output that names the lesson lists it (`sai memory list`): the short id has
+/// to stand alone, a longer hash can hold the same digits.
+fn names_lesson(haystack: &str, id: Uuid) -> bool {
+    contains_token(haystack, &saispace_core::short_id(id)) || haystack.contains(&id.to_string())
+}
 
 fn quotes_title(haystack: &str, title: &str) -> bool {
     let title = normalize_text(title);
@@ -295,6 +313,8 @@ async fn open_project_scope(payload: &HookPayload) -> Option<(Db, MemoryScope)> 
 /// command sent again is taken as intended and goes through; another command
 /// that repeats the mistake is stopped again, up to `MAX_GUARD_DENIALS` times
 /// per lesson and session, so a guard that is too broad cannot stall a session.
+/// Both limits live in the session's marker: when it cannot be read or written
+/// the command goes through, or it would be denied forever.
 pub async fn guard(payload: HookPayload) {
     // Only Claude's schema (Claude Code, Codex) can deny a call with a reason.
     if payload.dialect() != Dialect::Claude {
@@ -312,8 +332,12 @@ pub async fn guard(payload: HookPayload) {
     let Ok(found) = db.guarded_memories(scope, command).await else {
         return;
     };
-    let marker = session_marker_path_in("guarded", session);
-    let denials = marker.as_ref().map_or_else(Vec::new, guard_denials);
+    let Some(marker) = session_marker_path_in(GUARDED_DIR, session) else {
+        return;
+    };
+    let Some(denials) = guard_denials(&marker) else {
+        return;
+    };
     let fingerprint = command_fingerprint(command);
     let (sent_again, found): (Vec<_>, Vec<_>) = found.into_iter().partition(|m| {
         denials
@@ -332,6 +356,11 @@ pub async fn guard(payload: HookPayload) {
     if hits.is_empty() {
         return;
     }
+    let ids: Vec<Uuid> = hits.iter().map(|m| m.id).collect();
+    let lines = ids.iter().map(|id| format!("{id} {fingerprint}"));
+    if append_marker_lines(&marker, lines).is_err() {
+        return;
+    }
     let output = serde_json::json!({
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -340,10 +369,6 @@ pub async fn guard(payload: HookPayload) {
         }
     });
     crate::out!("{output}");
-    let ids: Vec<Uuid> = hits.iter().map(|m| m.id).collect();
-    if let Some(path) = &marker {
-        append_marker_lines(path, ids.iter().map(|id| format!("{id} {fingerprint}")));
-    }
     let _ = db.touch_memories(&ids).await;
     log_lesson_event("guard", session, &payload, ids);
 }
@@ -443,14 +468,14 @@ async fn recall(payload: &HookPayload) -> bool {
     let Ok(found) = db.triggered_memories(scope, &haystack, &hosts, false).await else {
         return false;
     };
-    let marker = session_marker_path_in("recalled", session);
+    let marker = session_marker_path_in(RECALLED_DIR, session);
     let already = marker.as_ref().map_or_else(Vec::new, shown_ids);
     let (again, hits): (Vec<_>, Vec<_>) = found
         .into_iter()
         // Output that names the memory's id or quotes its title is a listing
         // of the lesson itself (`sai memory list`, a seed script), not the
         // error happening again.
-        .filter(|m| !haystack.contains(&saispace_core::short_id(m.id)))
+        .filter(|m| !names_lesson(&haystack, m.id))
         .filter(|m| !quotes_title(&haystack, &m.title))
         .partition(|m| already.contains(&m.id));
     if !again.is_empty() {
@@ -460,11 +485,12 @@ async fn recall(payload: &HookPayload) -> bool {
     if hits.is_empty() {
         return false;
     }
-    let context = render_recall(&hits, &records());
-    print_context(payload, &context);
     let ids: Vec<Uuid> = hits.iter().map(|m| m.id).collect();
+    let context = render_recall(&hits, &records(&ids));
+    print_context(payload, &context);
     if let Some(path) = &marker {
-        remember_shown(path, &ids);
+        // Not remembered, the lesson shows once more: nothing is blocked.
+        let _ = append_marker_lines(path, ids.iter().map(Uuid::to_string));
     }
     let _ = db.touch_memories(&ids).await;
     log_lesson_event("recall", session, payload, ids);
