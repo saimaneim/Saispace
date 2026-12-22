@@ -300,6 +300,17 @@ pub fn render_recall(hits: &[Memory]) -> String {
     out
 }
 
+/// Opens every guard's deny reason, so a transcript can tell a call saispace
+/// stopped on purpose from a tool that failed.
+pub const GUARD_MARK: &str = "saispace guard:";
+
+/// Whether a failed tool result is a saispace guard's denial: the lesson is
+/// already saved, so it is neither a failure to learn from nor a repeat.
+#[must_use]
+pub fn is_guard_denial(text: &str) -> bool {
+    text.contains(GUARD_MARK)
+}
+
 /// Whether a trigger stops a call before it runs (`cmd:` or `seen:`) instead
 /// of recalling a lesson after it.
 #[must_use]
@@ -321,7 +332,7 @@ pub fn command_fingerprint(command: &str) -> String {
 #[must_use]
 pub fn render_guard(hits: &[Memory]) -> String {
     render_guard_with(
-        "saispace: this command repeats a known mistake. Rewrite it with the saved fix and run it again:",
+        "saispace guard: this command repeats a known mistake. Rewrite it with the saved fix and run it again:",
         hits,
     )
 }
@@ -337,7 +348,7 @@ pub fn render_unseen_guard(field: &str, values: &[String], hits: &[Memory]) -> S
         .collect();
     render_guard_with(
         &format!(
-            "saispace: no earlier tool result in this session shows {} for `{field}`: it looks made up. Use a value a tool returned:",
+            "saispace guard: no earlier tool result in this session shows {} for `{field}`: it looks made up. Use a value a tool returned:",
             shown.join(", ")
         ),
         hits,

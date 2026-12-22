@@ -981,6 +981,9 @@ pub(crate) fn is_synthetic_text(text: &str) -> bool {
 /// `is_error` when present; otherwise results whose text starts like an
 /// error (some harnesses omit the flag).
 pub(crate) fn is_failed_result(block: &Value, entry: &Value) -> bool {
+    if failed_result_text(block, entry).is_some_and(|text| crate::recall::is_guard_denial(&text)) {
+        return false;
+    }
     if let Some(flag) = block.get("is_error").and_then(Value::as_bool) {
         return flag;
     }
@@ -1816,6 +1819,13 @@ mod tests {
         let again = format!("{jsonl}\n{}", fail("Exit code 144"));
         let out = super::repeated_errors(&again);
         assert_eq!(out.unsaved, vec![("exit code 144".to_string(), 3)]);
+        // A guard's denial is saispace at work, not a failure to learn from.
+        let denied = fail(
+            "PreToolUse:Bash hook error: saispace guard: this command repeats a known mistake.",
+        );
+        let guarded = [denied.clone(), denied].join("\n");
+        assert_eq!(super::repeated_errors(&guarded).repeated, Vec::new());
+        assert_eq!(super::analyze_transcript(&guarded).failed_tools, 0);
     }
 
     #[test]
