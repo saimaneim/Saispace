@@ -369,6 +369,7 @@ const STDIN_TIMEOUT: Duration = Duration::from_secs(1);
 
 struct HookInput {
     source: Option<String>,
+    session: Option<String>,
     cwd: Option<PathBuf>,
     /// Each agent reads the index in its own shape (plain text, JSON envelope).
     dialect: crate::nudge::Dialect,
@@ -420,8 +421,13 @@ fn read_hook_input() -> Option<HookInput> {
             crate::nudge::Dialect::Claude
         }
     });
+    let session = value
+        .get("session_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
     Some(HookInput {
         source,
+        session,
         cwd,
         dialect,
     })
@@ -1205,12 +1211,15 @@ async fn context(
         read_hook_input()
     };
     let source = source.or_else(|| hook.as_ref().and_then(|h| h.source.clone()));
-    // A resumed session replays its transcript, index included: printing it
-    // again only pays for a second copy.
-    if source.as_deref() == Some("resume") && !json {
+    // A resumed or forked session replays its transcript, index included:
+    // printing it again only pays for a second copy.
+    if matches!(source.as_deref(), Some("resume" | "fork")) && !json {
         return Ok(());
     }
     let is_compact = source.as_deref() == Some("compact");
+    if is_compact && let Some(session) = hook.as_ref().and_then(|h| h.session.as_deref()) {
+        crate::recall::forget_shown(session);
+    }
     let project = match hook.as_ref().and_then(|h| h.cwd.clone()) {
         Some(cwd) => current_project_at(db, false, cwd).await?,
         None => current_project(db, false).await?,

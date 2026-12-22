@@ -1,9 +1,10 @@
 # MCP contract
 
-The MCP server follows the same rule as the CLI: **additive only**. A tool may
-gain an optional parameter or a new field in its response; a tool is never
-renamed or removed, and a required parameter never appears in an existing
-tool.
+The MCP server follows the same rule as the CLI: **additive only** within a
+release line. A tool may gain an optional parameter or a new field in its
+response; a required parameter never appears in an existing tool. Before 1.0 a
+minor release may still remove a tool, as listed in `CHANGELOG.md` (see
+[COMPATIBILITY.md](../COMPATIBILITY.md#deprecation)).
 
 The normative, machine-readable surface is
 [`tests/snapshots/mcp_tools.json`](../tests/snapshots/mcp_tools.json). It is

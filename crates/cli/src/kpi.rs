@@ -2,10 +2,12 @@ use crate::{CliError, CliResult};
 use chrono::{Duration, Utc};
 use clap::{Args, Subcommand};
 use saispace_core::{
-    Db, default_db_path, kpi_catalog, kpi_events_path_for, metric_applies_to_scope, project_key,
+    Db, LessonRecord, default_db_path, kpi_catalog, kpi_events_path_for, lesson_records,
+    metric_applies_to_scope, project_key,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use uuid::Uuid;
 
 #[derive(Args)]
@@ -26,6 +28,13 @@ pub enum KpiCommand {
     Snapshot {
         #[arg(long, hide = true)]
         existing_only: bool,
+    },
+    #[command(
+        about = "Whether each lesson works: sessions that saw it and where the error came back (30 days)"
+    )]
+    Lessons {
+        #[arg(help = "JSON output", long)]
+        json: bool,
     },
 }
 
@@ -215,9 +224,68 @@ async fn run_snapshot(existing_only: bool) -> CliResult<()> {
     Ok(())
 }
 
+#[derive(Serialize)]
+struct LessonRow {
+    id: String,
+    title: String,
+    #[serde(flatten)]
+    record: LessonRecord,
+}
+
+async fn run_lessons(json: bool) -> CliResult<()> {
+    let db_path = default_db_path()?;
+    let db = Db::open(&db_path).await?;
+    let mut rows = Vec::new();
+    for (id, record) in lesson_records(&kpi_events_path_for(&db_path), Utc::now())? {
+        // A lesson deleted since then has nothing left to improve.
+        let Ok(full_id) = db.resolve_memory_id(&id).await else {
+            continue;
+        };
+        let title = db.get_memory(full_id).await?.title;
+        rows.push(LessonRow { id, title, record });
+    }
+    rows.sort_by_key(|row| std::cmp::Reverse((row.record.came_back, row.record.sessions)));
+    if json {
+        crate::out!("{}", serde_json::to_string_pretty(&rows)?);
+        return Ok(());
+    }
+    if rows.is_empty() {
+        crate::out!(
+            "no recalled lesson to judge yet: this version starts logging whether errors come back"
+        );
+        return Ok(());
+    }
+    crate::out!(
+        "{}",
+        crate::style::heading("# Lessons · sessions that saw them, and where the error came back")
+    );
+    for LessonRow { id, title, record } in &rows {
+        let mut line = format!(
+            "{id}  {:>3} shown  {:>3} came back  {}",
+            record.sessions,
+            record.came_back,
+            saispace_core::memory_render::excerpt(title, 70)
+        );
+        if record.stopped > 0 {
+            let _ = write!(
+                line,
+                " · guard: {} stopped, {} sent anyway",
+                record.stopped, record.sent_anyway
+            );
+        }
+        if record.does_not_hold() {
+            line.push_str(" · does not hold: fix the cause");
+        }
+        crate::out!("{line}");
+    }
+    Ok(())
+}
+
 async fn run_async(args: &KpiArgs) -> CliResult<()> {
-    if let Some(KpiCommand::Snapshot { existing_only }) = args.command {
-        return run_snapshot(existing_only).await;
+    match args.command {
+        Some(KpiCommand::Snapshot { existing_only }) => return run_snapshot(existing_only).await,
+        Some(KpiCommand::Lessons { json }) => return run_lessons(json).await,
+        None => {}
     }
 
     let db_path = default_db_path()?;

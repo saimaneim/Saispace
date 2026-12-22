@@ -301,11 +301,18 @@ impl ScopeAccumulator {
 }
 
 #[derive(Deserialize)]
-struct RawKpiEvent {
-    ts: DateTime<Utc>,
-    event: String,
+pub(crate) struct RawKpiEvent {
+    pub(crate) ts: DateTime<Utc>,
+    pub(crate) event: String,
     #[serde(default)]
-    session_id: Option<String>,
+    pub(crate) session_id: Option<String>,
+    /// Short ids of the lessons a recall, repeat or guard event is about.
+    #[serde(default)]
+    pub(crate) memories: Vec<String>,
+    /// Set by binaries that also log a lesson's repeats. An older recall says
+    /// nothing about whether the error came back.
+    #[serde(default)]
+    pub(crate) logs_repeats: bool,
     #[serde(default)]
     corrections: Option<usize>,
     #[serde(default)]
@@ -377,19 +384,12 @@ fn collect_event_log_paths(log_path: &Path) -> CoreResult<Vec<PathBuf>> {
     Ok(paths)
 }
 
-/// # Errors
-///
-/// Returns an error if an existing event log file cannot be opened.
-pub fn compute_learning_kpis(log_path: &Path, now: DateTime<Utc>) -> CoreResult<LearningKpis> {
-    let cutoff_7d = now - Duration::days(7);
-    let mut corrections_7d: usize = 0;
-    let mut stop_blocks_7d: usize = 0;
-    let mut recalls_7d: usize = 0;
-    let mut pr_reviews_ingested_7d: usize = 0;
-    let mut promoted_to_rule_or_link_7d: usize = 0;
-    let mut review_categories: HashMap<String, usize> = HashMap::new();
-    let mut last_stop_by_session: HashMap<String, (DateTime<Utc>, usize, bool)> = HashMap::new();
-
+/// Visits every readable event since `cutoff`, oldest log file first.
+pub(crate) fn read_events(
+    log_path: &Path,
+    cutoff: DateTime<Utc>,
+    mut visit: impl FnMut(RawKpiEvent),
+) -> CoreResult<()> {
     for path in collect_event_log_paths(log_path)? {
         let file = match File::open(&path) {
             Ok(f) => f,
@@ -401,50 +401,59 @@ pub fn compute_learning_kpis(log_path: &Path, now: DateTime<Utc>) -> CoreResult<
                 )));
             }
         };
-        let reader = BufReader::new(file);
-        for line_res in reader.lines() {
-            let Ok(line) = line_res else {
-                continue;
-            };
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let Ok(ev) = serde_json::from_str::<RawKpiEvent>(trimmed) else {
-                continue;
-            };
-            if ev.ts < cutoff_7d {
-                continue;
-            }
-            match ev.event.as_str() {
-                "correction" => corrections_7d += 1,
-                "recall" => recalls_7d += 1,
-                "pr_review" => {
-                    pr_reviews_ingested_7d += 1;
-                    promoted_to_rule_or_link_7d += ev.promoted.unwrap_or(0);
-                    for category in ev.categories.unwrap_or_default() {
-                        *review_categories.entry(category).or_default() += 1;
-                    }
-                }
-                "stop" => {
-                    if ev.blocked == Some(true) {
-                        stop_blocks_7d += 1;
-                    }
-                    if let Some(sid) = ev.session_id.filter(|s| !s.is_empty()) {
-                        let corrections = ev.corrections.unwrap_or(0);
-                        let saved = ev.saved.unwrap_or(false);
-                        let replace = last_stop_by_session
-                            .get(&sid)
-                            .is_none_or(|(prev_ts, _, _)| *prev_ts <= ev.ts);
-                        if replace {
-                            last_stop_by_session.insert(sid, (ev.ts, corrections, saved));
-                        }
-                    }
-                }
-                _ => {}
+        for line in BufReader::new(file).lines() {
+            if let Ok(line) = line
+                && let Ok(event) = serde_json::from_str::<RawKpiEvent>(line.trim())
+                && event.ts >= cutoff
+            {
+                visit(event);
             }
         }
     }
+    Ok(())
+}
+
+/// # Errors
+///
+/// Returns an error if an existing event log file cannot be opened.
+pub fn compute_learning_kpis(log_path: &Path, now: DateTime<Utc>) -> CoreResult<LearningKpis> {
+    let mut corrections_7d: usize = 0;
+    let mut stop_blocks_7d: usize = 0;
+    let mut recalls_7d: usize = 0;
+    let mut pr_reviews_ingested_7d: usize = 0;
+    let mut promoted_to_rule_or_link_7d: usize = 0;
+    let mut review_categories: HashMap<String, usize> = HashMap::new();
+    let mut last_stop_by_session: HashMap<String, (DateTime<Utc>, usize, bool)> = HashMap::new();
+
+    read_events(log_path, now - Duration::days(7), |ev| {
+        match ev.event.as_str() {
+            "correction" => corrections_7d += 1,
+            "recall" => recalls_7d += 1,
+            "pr_review" => {
+                pr_reviews_ingested_7d += 1;
+                promoted_to_rule_or_link_7d += ev.promoted.unwrap_or(0);
+                for category in ev.categories.unwrap_or_default() {
+                    *review_categories.entry(category).or_default() += 1;
+                }
+            }
+            "stop" => {
+                if ev.blocked == Some(true) {
+                    stop_blocks_7d += 1;
+                }
+                if let Some(sid) = ev.session_id.filter(|s| !s.is_empty()) {
+                    let corrections = ev.corrections.unwrap_or(0);
+                    let saved = ev.saved.unwrap_or(false);
+                    let replace = last_stop_by_session
+                        .get(&sid)
+                        .is_none_or(|(prev_ts, _, _)| *prev_ts <= ev.ts);
+                    if replace {
+                        last_stop_by_session.insert(sid, (ev.ts, corrections, saved));
+                    }
+                }
+            }
+            _ => {}
+        }
+    })?;
 
     let mut correction_sessions = 0_usize;
     let mut converted_sessions = 0_usize;

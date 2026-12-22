@@ -19,7 +19,9 @@ pattern.
 | 0.1.11 | `20261207000000` | 16 |
 | 0.1.12 | `20261210000000` | 19 |
 | 0.2.0 | `20261211000000` | 20 |
-| 0.2.1 – 0.2.3 | `20261218000000` | 27 |
+| 0.2.1 – 0.3.0 | `20261218000000` | 27 |
+| 0.4.0 | `20261220000000` | 29 |
+| 0.5.0 | `20261221000000` | 30 |
 
 `sai migrate --dry-run` prints the current database version and the pending
 SQL without touching the file; `sai migrate` applies everything, and
@@ -30,8 +32,11 @@ SQL without touching the file; `sai migrate` applies everything, and
 - A binary reads and migrates a database created by the **previous minor
   release**. Within 0.1.x, every 0.1.x binary is expected to read a 0.1.x
   database; upgrade tests cover 0.1.0, 0.2.0 and 0.2.2.
-- Migrations are additive: new tables, columns and indexes. A migration never
-  drops or rewrites user data.
+- Migrations are additive: new tables, columns and indexes. Memories are
+  never dropped or rewritten. The one exception so far is 0.4.0, which removed
+  two retired features with their tables: the plan (goals and tasks) and the
+  secrets vault. Keep a copy of the database file before upgrading if you
+  still need them: only an older binary can read those tables.
 - If the database schema is **newer** than the binary, the binary aborts
   before applying anything, with the version it found and the action to take:
   update saispace (`sai upgrade`).
@@ -88,7 +93,7 @@ Each has a written rule and a test that fails when the rule is broken.
 | --- | --- | --- |
 | CLI commands and flags | Additive only | `tests/snapshots/cli_commands.json`, `crates/cli/src/cli_contract.rs` |
 | MCP tools | Additive only, see [`docs/mcp-contract.md`](docs/mcp-contract.md) | `tests/snapshots/mcp_tools.json`, `crates/mcp/tests/mcp_schema_snapshot.rs` |
-| Database schema | Additive migrations, previous minor release readable | `crates/core/tests/upgrade_from_*.rs` and `tests/fixtures/db/` |
+| Database schema | Additive migrations (0.4.0 dropped the plan and vault tables), previous minor release readable | `crates/core/tests/upgrade_from_*.rs` and `tests/fixtures/db/` |
 
 ### CLI
 
@@ -117,8 +122,12 @@ one is breaking.
 
 ## Deprecation
 
-- A tool, CLI command, input field or response field is deprecated for at
-  least one minor release before removal.
+- Before 1.0, a minor release may remove or rename a command, flag or tool
+  without a deprecation release; 0.4.0 did (the plan, the secrets vault and
+  unused MCP clients). The removal is listed in `CHANGELOG.md` and the
+  snapshot diff shows it.
+- From 1.0, a tool, CLI command, input field or response field is deprecated
+  for at least one minor release before removal.
 - Deprecation is announced in `CHANGELOG.md` and, for MCP, in
   `docs/mcp-contract.md`.
 - Removing or renaming an MCP tool is a breaking change; adding tools and

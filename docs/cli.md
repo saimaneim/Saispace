@@ -37,12 +37,19 @@ sai memory merge 90f0ad12 55b298f2 --title "…" --content -   # archive, never 
 sai memory tidy [--apply]       # merge look-alikes, archive surplus sessions, attach orphans
 sai memory purge <id> --yes     # irreversible, trace-free delete
 sai memory save --personal …    # personal note: never exported
-sai memory edit 90f0ad12 --trigger "exit code 144" --trigger 'cmd:\bpkill\s+-f\s+[^\[]'
+sai memory edit 90f0ad12 --trigger "would remove .env" --trigger 'cmd:\bgit\s+clean\s+-\w*x'
 ```
 
 A trigger brings a lesson back on its own: error text recalls it after the
 tool fails, `env:<host>` loads it in that host, and `cmd:<regex>` stops a
-matching shell command before it runs (once per session).
+matching shell command before it runs. Sending the same command again goes
+through; another command with the same mistake is stopped again, up to three
+times per session. Text that no shell runs (a commit message, a comment, a
+heredoc written to a file) does not count as a match.
+
+Stopping a command costs the agent the same turn as letting it fail, so keep
+`cmd:` for mistakes that destroy something, take long or fail without an error.
+For the rest, the error text is enough.
 
 Saving again with the same `--topic` updates the memory instead of creating a
 duplicate. Mentioning another memory's id or `topic_key` in the content creates
@@ -187,11 +194,18 @@ sai setup codex-hooks        # Codex hooks (~/.codex/hooks.json)
 sai setup opencode           # OpenCode plugin
 sai setup cursor             # any client in `sai setup --help`, backs up with .bak
 sai setup rules              # copy ~/.config/saispace/rules.md to every installed agent
+sai setup shell              # zsh: a glob with no match no longer aborts an agent's command
 ```
 
 Setup targets: `claude`, `opencode`, `cursor`, `vscode`, `codex`,
 `gemini-cli`, `antigravity`, `claude-desktop`, `zed`, `qwen-code`, `kiro`,
 `hermes` and `manual` (prints the config to paste into any other MCP client).
+
+`sai setup shell` adds a marked block to `~/.zshenv` that sets `NO_NOMATCH`
+when an agent opened the shell (`CLAUDECODE`, `OPENCODE`, `CODEX_SANDBOX` or
+`GEMINI_CLI` is set). Agents write bash, and zsh aborts the whole line on
+`grep --include=*.rs`. Your own terminals keep the zsh default, and
+`--uninstall` removes the block.
 
 The `-hooks` variants install the memory lifecycle hooks where the client
 supports them instead of only registering the MCP server: `cursor-hooks`,
@@ -211,6 +225,7 @@ prints the row to paste instead of guessing.
 sai migrate [--dry-run] [--to VERSION]  # apply schema migrations, or print their SQL
 sai doctor [--deep] [--json]  # database, index and connected agents
 sai kpi                       # daily memory and learning KPIs
+sai kpi lessons               # which lessons work, and which errors come back anyway
 sai demo [--json]             # search, error recall and checks on a throwaway database
 sai upgrade [--check]         # install the latest GitHub release, or restore missing parts
 sai tui [--lang en|es]        # browse memories, links, plan, history and status (needs a terminal)

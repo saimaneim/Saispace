@@ -132,7 +132,7 @@ fn cursor_failure(session: &str, root: &str, command: &str, message: &str) -> se
 }
 
 #[test]
-fn command_guard_denies_a_known_mistake_once_per_session() {
+fn command_guard_denies_each_new_command_that_repeats_a_known_mistake() {
     let sb = Sandbox::new("guard");
     let cwd = sb.project().display().to_string();
     let saved = sb.ok(
@@ -175,6 +175,21 @@ fn command_guard_denies_a_known_mistake_once_per_session() {
     // The fixed command passes, and a repeat in the same session is intended.
     assert_eq!(sb.hook(&pre("s2", "pkill -f \"[v]ite\"")).trim(), "");
     assert_eq!(sb.hook(&pre("s1", "pkill -f vite")).trim(), "");
+    assert_eq!(sb.hook(&pre("s1", "pkill  -f   vite")).trim(), "");
+
+    // Another command with the same mistake is stopped again, up to the cap.
+    let denied = |session: &str, command: &str| sb.hook(&pre(session, command)).contains("deny");
+    assert!(denied("s1", "pkill -f node"));
+    assert!(denied("s1", "pkill -f bun"));
+    assert!(
+        !denied("s1", "pkill -f deno"),
+        "the cap lets a broad guard rest"
+    );
+
+    // A command that only mentions the mistake does not make it.
+    assert!(!denied("s4", "git commit -m 'drop pkill -f vite'"));
+    assert!(!denied("s4", "cat > notes.md <<'EOF'\npkill -f vite\nEOF"));
+    assert!(denied("s4", "ssh host 'pkill -f vite'"));
 
     // The guard never recalls after the fact on its own.
     let post = serde_json::json!({
@@ -613,21 +628,27 @@ fn session_start_shows_host_lessons_only_inside_that_host() {
     let via_plugin = sb.ok(&["memory", "context"], &[("SAISPACE_HOST", "opencode")]);
     assert!(!via_plugin.contains("## Environment"), "{via_plugin}");
 
-    let cleared = sb.ok(&["memory", "edit", "--no-triggers", &short(&outside)], &[]);
+    let cleared = sb.ok(
+        &[
+            "memory",
+            "edit",
+            "--no-triggers",
+            &short(&outside, "T3 Code no tiene TTY"),
+        ],
+        &[],
+    );
     assert!(cleared.contains("triggers: none"), "{cleared}");
     let after = sb.ok(&["memory", "context"], &[("T3CODE_THREAD_ID", "thread-1")]);
     assert!(!after.contains("## Environment"), "{after}");
 }
 
-/// Short id of the first preference line (`… [abcd1234]`).
-fn short(index: &str) -> String {
+/// Short id closing the index line that names `title`.
+fn short(index: &str, title: &str) -> String {
     index
         .lines()
-        .find(|l| l.contains("T3 Code no tiene TTY"))
-        .and_then(|l| l.rsplit_once('['))
-        .map_or_else(String::new, |(_, rest)| {
-            rest.trim_end_matches(']').to_string()
-        })
+        .find(|l| l.contains(title))
+        .and_then(|l| l.split([' ', '[', ']']).rfind(|word| !word.is_empty()))
+        .map_or_else(String::new, str::to_string)
 }
 
 #[test]
@@ -640,4 +661,105 @@ fn tool_hooks_never_create_the_database() {
         ""
     );
     assert!(!sb.root.join("data/saispace.db").exists());
+}
+
+fn lesson_that_recalls_on_exit_144(sb: &Sandbox) -> String {
+    sb.ok(
+        &[
+            "memory",
+            "save",
+            "--global",
+            "--kind",
+            "bugfix",
+            "--title",
+            "The server kills itself",
+            "--content",
+            "Learned: stop it by PID.",
+            "--trigger",
+            "Exit code 144",
+        ],
+        &[],
+    );
+    short(
+        &sb.ok(&["memory", "context"], &[]),
+        "The server kills itself",
+    )
+}
+
+#[test]
+fn a_compaction_lets_the_lesson_show_again() {
+    let sb = Sandbox::new("compact");
+    let cwd = sb.project().display().to_string();
+    lesson_that_recalls_on_exit_144(&sb);
+    let fail = |session: &str| sb.hook(&failure(session, &cwd, "run", "Exit code 144"));
+    let start = |source: &str| {
+        let payload = serde_json::json!({
+            "hook_event_name": "SessionStart",
+            "session_id": "s1",
+            "cwd": cwd,
+            "source": source,
+        });
+        let out = sb.sai(&["memory", "context"], Some(&payload.to_string()), &[]);
+        assert!(out.status.success());
+    };
+
+    assert!(fail("s1").contains("stop it by PID"));
+    assert_eq!(fail("s1").trim(), "", "the agent still has it in context");
+    start("resume");
+    assert_eq!(fail("s1").trim(), "", "a resumed session keeps its context");
+    start("compact");
+    assert!(fail("s1").contains("stop it by PID"));
+}
+
+#[test]
+fn a_lesson_that_does_not_hold_asks_for_its_cause_to_be_fixed() {
+    let sb = Sandbox::new("record");
+    let cwd = sb.project().display().to_string();
+    let id = lesson_that_recalls_on_exit_144(&sb);
+    let fail = |session: &str| sb.hook(&failure(session, &cwd, "run", "Exit code 144"));
+    assert!(!fail("s0").contains("not enough"), "no record yet");
+
+    let log = sb.root.join("data/kpi-events.jsonl");
+    let now = chrono::Utc::now();
+    let mut lines = String::new();
+    for session in 1..=6 {
+        for (event, minutes) in [("recall", 90), ("repeat", 30)] {
+            lines.push_str(
+                &serde_json::json!({
+                    "ts": (now - chrono::Duration::minutes(minutes)).to_rfc3339(),
+                    "event": event,
+                    "session_id": format!("old-{session}"),
+                    "memories": [id],
+                    "logs_repeats": true,
+                })
+                .to_string(),
+            );
+            lines.push('\n');
+        }
+    }
+    std::fs::write(&log, lines).expect("write log");
+
+    let context = fail("s9");
+    assert!(
+        context.contains("came back in 6 of the 6 sessions"),
+        "{context}"
+    );
+    assert_eq!(fail("s9").trim(), "");
+    let logged = std::fs::read_to_string(&log).expect("log");
+    assert!(
+        logged
+            .lines()
+            .last()
+            .is_some_and(|l| l.contains("\"repeat\"")),
+        "{logged}"
+    );
+
+    let report = sb.ok(&["kpi", "lessons"], &[]);
+    assert!(
+        report.contains(&id) && report.contains("does not hold"),
+        "{report}"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&sb.ok(&["kpi", "lessons", "--json"], &[])).expect("json");
+    assert_eq!(json[0]["came_back"], 6);
 }

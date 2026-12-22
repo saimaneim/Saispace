@@ -1,17 +1,17 @@
 [
   {
     "link_id": "cli-docs-drift",
-    "source_hash": "e1998c4544eed134",
+    "source_hash": "db3f7d27ae06463b",
     "target_ref": "docs/cli.md##CLI reference",
     "status": "acked",
-    "ack_reason": "baseline"
+    "ack_reason": "docs/cli.md lists kpi lessons and setup shell with its uninstall flag"
   },
   {
     "link_id": "mcp-docs-drift",
     "source_hash": "b05d0b23460596f3",
     "target_ref": "docs/mcp.md##Tools",
     "status": "acked",
-    "ack_reason": "baseline"
+    "ack_reason": "the MCP crate and its tool snapshot are identical to main"
   },
   {
     "link_id": "release-docs-drift",
@@ -25,6 +25,6 @@
     "source_hash": "b830c1af85c74ee1",
     "target_ref": "docs/checks.md# Static checks",
     "status": "acked",
-    "ack_reason": "crate-level lint allow only; docs/checks.md is unchanged"
+    "ack_reason": "baseline"
   }
 ]

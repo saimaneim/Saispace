@@ -6,10 +6,10 @@ error trigger.
 
 | When | What saispace does |
 |---|---|
-| Session starts | Injects the memory index (the project's own memories before global ones), lessons tagged for the active host (`env:<host>`) and lessons recalled three or more times. A resumed session gets nothing: its transcript already holds the index. |
+| Session starts | Injects the memory index (the project's own memories before global ones), lessons tagged for the active host (`env:<host>`) and lessons recalled three or more times. A resumed or forked session gets nothing: its transcript already holds the index. |
 | User corrects the agent | Nudges the agent to save a `preference` memory. |
-| Shell command matches a `cmd:` guard | Denies the command once per session with the lesson as the reason, so the agent rewrites it before the mistake runs (Claude Code and Codex). Running the same command again in that session goes through. |
-| Tool call matches a trigger | Injects the matching lesson before the retry (once per session). A call that succeeded is matched on its stderr only, so reading code or docs that quote an error recalls nothing. |
+| Shell command matches a `cmd:` guard | Denies the command with the lesson as the reason, so the agent rewrites it before the mistake runs (Claude Code and Codex). Sending the same command again goes through; another command with the same mistake is stopped again, up to three times per session. A command that only quotes the mistake (a commit message, a heredoc written to a file) runs. |
+| Tool call matches a trigger | Injects the matching lesson before the retry (once per session, and again after a compaction). A call that succeeded is matched on its stderr only, so reading code or docs that quote an error recalls nothing. |
 | Session ends | Nudges to persist lessons when corrections or repeated errors went unsaved. |
 
 `sai setup claude` installs the Claude Code hooks, `sai setup cursor-hooks`
@@ -34,6 +34,16 @@ appended to a failed tool's result through `overwriteResult`, and the `Stop`
 nudge. Hermes gets the same through its plugin hooks: `pre_llm_call` injects
 the index on the first turn and the nudge on every user message, and
 `transform_tool_result` appends the lesson to a failed tool call.
+
+## Lessons that do not hold
+
+Showing a lesson again does not always stop the mistake. When its error comes
+back in a session that already saw the lesson, saispace records it, and
+`sai kpi lessons` lists how often that happened in the last 30 days. Once a
+lesson has been shown in five sessions and its error came back in half of them,
+the recalled text says so and asks the agent to fix the cause (a config, an
+alias, a script) or to tell you what to change. `sai setup shell` is one of
+those fixes.
 
 ## Versioning
 

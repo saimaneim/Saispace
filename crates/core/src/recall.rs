@@ -5,8 +5,10 @@
 //! `cmd:<regex>` trigger is checked against a shell command before it runs,
 //! so a known mistake is stopped instead of explained after it failed.
 
+use crate::db::kpi_lessons::LessonRecord;
 use crate::memory_render::excerpt;
 use crate::models::Memory;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 /// Hosts an `env:` trigger can name.
@@ -21,6 +23,9 @@ pub const MAX_TRIGGER_CHARS: usize = 160;
 pub const MIN_GUARD_CHARS: usize = 4;
 /// Recalled lessons per tool call, so one noisy output cannot flood the turn.
 pub const MAX_RECALL_HITS: usize = 2;
+/// Times one guard may stop a session's commands: past that, the agent has
+/// read the fix and a guard that keeps firing is more likely too broad.
+pub const MAX_GUARD_DENIALS: usize = 3;
 
 /// Text that shows up in almost every failure and would recall a lesson for
 /// unrelated errors.
@@ -162,14 +167,30 @@ fn normalize_guard(regex: &str) -> Result<String, String> {
     Ok(format!("cmd:{regex}"))
 }
 
-/// Whether a `cmd:` trigger matches a shell command about to run. Any other
-/// trigger never guards, and a guard never fires on tool output.
+/// Whether a `cmd:` trigger matches a shell command about to run. The match has
+/// to start in the command's code: a commit message or a script in a heredoc
+/// that mentions the mistake does not make it. Any other trigger never guards,
+/// and a guard never fires on tool output.
 #[must_use]
 pub fn guard_fires(pattern: &str, command: &str) -> bool {
-    pattern
+    let Some(regex) = pattern
         .strip_prefix("cmd:")
         .and_then(|regex| regex::Regex::new(regex).ok())
-        .is_some_and(|regex| regex.is_match(command))
+    else {
+        return false;
+    };
+    if !regex.is_match(command) {
+        return false;
+    }
+    let text = crate::shell::text_spans(command);
+    let mut from = 0;
+    while let Some(hit) = regex.find_at(command, from) {
+        match text.iter().find(|span| span.contains(&hit.start())) {
+            Some(span) => from = span.end,
+            None => return true,
+        }
+    }
+    false
 }
 
 /// Normalizes, dedupes and caps a trigger list.
@@ -224,21 +245,29 @@ pub fn lesson_text(content: &str, max: usize) -> String {
     excerpt(lesson, max)
 }
 
-/// Context handed to the agent right after a tool call whose input or output
-/// matched a lesson.
+/// Context handed to the agent right after a tool call whose output matched a
+/// lesson. A lesson whose record shows that it does not hold says so: another
+/// reminder will not help, fixing the cause will.
 #[must_use]
-pub fn render_recall(hits: &[Memory]) -> String {
+pub fn render_recall(hits: &[Memory], records: &BTreeMap<String, LessonRecord>) -> String {
     let mut out = String::from(
         "saispace: this happened before. Apply the saved lesson before retrying or asking the user for help:\n",
     );
     for m in hits {
+        let id = crate::short_id(m.id);
         let _ = writeln!(
             out,
-            "- {} [{}]: {}",
+            "- {} [{id}]: {}",
             excerpt(&m.title, 90),
-            crate::short_id(m.id),
             lesson_text(&m.content, 400)
         );
+        if let Some(record) = records.get(&id).filter(|record| record.does_not_hold()) {
+            let _ = writeln!(
+                out,
+                "  The lesson is not enough: the error came back in {} of the {} sessions that saw it. Also fix its cause (config, alias, script) or tell the user what to change.",
+                record.came_back, record.sessions
+            );
+        }
     }
     out.push_str(
         "If the lesson no longer applies or was wrong, fix it under the same topic_key instead of ignoring it.",
@@ -246,12 +275,34 @@ pub fn render_recall(hits: &[Memory]) -> String {
     out
 }
 
+/// Opens a guard's deny reason, so a transcript can tell a call saispace
+/// stopped on purpose from a tool that failed.
+pub const GUARD_MARK: &str = "saispace guard:";
+
+/// Whether a failed tool result is a saispace guard's denial: the lesson is
+/// already saved, so it is neither a failure to learn from nor a repeat.
+#[must_use]
+pub fn is_guard_denial(text: &str) -> bool {
+    text.lines()
+        .next()
+        .is_some_and(|first| first.contains(GUARD_MARK))
+}
+
+/// Short, stable fingerprint of a shell command, so a session can recognise
+/// the same command sent again without storing it (it may carry a secret).
+/// Whitespace is collapsed: re-indenting a command does not make it new.
+#[must_use]
+pub fn command_fingerprint(command: &str) -> String {
+    let flat = command.split_whitespace().collect::<Vec<_>>().join(" ");
+    blake3::hash(flat.as_bytes()).to_hex()[..16].to_string()
+}
+
 /// Reason handed to the agent when a command guard stops a call: the lesson
 /// is the fix, so the agent can rewrite the command and run it again.
 #[must_use]
 pub fn render_guard(hits: &[Memory]) -> String {
-    let mut out = String::from(
-        "saispace: this command repeats a known mistake. Rewrite it with the saved fix and run it again:\n",
+    let mut out = format!(
+        "{GUARD_MARK} this command repeats a known mistake. Rewrite it with the saved fix and run it again:\n"
     );
     for m in hits {
         let _ = writeln!(
@@ -262,9 +313,7 @@ pub fn render_guard(hits: &[Memory]) -> String {
             lesson_text(&m.content, 400)
         );
     }
-    out.push_str(
-        "The guard stops it once per session: if this exact command is intended, run it again.",
-    );
+    out.push_str("If this exact command is intended, send it again unchanged: it will go through.");
     out
 }
 
@@ -385,7 +434,22 @@ mod tests {
         assert!(guard_fires(&guard, r#"pkill -f "vite dev""#));
         assert!(!guard_fires(&guard, r#"pkill -f "[v]ite dev""#));
         assert!(!guard_fires("exit code 144", "pkill -f vite"));
+        assert!(!guard_fires(
+            &guard,
+            "git commit -m 'drop pkill -f vite' # pkill -f vite"
+        ));
+        assert!(!guard_fires(&guard, "cat > n.md <<'E'\npkill -f vite\nE"));
+        assert!(guard_fires(&guard, "echo 'pkill -f vite'; pkill -f vite"));
+        assert!(guard_fires(&guard, "ssh host 'pkill -f vite'"));
         assert!(!trigger_fires(&guard, "pkill -f vite", &[]));
+        assert_eq!(
+            command_fingerprint("pkill -f vite"),
+            command_fingerprint(" pkill  -f\tvite\n")
+        );
+        assert_ne!(
+            command_fingerprint("pkill -f vite"),
+            command_fingerprint("pkill -f node")
+        );
     }
 
     #[test]
@@ -411,7 +475,7 @@ mod tests {
     #[test]
     fn signature_drops_volatile_parts() {
         assert_eq!(
-            error_signature("root@2.57.90.104: Permission denied (publickey).").as_deref(),
+            error_signature("root@203.0.113.7: Permission denied (publickey).").as_deref(),
             Some("permission denied (publickey)")
         );
         assert_eq!(

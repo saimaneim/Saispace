@@ -36,6 +36,7 @@ mod setup;
 mod setup_mcp;
 mod setup_plan;
 mod setup_rules;
+mod setup_shell;
 mod skills;
 mod style;
 mod sync;

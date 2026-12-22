@@ -13,6 +13,7 @@ pub mod import;
 pub mod import_claude_code;
 pub mod import_claude_mem;
 pub mod kpi;
+pub mod kpi_lessons;
 pub mod memory;
 pub mod memory_anchors;
 pub mod memory_conflicts;

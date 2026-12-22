@@ -114,7 +114,26 @@ pub fn excerpt(text: &str, max: usize) -> String {
         return flat;
     }
     let cut: String = flat.chars().take(max).collect();
-    format!("{}…", cut.trim_end())
+    // End on a whole word when one ends close to the limit: half a word reads
+    // as a different one.
+    let next_is_space = flat.chars().nth(max).is_some_and(char::is_whitespace);
+    let word_end = cut
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| !c.is_whitespace())
+        .last()
+        .map_or(cut.len(), |(i, _)| i);
+    let keep = if next_is_space || cut[..word_end].chars().count() * 4 < max * 3 {
+        cut.as_str()
+    } else {
+        &cut[..word_end]
+    };
+    format!(
+        "{}…",
+        keep.trim_end()
+            .trim_end_matches([',', ';', ':', '·'])
+            .trim_end()
+    )
 }
 
 /// The rule itself, without the "What:" label nor the "Why:" rationale:
@@ -448,7 +467,11 @@ mod tests {
     #[test]
     fn test_excerpt_truncates_with_ellipsis() {
         let input = "Esta es una frase relativamente larga para recortar";
-        assert_eq!(excerpt(input, 10), "Esta es un…");
+        // "un" would read as a word of its own: the cut ends on a whole word.
+        assert_eq!(excerpt(input, 10), "Esta es…");
+        assert_eq!(excerpt(input, 11), "Esta es una…");
+        // A word too long to back off from is cut where the limit falls.
+        assert_eq!(excerpt("abc supercalifragilistico", 12), "abc supercal…");
     }
 
     #[test]
