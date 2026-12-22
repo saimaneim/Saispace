@@ -4,7 +4,7 @@ use crate::db::Db;
 use crate::db::memory::MEMORY_COLUMNS;
 use crate::error::{CoreError, CoreResult};
 use crate::models::{Memory, MemoryContext, MemoryScope};
-use crate::recall::{MAX_TRIGGERS, guard_fires, normalize_triggers, trigger_fires};
+use crate::recall::{MAX_TRIGGERS, guard_fires, normalize_triggers, trigger_fires, unseen_values};
 use chrono::Utc;
 use uuid::Uuid;
 
@@ -133,6 +133,40 @@ impl Db {
     ) -> CoreResult<Vec<Memory>> {
         self.memories_with_trigger(scope, |pattern| guard_fires(pattern, command))
             .await
+    }
+
+    /// Live memories in `scope` with a `seen:` guard on this tool whose field
+    /// holds a value `seen` does not know, newest first, with the first such
+    /// field and its unseen values.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the triggers or memories cannot be loaded.
+    pub async fn unseen_guarded_memories(
+        &self,
+        scope: MemoryScope,
+        tool_name: &str,
+        tool_input: &serde_json::Value,
+        seen: impl Fn(&str) -> bool,
+    ) -> CoreResult<(Vec<Memory>, Option<(String, Vec<String>)>)> {
+        let first = std::cell::RefCell::new(None);
+        let found = self
+            .memories_with_trigger(scope, |pattern| {
+                let values = unseen_values(pattern, tool_name, tool_input, &seen);
+                if values.is_empty() {
+                    return false;
+                }
+                let field = pattern
+                    .trim_start_matches("seen:")
+                    .split('@')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+                first.borrow_mut().get_or_insert((field, values));
+                true
+            })
+            .await?;
+        Ok((found, first.into_inner()))
     }
 
     async fn memories_with_trigger(

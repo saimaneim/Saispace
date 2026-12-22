@@ -10,7 +10,7 @@ saispace is the local memory and rules hub. The MCP server `saispace` and the `s
 ## Session start
 
 1. `get_project_context` with the project path: `stack` with exact versions, and the `tech_rules` that match that stack. Follow those rules.
-2. `memory_context` (defaults to the working directory): an index with the user's preferences, the last session summary and recent memories with short previews. Open what you need with `get_memory`.
+2. If the session did not open with the saispace memory index (no hook installed), call `memory_context` (defaults to the working directory): the user's preferences, host lessons, recurring mistakes, the last session summary and recent memories with short previews. With the hook the index is already in context: do not fetch it again. Open what you need with `get_memory`.
 3. Memories are scoped to the project: the registered project containing the path, else its git root. Saving the first memory registers it; `register_project` is only needed for the stack.
 
 From a shell, `sai memory context` prints the same index for the current directory and `sai memory get <id>` opens one memory.
@@ -40,11 +40,12 @@ Save the lesson when it happens, not at the end:
 
 - The user corrects you or states a rule: `kind: preference` once resolved (same `topic_key` if that preference exists).
 - Your own mistake with a non-obvious cause: `kind: bugfix` with the root cause, plus `triggers`: a stable, specific piece of the error message, never a generic word like `error`. When that text shows up in a later tool call, the hook hands the lesson back before you retry.
-- A quirk of the host you run in: add the trigger `env:<host>` (`t3code`, `opencode`, `claude-code`…). Those lessons open the session index under "Entorno".
+- A quirk of the host you run in: add the trigger `env:<host>` (`t3code`, `opencode`, `claude-code`…). Those lessons open the session index under "Environment".
+- A mistake you can recognise before it runs: add a guard. `cmd:<regex>` stops a matching shell command (`cmd:\bpkill\s+-f\s+\w`); `seen:<field>@<tool regex>` stops a tool call whose `field` holds a value no earlier tool result showed, a made-up id (`seen:taskIds@background_wait`). The call is denied with the lesson; the same call sent again goes through.
 - Before handing a step to the user (a password, a command for their terminal), check whether a saved lesson already solves it.
-- `memory_context` lists pairs under `consolidate` (the CLI index calls it "Para consolidar"): merge them with `consolidate_memories` before finishing.
+- `memory_context` lists pairs under `consolidate` (the CLI index calls it "To consolidate"): merge them with `consolidate_memories` before finishing.
 
-Hooks remind you. `sai setup claude` installs `sai memory context` on SessionStart and `sai memory nudge` on UserPromptSubmit (a reminder when the prompt looks like a correction) and Stop (blocks once per session if there was a correction or 3+ failed tools and nothing was saved). PostToolUse and PostToolUseFailure run the same command to recall lessons whose triggers match the call (once per session each); Stop also names errors that repeated in the session so you save their fix with a trigger. The OpenCode plugin (`sai setup opencode`) adds the reminder on each user message and the recall after each tool call.
+Hooks remind you. `sai setup claude` installs `sai memory context` on SessionStart and `sai memory nudge` on UserPromptSubmit (a reminder when the prompt looks like a correction) and Stop (blocks once per session if there was a correction or 3+ failed tools and nothing was saved). PreToolUse runs it on shell and MCP calls to apply `cmd:` and `seen:` guards. PostToolUse and PostToolUseFailure run the same command to recall lessons whose triggers match the call (once per session each); Stop also names errors that repeated in the session so you save their fix with a trigger. The OpenCode plugin (`sai setup opencode`) adds the reminder on each user message and the recall after each tool call.
 
 ## Stack
 
@@ -59,10 +60,10 @@ When a correction will repeat and can be checked with a regex, a required patter
 
 ```sh
 sai rule add --id rust-no-unwrap \
-  --description "Sin .unwrap() en código de producción" \
+  --description "No .unwrap() in production code" \
   --files 'crates/*/src/**/*.rs' \
   --forbid '\.unwrap\(\)' --stop-at '^\s*#\[cfg\(test\)\]' \
-  --fix "Propaga el error con ? y un error tipado"
+  --fix "Propagate the error with ? and a typed error"
 sai check                 # exit 0 ok, 1 errors, 2 config error
 sai check --json src/     # machine output for agents
 sai context src/app.tsx   # rules and guides that apply to a file

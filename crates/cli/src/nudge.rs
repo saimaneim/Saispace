@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const STDIN_MAX_BYTES: u64 = 4 * 1024 * 1024;
-const TRANSCRIPT_TAIL_BYTES: u64 = 4 * 1024 * 1024;
+pub(crate) const TRANSCRIPT_TAIL_BYTES: u64 = 4 * 1024 * 1024;
 const KPI_EVENTS_MAX_BYTES: u64 = 5 * 1024 * 1024;
 const KPI_EVENTS_RETENTION_SECS: u64 = 35 * 86_400;
 
@@ -302,7 +302,7 @@ fn session_marker_path(session_id: Option<&str>) -> Option<PathBuf> {
     Some(db_path.with_file_name("nudged").join(session_id))
 }
 
-fn read_tail(path: &Path, max: u64) -> Option<String> {
+pub(crate) fn read_tail(path: &Path, max: u64) -> Option<String> {
     use std::io::{Seek, SeekFrom};
     let mut file = fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();

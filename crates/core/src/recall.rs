@@ -121,6 +121,9 @@ pub fn normalize_trigger(raw: &str) -> Result<String, String> {
     if let Some(regex) = raw.trim().strip_prefix("cmd:") {
         return normalize_guard(regex.trim());
     }
+    if let Some(spec) = raw.trim().strip_prefix("seen:") {
+        return normalize_seen_guard(spec.trim());
+    }
     let pattern = normalize_text(raw);
     if let Some(host) = pattern.strip_prefix("env:") {
         let host = host.trim();
@@ -165,6 +168,54 @@ fn normalize_guard(regex: &str) -> Result<String, String> {
     Ok(format!("cmd:{regex}"))
 }
 
+/// `seen:<field>@<tool regex>` keeps its regex verbatim, like a command guard.
+fn normalize_seen_guard(spec: &str) -> Result<String, String> {
+    let usage = || format!("guard 'seen:{spec}' must look like seen:taskIds@background_wait");
+    let (field, tool) = spec.split_once('@').ok_or_else(usage)?;
+    let field_ok = (1..=64).contains(&field.len())
+        && field.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if !field_ok || tool.is_empty() || spec.chars().count() > MAX_TRIGGER_CHARS {
+        return Err(usage());
+    }
+    regex::Regex::new(tool)
+        .map_err(|e| format!("guard 'seen:{spec}' has an invalid tool regex: {e}"))?;
+    Ok(format!("seen:{field}@{tool}"))
+}
+
+/// The values of a `seen:` guard's field in this call that no earlier tool
+/// result or message showed: identifiers the agent made up. Empty when the
+/// trigger is not a `seen:` guard or does not name this tool.
+#[must_use]
+pub fn unseen_values(
+    pattern: &str,
+    tool_name: &str,
+    tool_input: &serde_json::Value,
+    seen: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let Some((field, tool)) = pattern
+        .strip_prefix("seen:")
+        .and_then(|spec| spec.split_once('@'))
+    else {
+        return Vec::new();
+    };
+    if !regex::Regex::new(tool).is_ok_and(|re| re.is_match(tool_name)) {
+        return Vec::new();
+    }
+    let values: Vec<&str> = match tool_input.get(field) {
+        Some(serde_json::Value::String(value)) => vec![value.as_str()],
+        Some(serde_json::Value::Array(items)) => {
+            items.iter().filter_map(serde_json::Value::as_str).collect()
+        }
+        _ => Vec::new(),
+    };
+    values
+        .into_iter()
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && !seen(value))
+        .map(str::to_string)
+        .collect()
+}
+
 /// Whether a `cmd:` trigger matches a shell command about to run. Any other
 /// trigger never guards, and a guard never fires on tool output.
 #[must_use]
@@ -199,7 +250,7 @@ pub fn normalize_triggers<S: AsRef<str>>(raw: &[S]) -> Result<Vec<String>, Strin
 /// and output) or one of the detected hosts.
 #[must_use]
 pub fn trigger_fires(pattern: &str, haystack: &str, hosts: &[&str]) -> bool {
-    if pattern.starts_with("cmd:") {
+    if is_guard(pattern) {
         return false;
     }
     match pattern.strip_prefix("env:") {
@@ -249,6 +300,13 @@ pub fn render_recall(hits: &[Memory]) -> String {
     out
 }
 
+/// Whether a trigger stops a call before it runs (`cmd:` or `seen:`) instead
+/// of recalling a lesson after it.
+#[must_use]
+pub fn is_guard(pattern: &str) -> bool {
+    pattern.starts_with("cmd:") || pattern.starts_with("seen:")
+}
+
 /// Short, stable fingerprint of a shell command, so a session can recognise
 /// the same command sent again without storing it (it may carry a secret).
 /// Whitespace is collapsed: re-indenting a command does not make it new.
@@ -262,9 +320,32 @@ pub fn command_fingerprint(command: &str) -> String {
 /// is the fix, so the agent can rewrite the command and run it again.
 #[must_use]
 pub fn render_guard(hits: &[Memory]) -> String {
-    let mut out = String::from(
-        "saispace: this command repeats a known mistake. Rewrite it with the saved fix and run it again:\n",
-    );
+    render_guard_with(
+        "saispace: this command repeats a known mistake. Rewrite it with the saved fix and run it again:",
+        hits,
+    )
+}
+
+/// Reason handed to the agent when a `seen:` guard stops a call: the values
+/// never showed up in the session, so they were most likely made up.
+#[must_use]
+pub fn render_unseen_guard(field: &str, values: &[String], hits: &[Memory]) -> String {
+    let shown: Vec<String> = values
+        .iter()
+        .take(3)
+        .map(|v| format!("`{}`", excerpt(v, 60)))
+        .collect();
+    render_guard_with(
+        &format!(
+            "saispace: no earlier tool result in this session shows {} for `{field}`: it looks made up. Use a value a tool returned:",
+            shown.join(", ")
+        ),
+        hits,
+    )
+}
+
+fn render_guard_with(headline: &str, hits: &[Memory]) -> String {
+    let mut out = format!("{headline}\n");
     for m in hits {
         let _ = writeln!(
             out,
@@ -274,7 +355,7 @@ pub fn render_guard(hits: &[Memory]) -> String {
             lesson_text(&m.content, 400)
         );
     }
-    out.push_str("If this exact command is intended, send it again unchanged: it will go through.");
+    out.push_str("If this exact call is intended, send it again unchanged: it will go through.");
     out
 }
 
@@ -404,6 +485,28 @@ mod tests {
             command_fingerprint("pkill -f vite"),
             command_fingerprint("pkill -f node")
         );
+    }
+
+    #[test]
+    fn seen_guards_name_a_field_and_a_tool() {
+        let guard = normalize_trigger(" seen:taskIds@t3_background_wait ").expect("guard");
+        assert_eq!(guard, "seen:taskIds@t3_background_wait");
+        assert!(normalize_trigger("seen:taskIds").is_err());
+        assert!(normalize_trigger("seen:task ids@wait").is_err());
+        assert!(normalize_trigger("seen:id@(unclosed").is_err());
+        assert!(is_guard(&guard) && !trigger_fires(&guard, "taskids", &[]));
+
+        let input = serde_json::json!({ "taskIds": ["b6s3e2235", "made-up-1"] });
+        let known = |value: &str| value == "b6s3e2235";
+        let tool = "mcp__t3-code__t3_background_wait";
+        assert_eq!(
+            unseen_values(&guard, tool, &input, known),
+            vec!["made-up-1"]
+        );
+        assert!(unseen_values(&guard, "mcp__other__tool", &input, known).is_empty());
+        assert!(unseen_values("cmd:pkill", tool, &input, known).is_empty());
+        let one = serde_json::json!({ "taskIds": "b6s3e2235" });
+        assert!(unseen_values(&guard, tool, &one, known).is_empty());
     }
 
     #[test]

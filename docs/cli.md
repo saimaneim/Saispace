@@ -42,9 +42,12 @@ sai memory edit 90f0ad12 --trigger "exit code 144" --trigger 'cmd:\bpkill\s+-f\s
 
 A trigger brings a lesson back on its own: error text recalls it after the
 tool fails, `env:<host>` loads it in that host, and `cmd:<regex>` stops a
-matching shell command before it runs. Sending the same command again goes
-through; another command with the same mistake is stopped again, up to three
-times per session.
+matching shell command before it runs. `seen:<field>@<tool regex>` stops a
+tool call whose `field` (a string or a list) holds a value that no earlier tool
+result or message of the session showed, such as a made-up task id
+(`seen:taskIds@background_wait`). Sending the same call again goes through;
+another call with the same mistake is stopped again, up to three times per
+session.
 
 Saving again with the same `--topic` updates the memory instead of creating a
 duplicate. Mentioning another memory's id or `topic_key` in the content creates

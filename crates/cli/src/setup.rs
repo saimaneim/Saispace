@@ -27,7 +27,7 @@ const CLAUDE_HOOKS: &[(&str, &str)] = &[
         "Stop",
         "sai drift check --changed 1>&2 || true; sai memory nudge 2>/dev/null || true",
     ),
-    // A shell command matching a lesson's `cmd:` guard is stopped before it runs.
+    // A call matching a lesson's `cmd:` or `seen:` guard is stopped before it runs.
     ("PreToolUse", "sai memory nudge 2>/dev/null || true"),
     // A lesson whose trigger matches a tool's error comes back right away.
     ("PostToolUse", "sai memory nudge 2>/dev/null || true"),
@@ -559,6 +559,31 @@ pub(crate) fn json_step(path: &Path, value: &Value, detail: String) -> CliResult
     Ok(Step::write(path, serialized, detail).with_backup_of(&resolved))
 }
 
+/// Tools a guard can stop: shell commands (`cmd:`) and MCP tools (`seen:`).
+/// Built-in file tools never start the hook.
+const GUARD_MATCHER: &str = "Bash|mcp__.*";
+
+/// Points saispace's `PreToolUse` group at [`GUARD_MATCHER`], so an install
+/// from an older release starts guarding MCP tools. Whether it changed.
+fn sync_guard_matcher(groups: &mut [Value], command: &str) -> bool {
+    let mut changed = false;
+    for group in groups.iter_mut() {
+        let ours = group
+            .get("hooks")
+            .and_then(Value::as_array)
+            .is_some_and(|entries| {
+                entries
+                    .iter()
+                    .any(|entry| entry.get("command").and_then(Value::as_str) == Some(command))
+            });
+        if ours && group.get("matcher").and_then(Value::as_str) != Some(GUARD_MATCHER) {
+            group["matcher"] = Value::String(GUARD_MATCHER.to_string());
+            changed = true;
+        }
+    }
+    changed
+}
+
 fn event_has_command(groups: &[Value], command: &str) -> bool {
     groups.iter().any(|group| {
         group
@@ -626,12 +651,13 @@ fn plan_install_claude(config: &Path) -> CliResult<Vec<Step>> {
                     "command": command,
                 }]
             });
-            // Guards only read shell commands: no process for other tools.
             if event == "PreToolUse" {
-                group["matcher"] = Value::String("Bash".to_string());
+                group["matcher"] = Value::String(GUARD_MATCHER.to_string());
             }
             groups.push(group);
             added.push(event);
+        } else if event == "PreToolUse" && sync_guard_matcher(groups, command) {
+            added.push("PreToolUse (matcher)");
         }
     }
 
@@ -943,12 +969,13 @@ fn plan_install_grouped(path: &Path, hooks: &[(&str, String)]) -> CliResult<Vec<
                     "command": command,
                 }]
             });
-            // Guards only read shell commands: no process for other tools.
             if *event == "PreToolUse" {
-                group["matcher"] = Value::String("Bash".to_string());
+                group["matcher"] = Value::String(GUARD_MATCHER.to_string());
             }
             groups.push(group);
             added.push((*event).to_string());
+        } else if *event == "PreToolUse" && sync_guard_matcher(groups, command) {
+            added.push("PreToolUse (matcher)".to_string());
         }
     }
     if added.is_empty() {
@@ -1953,7 +1980,10 @@ mod tests {
             installed["hooks"]["Stop"][0]["hooks"][0]["command"],
             "sai drift check --changed 1>&2 || true; sai memory nudge 2>/dev/null || true"
         );
-        assert_eq!(installed["hooks"]["PreToolUse"][0]["matcher"], "Bash");
+        assert_eq!(
+            installed["hooks"]["PreToolUse"][0]["matcher"],
+            super::GUARD_MATCHER
+        );
         assert!(
             installed["hooks"].get("PostToolUseFailure").is_none(),
             "Codex has no PostToolUseFailure event"
@@ -1967,6 +1997,39 @@ mod tests {
         let steps = super::plan_uninstall_codex(config).expect("uninstall plan");
         crate::setup_plan::execute(&steps).expect("uninstall");
         assert!(!hooks.exists(), "the hooks.json sai created goes away");
+    }
+
+    #[test]
+    fn claude_install_widens_an_older_guard_matcher() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = dir.path();
+        let settings = config.join("settings.json");
+        let mut seeded = serde_json::json!({ "hooks": {} });
+        for &(event, command) in super::CLAUDE_HOOKS {
+            let mut group =
+                serde_json::json!({ "hooks": [{ "type": "command", "command": command }] });
+            if event == "PreToolUse" {
+                group["matcher"] = Value::String("Bash".to_string());
+            }
+            seeded["hooks"][event] = serde_json::json!([group]);
+        }
+        fs::write(&settings, seeded.to_string()).expect("seed");
+
+        assert!(install_claude(config).expect("upgrade"));
+        let upgraded: Value =
+            serde_json::from_str(&fs::read_to_string(&settings).expect("read")).expect("json");
+        assert_eq!(
+            upgraded["hooks"]["PreToolUse"][0]["matcher"],
+            super::GUARD_MATCHER
+        );
+        assert_eq!(
+            upgraded["hooks"]["PreToolUse"]
+                .as_array()
+                .expect("groups")
+                .len(),
+            1
+        );
+        assert!(!install_claude(config).expect("idempotent"));
     }
 
     #[test]

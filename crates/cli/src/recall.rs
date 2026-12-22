@@ -5,12 +5,15 @@
 //! `PreToolUse`: a shell command that matches a lesson's `cmd:` guard is
 //! denied with the fix, before the known mistake runs.
 
-use crate::nudge::{Dialect, HookPayload, append_kpi_event, now_rfc3339, session_marker_path_in};
+use crate::nudge::{
+    Dialect, HookPayload, TRANSCRIPT_TAIL_BYTES, append_kpi_event, now_rfc3339,
+    session_marker_path_in,
+};
 use saispace_core::recall::{
     MAX_GUARD_DENIALS, MAX_RECALL_HITS, command_fingerprint, detect_hosts, normalize_text,
-    render_guard, render_recall,
+    render_guard, render_recall, render_unseen_guard,
 };
-use saispace_core::{Db, MemoryScope, default_db_path};
+use saispace_core::{Db, Memory, MemoryScope, default_db_path};
 use serde_json::Value;
 use std::fs;
 use std::io::Write as _;
@@ -241,35 +244,115 @@ async fn open_project_scope(payload: &HookPayload) -> Option<(Db, MemoryScope)> 
     Some((db, scope))
 }
 
-/// Denies a shell command that matches a lesson's `cmd:` guard. The same
-/// command sent again is taken as intended and goes through; another command
-/// that repeats the mistake is stopped again, up to `MAX_GUARD_DENIALS` times
-/// per lesson and session, so a guard that is too broad cannot stall a session.
+/// Denies a call that repeats a known mistake: a shell command matching a
+/// lesson's `cmd:` guard, or a tool call whose `seen:` field holds a value no
+/// earlier tool result showed. The same call sent again is taken as intended
+/// and goes through; another call that repeats the mistake is stopped again,
+/// up to `MAX_GUARD_DENIALS` times per lesson and session, so a guard that is
+/// too broad cannot stall a session.
 pub async fn guard(payload: HookPayload) {
     // Only Claude's schema (Claude Code, Codex) can deny a call with a reason.
     if payload.dialect() != Dialect::Claude {
         return;
     }
-    let Some(command) = shell_command(&payload) else {
-        return;
-    };
     let Some(session) = payload.session() else {
         return;
     };
     let Some((db, scope)) = open_project_scope(&payload).await else {
         return;
     };
-    let Ok(found) = db.guarded_memories(scope, command).await else {
+    match shell_command(&payload) {
+        Some(command) => {
+            let Ok(found) = db.guarded_memories(scope, command).await else {
+                return;
+            };
+            let fingerprint = command_fingerprint(command);
+            deny_once(&payload, session, &db, found, &fingerprint, render_guard).await;
+        }
+        None => unseen_guard(&payload, session, &db, scope).await,
+    }
+}
+
+/// `seen:` guards: the transcript is read only when one names this tool.
+async fn unseen_guard(payload: &HookPayload, session: &str, db: &Db, scope: MemoryScope) {
+    let (Some(tool), Some(input)) = (payload.tool_name.as_deref(), payload.tool_input.as_ref())
+    else {
         return;
     };
+    let transcript = std::cell::OnceCell::new();
+    let seen = |value: &str| {
+        transcript
+            .get_or_init(|| payload.transcript().and_then(shown_to_agent))
+            // No readable transcript: nothing can be called made up.
+            .as_ref()
+            .is_none_or(|text: &String| contains_token(text, value))
+    };
+    let Ok((found, Some((field, values)))) =
+        db.unseen_guarded_memories(scope, tool, input, seen).await
+    else {
+        return;
+    };
+    let fingerprint = command_fingerprint(&format!("{tool} {input}"));
+    deny_once(payload, session, db, found, &fingerprint, |hits| {
+        render_unseen_guard(&field, &values, hits)
+    })
+    .await;
+}
+
+/// What tools and the user showed the agent in this session: tool results,
+/// user messages and queued notices of a Claude Code transcript. The agent's
+/// own turns may hold the value it made up, and injected listings (skills,
+/// prompts) hold any word. `None` when the transcript is missing or in another
+/// format.
+fn shown_to_agent(path: &str) -> Option<String> {
+    let jsonl = crate::nudge::read_tail(std::path::Path::new(path), TRANSCRIPT_TAIL_BYTES)?;
+    let mut shown = String::new();
+    let mut recognised = false;
+    for line in jsonl.lines() {
+        let Ok(entry) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let kind = entry
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let attachment = entry.pointer("/attachment/type").and_then(Value::as_str);
+        recognised |= matches!(kind, "user" | "assistant");
+        if matches!(kind, "user" | "queue-operation") || attachment == Some("queued_command") {
+            shown.push_str(line);
+            shown.push('\n');
+        }
+    }
+    recognised.then_some(shown)
+}
+
+/// `value` as a whole token of `text`: `b6s` is not in `b6s3e2235`.
+fn contains_token(text: &str, value: &str) -> bool {
+    let part_of_token = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
+    text.match_indices(value).any(|(at, _)| {
+        !text[..at].chars().next_back().is_some_and(part_of_token)
+            && !text[at + value.len()..]
+                .chars()
+                .next()
+                .is_some_and(part_of_token)
+    })
+}
+
+async fn deny_once(
+    payload: &HookPayload,
+    session: &str,
+    db: &Db,
+    found: Vec<Memory>,
+    fingerprint: &str,
+    reason: impl Fn(&[Memory]) -> String,
+) {
     let marker = session_marker_path_in("guarded", session);
     let denials = marker.as_ref().map_or_else(Vec::new, guard_denials);
-    let fingerprint = command_fingerprint(command);
     let hits: Vec<_> = found
         .into_iter()
         .filter(|m| {
             let times = denials.iter().filter(|(id, _)| *id == m.id);
-            !times.clone().any(|(_, fp)| *fp == fingerprint) && times.count() < MAX_GUARD_DENIALS
+            !times.clone().any(|(_, fp)| fp == fingerprint) && times.count() < MAX_GUARD_DENIALS
         })
         .take(MAX_RECALL_HITS)
         .collect();
@@ -280,7 +363,7 @@ pub async fn guard(payload: HookPayload) {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": render_guard(&hits),
+            "permissionDecisionReason": reason(&hits),
         }
     });
     crate::out!("{output}");

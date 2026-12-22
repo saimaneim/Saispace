@@ -8,7 +8,7 @@ error trigger.
 |---|---|
 | Session starts | Injects the memory index (the project's own memories before global ones), lessons tagged for the active host (`env:<host>`) and lessons recalled three or more times. A resumed or forked session gets nothing: its transcript already holds the index. |
 | User corrects the agent | Nudges the agent to save a `preference` memory. |
-| Shell command matches a `cmd:` guard | Denies the command with the lesson as the reason, so the agent rewrites it before the mistake runs (Claude Code and Codex). Sending the same command again goes through; another command with the same mistake is stopped again, up to three times per session. |
+| A call matches a guard | A shell command matching `cmd:<regex>`, or an MCP call whose `seen:` field holds a value no earlier tool result showed, is denied with the lesson as the reason, so the agent fixes it before the mistake runs (Claude Code and Codex). Sending the same call again goes through; another call with the same mistake is stopped again, up to three times per session. |
 | Tool call matches a trigger | Injects the matching lesson before the retry (once per session). A call that succeeded is matched on its stderr only, so reading code or docs that quote an error recalls nothing. |
 | Session ends | Nudges to persist lessons when corrections or repeated errors went unsaved. |
 
@@ -51,4 +51,4 @@ so it leaves search and the session context but stays readable with
 wait for their trigger until they have been recalled three times, then the
 session start lists them under "Recurring mistakes". A bugfix with a
 `cmd:<regex>` guard is left out of that list: the guard stops the command
-instead.
+instead. A `seen:` guard works the same way.

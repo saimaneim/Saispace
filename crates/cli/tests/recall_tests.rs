@@ -199,6 +199,69 @@ fn command_guard_denies_each_new_command_that_repeats_a_known_mistake() {
 }
 
 #[test]
+fn seen_guard_denies_an_id_no_tool_returned() {
+    let sb = Sandbox::new("seen");
+    let cwd = sb.project().display().to_string();
+    sb.ok(
+        &[
+            "memory",
+            "save",
+            "--global",
+            "--kind",
+            "bugfix",
+            "--title",
+            "background wait with a made-up id",
+            "--content",
+            "Learned: pass only the id the background command returned.",
+            "--trigger",
+            "seen:taskIds@background_wait",
+        ],
+        &[],
+    );
+    let transcript = sb.project().join("transcript.jsonl");
+    let lines = [
+        serde_json::json!({"type": "user", "message": {"content": [{"type": "tool_result", "content": "Command running in background with ID: bk7real01"}]}}),
+        serde_json::json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__t3__t3_background_wait", "input": {"taskIds": ["bk9fake99"]}}]}}),
+    ];
+    let body: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    std::fs::write(&transcript, body).expect("transcript");
+    let wait = |session: &str, id: &str| {
+        sb.hook(&serde_json::json!({
+            "hook_event_name": "PreToolUse",
+            "session_id": session,
+            "cwd": cwd,
+            "transcript_path": transcript.display().to_string(),
+            "tool_name": "mcp__t3__t3_background_wait",
+            "tool_input": { "taskIds": [id] },
+        }))
+    };
+
+    let denied = wait("s1", "bk9fake99");
+    let value: serde_json::Value = serde_json::from_str(denied.trim()).expect("guard json");
+    assert_eq!(value["hookSpecificOutput"]["permissionDecision"], "deny");
+    let reason = value["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .expect("reason");
+    assert!(
+        reason.contains("bk9fake99") && reason.contains("only the id"),
+        "{reason}"
+    );
+
+    // An id a tool returned passes, and so does the same call sent again.
+    assert_eq!(wait("s1", "bk7real01").trim(), "");
+    assert_eq!(wait("s1", "bk9fake99").trim(), "");
+    // Without a readable transcript nothing can be called made up.
+    let no_transcript = sb.hook(&serde_json::json!({
+        "hook_event_name": "PreToolUse",
+        "session_id": "s2",
+        "cwd": cwd,
+        "tool_name": "mcp__t3__t3_background_wait",
+        "tool_input": { "taskIds": ["bk9fake99"] },
+    }));
+    assert_eq!(no_transcript.trim(), "");
+}
+
+#[test]
 fn cursor_tool_events_get_additional_context_and_use_workspace_roots() {
     let sb = Sandbox::new("cursor");
     let cwd = sb.project().display().to_string();

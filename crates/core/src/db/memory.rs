@@ -710,7 +710,8 @@ impl Db {
         let recurring_filter = format!(
             "kind = 'bugfix' AND use_count >= {RECURRING_MIN_USES} \
              AND id IN (SELECT memory_id FROM memory_triggers) \
-             AND id NOT IN (SELECT memory_id FROM memory_triggers WHERE pattern LIKE 'cmd:%')"
+             AND id NOT IN (SELECT memory_id FROM memory_triggers \
+             WHERE pattern LIKE 'cmd:%' OR pattern LIKE 'seen:%')"
         );
         let mut recurring = self
             .scoped_context_rows_on(&mut tx, scope, &recurring_filter, bound)

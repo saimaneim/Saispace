@@ -25,7 +25,7 @@ pub struct SaveMemoryParams {
     pub path: Option<String>,
     pub global: Option<bool>,
     pub pinned: Option<bool>,
-    /// Exact error lines, or `env:<host>`, that bring the lesson back. Replaces the list.
+    /// Exact error lines or `env:<host>` bring the lesson back; `cmd:<regex>` and `seen:<field>@<tool>` stop the mistaken call. Replaces the list.
     pub triggers: Option<Vec<String>>,
     /// Expires at: RFC 3339, `YYYY-MM-DD`, or `6h`/`3d` from now.
     pub expires_at: Option<String>,
