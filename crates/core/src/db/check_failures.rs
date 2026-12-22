@@ -76,7 +76,7 @@ impl Db {
                AND NOT EXISTS (SELECT 1 FROM memory_expiry e
                                WHERE e.memory_id = m.id
                                  AND julianday(e.expires_at) <= julianday('now'))
-             ORDER BY anchored + named DESC, m.updated_at DESC
+             ORDER BY anchored DESC, named DESC, m.updated_at DESC
              LIMIT 5",
         )
         .bind(file_path)

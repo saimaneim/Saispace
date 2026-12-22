@@ -942,10 +942,12 @@ fn dislike(text: &str) -> bool {
     .iter()
     .any(|phrase| {
         lower.match_indices(phrase).any(|(at, _)| {
-            lower[..at]
-                .chars()
-                .next_back()
-                .is_none_or(|c| !c.is_alphanumeric())
+            let before = lower[..at].chars().next_back();
+            let after = lower[at + phrase.len()..].chars().next();
+            [before, after]
+                .into_iter()
+                .flatten()
+                .all(|c| !c.is_alphanumeric())
         })
     })
 }
@@ -1280,6 +1282,7 @@ mod tests {
             "Sí, bórrala",
             "vale, quítalo y sube el cambio",
             "no no, me gustó, síguelo",
+            "No quiero estofado",
             "cómo se configura aquí ?? ya tengo sesión",
             "qué falta por subir\n?? src/app/main.ts\n?? public/logo.webp",
             "¿te gusta más el azul?",

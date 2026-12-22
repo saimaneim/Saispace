@@ -55,6 +55,12 @@ pub struct Definition {
     pub test: bool,
     /// Declared inside a function: findable, but not part of an outline.
     pub local: bool,
+    /// `signature` without the display limit.
+    #[serde(skip)]
+    full_signature: String,
+    /// What a class or a trait declares besides its methods.
+    #[serde(skip)]
+    fields: String,
     #[serde(skip)]
     container: Option<String>,
     #[serde(skip)]
@@ -189,6 +195,25 @@ struct Declared<'t> {
 
 fn node_text<'a>(node: Node<'_>, source: &'a str) -> &'a str {
     source.get(node.byte_range()).unwrap_or_default()
+}
+
+/// The text of a name; `r#type` and `type` are the same one.
+fn name_text<'a>(node: Node<'_>, source: &'a str) -> &'a str {
+    let text = node_text(node, source);
+    text.strip_prefix("r#").unwrap_or(text)
+}
+
+/// `names` as whole words. `\b` does not see a `$` as part of a name.
+fn whole_words<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
+    let edge = |c: Option<char>| if c == Some('$') { "" } else { r"\b" };
+    let words: Vec<String> = names
+        .into_iter()
+        .map(|name| {
+            let (start, end) = (edge(name.chars().next()), edge(name.chars().next_back()));
+            format!("{start}{}{end}", regex::escape(name))
+        })
+        .collect();
+    format!("(?:{})", words.join("|"))
 }
 
 fn one_line(text: &str, max: usize) -> String {
@@ -536,6 +561,32 @@ fn advance(cursor: &mut TreeCursor<'_>) -> bool {
     }
 }
 
+/// The members of a class or a trait that are not symbols of their own.
+fn fields_of(declared: &Declared<'_>, source: &str, lang: Lang) -> String {
+    let Some(body) = declared
+        .body
+        .filter(|_| matches!(declared.kind, "class" | "trait"))
+    else {
+        return String::new();
+    };
+    let is_docstring = |node: Node<'_>| {
+        node.kind() == "expression_statement"
+            && node.named_child(0).is_some_and(|c| c.kind() == "string")
+    };
+    let mut cursor = body.walk();
+    let members: Vec<&str> = body
+        .named_children(&mut cursor)
+        .filter(|node| {
+            !node.kind().contains("comment")
+                && node.kind() != "decorated_definition"
+                && !is_docstring(*node)
+                && self::declared(*node, lang).is_none()
+        })
+        .map(|node| node_text(node, source))
+        .collect();
+    one_line(&members.join("\n"), usize::MAX)
+}
+
 fn definition(
     declared: &Declared<'_>,
     node: Node<'_>,
@@ -545,7 +596,7 @@ fn definition(
     around: Option<&Scope>,
     test: bool,
 ) -> Definition {
-    let name = node_text(declared.name, source).to_string();
+    let name = name_text(declared.name, source).to_string();
     let first = with_leading_docs(declared.outer, source);
     let signature_end = declared
         .body
@@ -580,6 +631,9 @@ fn definition(
         kind: declared.kind,
         qualified,
         signature: one_line(signature, MAX_SIGNATURE_CHARS),
+        full_signature: one_line(signature, usize::MAX),
+        fields: Lang::from_path(Path::new(path))
+            .map_or_else(String::new, |lang| fields_of(declared, source, lang)),
         start_line: first.start_position().row + 1,
         line: declared.name.start_position().row + 1,
         end_line: node
@@ -681,7 +735,7 @@ impl Walk<'_> {
     fn occurrence(&self, node: Node<'_>, scopes: &[Scope]) -> Occurrence {
         let import = scopes.iter().rev().find_map(|scope| scope.import);
         Occurrence {
-            name: node_text(node, self.source).to_string(),
+            name: name_text(node, self.source).to_string(),
             site: UseSite {
                 file: self.path.to_string(),
                 line: node.start_position().row + 1,
@@ -724,7 +778,7 @@ fn scan(path: &str, source: &str, lang: Lang, names: &HashSet<&str>) -> CoreResu
             scopes.pop();
         }
         if is_name_node(node.kind()) {
-            if names.contains(node_text(node, source))
+            if names.contains(name_text(node, source))
                 && !declared_names.contains(&node.start_byte())
             {
                 found.uses.push(walk.occurrence(node, &scopes));
@@ -794,7 +848,7 @@ impl Occurrence {
             // A module path is lowercase; `Type::name` belongs to that type.
             Receiver::Path(owner) => !owner.starts_with(char::is_uppercase),
             // Without `self` a Rust function cannot be called on a value.
-            Receiver::Member if rust => member && definition.signature.contains("self"),
+            Receiver::Member if rust => member && definition.full_signature.contains("self"),
             Receiver::Member => true,
             Receiver::None => !member,
         }
@@ -830,7 +884,7 @@ fn mentioned(definition: &Definition, source: &str, lang: Lang) -> CoreResult<Ve
         let node = cursor.node();
         let inside = node.start_byte() >= definition.span.0 && node.end_byte() <= definition.span.1;
         if inside && is_name_node(node.kind()) {
-            let name = node_text(node, source);
+            let name = name_text(node, source);
             let after = source[node.end_byte()..].trim_start();
             let called = after.starts_with(['(', '<']) || after.starts_with("::<");
             let capitalized = name.starts_with(char::is_uppercase);
@@ -905,13 +959,9 @@ fn is_searchable(path: &str) -> bool {
 
 /// Text that can declare one of `names`, so only those files are parsed.
 fn declaration_pattern(names: &[String]) -> CoreResult<Regex> {
-    let names = names
-        .iter()
-        .map(|name| regex::escape(name))
-        .collect::<Vec<_>>()
-        .join("|");
+    let names = whole_words(names.iter().map(String::as_str));
     Regex::new(&format!(
-        r"(?m)\b(?:fn|struct|enum|union|trait|type|const|static|let|var|def|class|interface|function\*?|func(?:\s*\([^)]*\))?|macro_rules!)\s+(?:r#)?(?:{names})\b|^\s*(?:(?:public|private|protected|static|async|override|readonly|get|set)\s+)*(?:{names})\s*(?:[(<=]|:)"
+        r"(?m)\b(?:fn|struct|enum|union|trait|type|const|static|let|var|def|class|interface|function\*?|func(?:\s*\([^)]*\))?|macro_rules!)\s+(?:r#)?{names}|(?:^|[{{}};,)])\s*(?:(?:public|private|protected|static|async|override|readonly|get|set)\s+)*\*?{names}\s*(?:[(<=]|:)"
     ))
     .map_err(|err| CoreError::Validation(format!("cannot search these names: {err}")))
 }
@@ -1010,8 +1060,7 @@ impl Workspace {
     /// Definitions and uses of `names` in one pass over the files that
     /// contain any of them.
     fn occurrences(&self, names: &HashSet<&str>) -> CoreResult<(Vec<Definition>, Vec<Occurrence>)> {
-        let escaped: Vec<String> = names.iter().map(|name| regex::escape(name)).collect();
-        let word = Regex::new(&format!(r"\b(?:{})\b", escaped.join("|")))
+        let word = Regex::new(&whole_words(names.iter().copied()))
             .map_err(|err| CoreError::Validation(format!("cannot search these names: {err}")))?;
         let scans = in_parallel(&self.files, |file| {
             if !word.is_match(&file.text) {
@@ -1046,7 +1095,11 @@ impl Workspace {
             Some((file, symbol)) if is_searchable(file) => (Some(file), symbol),
             _ => (None, query),
         };
-        let symbol = symbol.trim().trim_end_matches("()").replace('.', "::");
+        let symbol = symbol
+            .trim()
+            .trim_end_matches("()")
+            .replace('.', "::")
+            .replace("r#", "");
         let name = symbol.rsplit("::").next().unwrap_or_default().to_string();
         if name.is_empty()
             || !name
@@ -1211,22 +1264,23 @@ impl Workspace {
     /// Returns an error if the names of the changed symbols cannot be
     /// searched.
     pub fn impact(&self, before: &BTreeMap<String, Option<String>>) -> CoreResult<Vec<Change>> {
-        let mut changes: Vec<(ChangeKind, Definition)> = Vec::new();
+        let mut changes: Vec<(ChangeKind, Definition, String)> = Vec::new();
         for (path, old) in before {
             let old = declared_text(path, old.as_deref());
             let new = declared_text(path, self.source(path));
             changes.extend(compare(&old, &new));
         }
-        let names: HashSet<&str> = changes.iter().map(|(_, d)| d.name.as_str()).collect();
+        let mut changes = pair_moves(changes);
+        changes.sort_by(|a, b| (&a.1.file, a.1.line).cmp(&(&b.1.file, b.1.line)));
+        let names: HashSet<&str> = changes.iter().map(|(_, d, _)| d.name.as_str()).collect();
         if names.is_empty() {
             return Ok(Vec::new());
         }
         let (definitions, occurrences) = self.occurrences(&names)?;
-        let defined: HashSet<&str> = definitions.iter().map(|d| d.name.as_str()).collect();
         let touched: Vec<(String, usize, usize)> = changes
             .iter()
-            .filter(|(kind, _)| *kind != ChangeKind::Removed)
-            .map(|(_, d)| (d.file.clone(), d.start_line, d.end_line))
+            .filter(|(kind, _, _)| *kind != ChangeKind::Removed)
+            .map(|(_, d, _)| (d.file.clone(), d.start_line, d.end_line))
             .collect();
         let is_touched = |site: &UseSite| {
             touched
@@ -1235,10 +1289,17 @@ impl Workspace {
         };
         Ok(changes
             .iter()
-            // A symbol moved to another file is still there for its callers.
-            .filter(|(kind, d)| *kind != ChangeKind::Removed || !defined.contains(d.name.as_str()))
-            .map(|(kind, d)| {
-                let mine = || occurrences.iter().filter(|found| found.can_be(d));
+            .map(|(kind, d, _)| {
+                // A use of a removed symbol may mean another one like it.
+                let others: Vec<&Definition> = definitions
+                    .iter()
+                    .filter(|other| *kind == ChangeKind::Removed && identity(other) == identity(d))
+                    .collect();
+                let mine = || {
+                    occurrences.iter().filter(|found| {
+                        found.can_be(d) && !others.iter().any(|other| found.can_be(other))
+                    })
+                };
                 let breaks_callers = matches!(kind, ChangeKind::Signature | ChangeKind::Removed);
                 Change {
                     kind: *kind,
@@ -1302,7 +1363,7 @@ fn declared_text(path: &str, source: Option<&str>) -> Declarations {
         }
         // The members of a type report their own changes.
         let text = if matches!(definition.kind, "class" | "trait") {
-            definition.signature.clone()
+            format!("{} {}", definition.full_signature, definition.fields)
         } else {
             let (start, end) = definition.span;
             source.get(start..end).unwrap_or_default().to_string()
@@ -1315,40 +1376,88 @@ fn declared_text(path: &str, source: Option<&str>) -> Declarations {
     found
 }
 
-fn compare(old: &Declarations, new: &Declarations) -> Vec<(ChangeKind, Definition)> {
+/// What makes a symbol the same one in another file or module.
+fn identity(definition: &Definition) -> (Option<&str>, &str, &str) {
+    (
+        definition.container.as_deref(),
+        &definition.name,
+        definition.kind,
+    )
+}
+
+/// How a declaration that is still there changed.
+fn change_of(old: &[&Definition], new: &Definition) -> ChangeKind {
+    let same_signature = old.iter().any(|d| d.full_signature == new.full_signature);
+    // Fields and variants are the contract of a type.
+    let is_shape = matches!(
+        new.kind,
+        "struct" | "enum" | "union" | "interface" | "type" | "class" | "trait"
+    );
+    if same_signature && !is_shape {
+        ChangeKind::Body
+    } else {
+        ChangeKind::Signature
+    }
+}
+
+type Edit = (ChangeKind, Definition, String);
+
+/// A symbol removed from one file and added to another moved: it only counts
+/// when its text changed on the way.
+fn pair_moves(edits: Vec<Edit>) -> Vec<Edit> {
+    let (removed, mut rest): (Vec<Edit>, Vec<Edit>) = edits
+        .into_iter()
+        .partition(|(kind, _, _)| *kind == ChangeKind::Removed);
+    for (kind, old, text) in removed {
+        let target = rest.iter().position(|(kind, new, _)| {
+            *kind == ChangeKind::Added && new.file != old.file && identity(new) == identity(&old)
+        });
+        match target {
+            Some(at) if rest[at].2 == text => {
+                rest.remove(at);
+            }
+            Some(at) => rest[at].0 = change_of(&[&old], &rest[at].1),
+            None => rest.push((kind, old, text)),
+        }
+    }
+    rest
+}
+
+fn compare(old: &Declarations, new: &Declarations) -> Vec<Edit> {
     let keys: BTreeSet<_> = old.keys().chain(new.keys()).collect();
     let mut changes = Vec::new();
+    let all = |kind: ChangeKind, declared: &[(Definition, String)]| -> Vec<Edit> {
+        declared
+            .iter()
+            .map(|(d, text)| (kind, d.clone(), text.clone()))
+            .collect()
+    };
     for key in keys {
         match (old.get(key), new.get(key)) {
-            (Some(old), None) => {
-                changes.extend(old.iter().map(|(d, _)| (ChangeKind::Removed, d.clone())));
-            }
-            (None, Some(new)) => {
-                changes.extend(new.iter().map(|(d, _)| (ChangeKind::Added, d.clone())));
-            }
+            (Some(old), None) => changes.extend(all(ChangeKind::Removed, old)),
+            (None, Some(new)) => changes.extend(all(ChangeKind::Added, new)),
             (Some(old), Some(new)) => {
-                for (definition, text) in new {
-                    if old.iter().any(|(_, before)| before == text) {
-                        continue;
-                    }
-                    let same_signature =
-                        old.iter().any(|(d, _)| d.signature == definition.signature);
-                    // Fields and variants are the contract of a type.
-                    let is_shape = matches!(
-                        definition.kind,
-                        "struct" | "enum" | "union" | "interface" | "type"
-                    );
-                    let kind = if same_signature && !is_shape {
-                        ChangeKind::Body
-                    } else {
-                        ChangeKind::Signature
-                    };
-                    changes.push((kind, definition.clone()));
+                let before: Vec<&Definition> = old.iter().map(|(d, _)| d).collect();
+                // An overload that is gone breaks the callers that used it.
+                let lost = old.len() > new.len();
+                let mut edited: Vec<&(Definition, String)> = new
+                    .iter()
+                    .filter(|(_, text)| !old.iter().any(|(_, before)| before == text))
+                    .collect();
+                if lost && edited.is_empty() {
+                    edited.extend(new.last());
                 }
+                changes.extend(edited.into_iter().map(|(definition, text)| {
+                    let kind = if lost {
+                        ChangeKind::Signature
+                    } else {
+                        change_of(&before, definition)
+                    };
+                    (kind, definition.clone(), text.clone())
+                }));
             }
             (None, None) => {}
         }
     }
-    changes.sort_by(|a, b| (&a.1.file, a.1.line).cmp(&(&b.1.file, b.1.line)));
     changes
 }

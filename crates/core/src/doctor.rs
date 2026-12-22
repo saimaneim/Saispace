@@ -67,16 +67,12 @@ async fn migrations_check(db: &Db) -> Check {
         .count();
     let newest_known = crate::db::migrations::SCHEMA_VERSION;
     let newer = applied.iter().any(|version| *version > newest_known);
-    let usable = db
-        .migration_state()
-        .await
-        .is_ok_and(|state| state.is_newer_but_usable());
-    let ahead = newer && !usable;
+    let verified = db.pending_migrations(None).await;
     check(
         "migrations",
-        pending == 0 && !ahead,
-        if ahead {
-            "written by a newer saispace: run sai upgrade".to_string()
+        pending == 0 && verified.is_ok(),
+        if let Err(err) = verified {
+            err.to_string()
         } else if newer {
             "written by a newer saispace, still compatible".to_string()
         } else if pending == 0 {

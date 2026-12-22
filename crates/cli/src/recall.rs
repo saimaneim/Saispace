@@ -369,6 +369,23 @@ fn reads_code(command: &str) -> bool {
     })
 }
 
+/// Creates the marker; `false` when it exists or cannot be written, so a hint
+/// that would repeat is not shown at all.
+fn claim(marker: &Path) -> bool {
+    let Some(dir) = marker.parent() else {
+        return false;
+    };
+    if fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    prune_old_markers(dir);
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(marker)
+        .is_ok()
+}
+
 fn code_hint(payload: &HookPayload) {
     // Antigravity replaces the tool's output with what the hook returns.
     if payload.event() != "PostToolUse" || payload.dialect() == Dialect::Antigravity {
@@ -381,11 +398,9 @@ fn code_hint(payload: &HookPayload) {
     let Some(marker) = session_marker_path_in(HINTED_DIR, session) else {
         return;
     };
-    if !has_database || marker.exists() || !reads_code(command) {
-        return;
+    if has_database && !marker.exists() && reads_code(command) && claim(&marker) {
+        print_context(payload, CODE_HINT);
     }
-    append_marker_lines(&marker, ["code".to_string()]);
-    print_context(payload, CODE_HINT);
 }
 
 /// Hands `context` to the agent in the shape its hook reads.

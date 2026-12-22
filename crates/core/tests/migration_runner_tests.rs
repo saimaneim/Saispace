@@ -181,6 +181,10 @@ async fn a_newer_schema_aborts_with_an_actionable_message() {
     assert!(message.contains("sai upgrade"));
 }
 
+fn last_breaking() -> i64 {
+    *migrations::BREAKING.last().expect("one breaking migration")
+}
+
 async fn record_future_migration(db: &Db, compatible_since: i64) {
     for sql in [
         format!(
@@ -206,10 +210,10 @@ async fn a_newer_schema_that_only_added_stays_usable() {
     let db = Db::connect_in_memory().await.expect("db");
     db.migrate().await.expect("migrate");
     let state = db.migration_state().await.expect("state");
-    assert_eq!(state.compatible_since, migrations::COMPATIBLE_SINCE);
+    assert_eq!(state.compatible_since, last_breaking());
     assert!(!state.is_newer_but_usable());
 
-    record_future_migration(&db, migrations::COMPATIBLE_SINCE).await;
+    record_future_migration(&db, last_breaking()).await;
 
     let report = db.migrate_to(None).await.expect("still opens");
     assert_eq!(report.applied, [] as [i64; 0]);
@@ -231,10 +235,26 @@ async fn a_newer_schema_that_broke_older_binaries_is_rejected() {
     assert!(err.to_string().contains("sai upgrade"));
 }
 
+#[tokio::test]
+async fn a_database_migrated_before_the_mark_existed_gets_it() {
+    let db = Db::connect_in_memory().await.expect("db");
+    db.migrate().await.expect("migrate");
+    sqlx::raw_sql("PRAGMA user_version = 0")
+        .execute(db.pool())
+        .await
+        .expect("as an earlier build left it");
+    db.migrate().await.expect("nothing pending");
+    let state = db.migration_state().await.expect("state");
+    assert_eq!(state.compatible_since, last_breaking());
+}
+
 #[test]
-fn the_compatibility_mark_is_a_known_migration_and_survives_as_a_date() {
-    assert!(migrations::versions().contains(&migrations::COMPATIBLE_SINCE));
-    assert_eq!(migrations::COMPATIBLE_SINCE % 1_000_000, 0);
+fn breaking_migrations_are_known_and_survive_as_a_date() {
+    assert!(migrations::BREAKING.is_sorted());
+    for version in migrations::BREAKING {
+        assert!(migrations::versions().contains(version));
+        assert_eq!(version % 1_000_000, 0);
+    }
 }
 
 #[tokio::test]

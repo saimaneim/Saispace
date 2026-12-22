@@ -20,11 +20,11 @@ pub const LEGACY_MIGRATIONS_TABLE: &str = "_sqlx_migrations";
 /// stable ordering without renaming files that sqlx already applied.
 pub const SCHEMA_VERSION: i64 = 20_261_222_000_000;
 
-/// Newest migration that a binary without it cannot live with. Raise it to the
-/// version of a new migration only when that one renames, drops or tightens
-/// something an earlier binary uses. A migration that only adds leaves it as it
-/// is, and programs of different versions keep sharing the database.
-pub const COMPATIBLE_SINCE: i64 = 20_261_222_000_000;
+/// Migrations that a binary without them cannot live with. Add a new one only
+/// when it renames, drops or tightens something an earlier binary uses. One
+/// that only adds stays out, and programs of different versions keep sharing
+/// the database. The marker did not exist before the first of this list.
+pub const BREAKING: &[i64] = &[20_261_222_000_000];
 
 /// `PRAGMA user_version` holds 32 bits: only the date of the version is kept.
 const VERSION_TO_DATE: i64 = 1_000_000;
@@ -479,6 +479,42 @@ async fn sync_legacy(pool: &SqlitePool, state: &MigrationState) -> CoreResult<()
     Ok(())
 }
 
+async fn mark_compatible_since(
+    connection: &mut sqlx::SqliteConnection,
+    version: i64,
+) -> CoreResult<()> {
+    let date = version / VERSION_TO_DATE;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("PRAGMA user_version = {date}")))
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
+/// Marks a database whose breaking migrations were applied by a binary that
+/// did not know the mark.
+async fn backfill_mark(pool: &SqlitePool, state: &MigrationState) -> CoreResult<()> {
+    let Some(expected) = BREAKING
+        .iter()
+        .copied()
+        .rfind(|version| state.applied.iter().any(|row| row.version == *version))
+    else {
+        return Ok(());
+    };
+    if state.compatible_since >= expected {
+        return Ok(());
+    }
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let date: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&mut *tx)
+        .await?;
+    // A newer binary may have raised it meanwhile.
+    if date * VERSION_TO_DATE < expected {
+        mark_compatible_since(&mut tx, expected).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Applies one migration in its own transaction. Returns `false` when another
 /// process recorded it first: the caller's view of what was pending is older
 /// than the database, and replaying the SQL could touch tables a later
@@ -498,13 +534,10 @@ async fn apply_one(pool: &SqlitePool, migration: &Migration) -> CoreResult<bool>
     }
 
     sqlx::raw_sql(migration.sql).execute(&mut *tx).await?;
-    if migration.version == COMPATIBLE_SINCE {
+    if BREAKING.contains(&migration.version) {
         // In the same transaction: an older binary must never see this change
         // without the mark that tells it to stop.
-        let date = COMPATIBLE_SINCE / VERSION_TO_DATE;
-        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("PRAGMA user_version = {date}")))
-            .execute(&mut *tx)
-            .await?;
+        mark_compatible_since(&mut tx, migration.version).await?;
     }
 
     sqlx::query(
@@ -573,6 +606,7 @@ pub async fn migrate(pool: &SqlitePool, target: Option<i64>) -> CoreResult<Migra
     let after = inspect(pool).await?;
     verify_state(&after)?;
     sync_legacy(pool, &after).await?;
+    backfill_mark(pool, &after).await?;
 
     Ok(MigrationReport {
         current: after.current(),

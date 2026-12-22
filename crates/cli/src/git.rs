@@ -26,7 +26,16 @@ pub fn changed_files(root: &Path) -> CliResult<Option<Vec<String>>> {
     else {
         return Ok(None);
     };
-    let tracked = match listed(root, &["diff", "-z", "--name-only", "--relative", "HEAD"])? {
+    // A rename counts as both files: the old one lost what it declared.
+    let changed = [
+        "diff",
+        "-z",
+        "--name-only",
+        "--no-renames",
+        "--relative",
+        "HEAD",
+    ];
+    let tracked = match listed(root, &changed)? {
         Some(changed) => changed,
         None => listed(root, &["ls-files", "-z", "--cached"])?.unwrap_or_default(),
     };

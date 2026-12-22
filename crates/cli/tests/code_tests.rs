@@ -145,3 +145,79 @@ fn json_carries_the_source_and_every_use() {
             .contains("amount")
     );
 }
+
+#[test]
+fn a_rename_that_drops_a_function_names_its_callers() {
+    let repo = repository();
+    let root = repo.path();
+    let pay = root.join("src/pay.rs");
+    let source = fs::read_to_string(&pay).expect("read");
+    let kept = (0..20).fold(String::new(), |kept, n| {
+        kept + &format!("pub fn kept_{n}() -> u32 {{\n    {n}\n}}\n")
+    });
+    fs::write(&pay, format!("{source}{kept}")).expect("write");
+    git(root, &["commit", "-q", "-am", "more"]);
+    git(root, &["mv", "src/pay.rs", "src/billing.rs"]);
+    fs::write(root.join("src/billing.rs"), kept).expect("write");
+
+    let shown = text(&sai(root, root, &["code", "--changed"]));
+    assert!(shown.contains("Removed (1)"), "{shown}");
+    assert!(shown.contains("still used src/shop.rs:2"), "{shown}");
+    assert!(!shown.contains("kept_"), "{shown}");
+}
+
+#[test]
+fn a_latin1_python_file_has_an_outline_and_no_phantom_edits() {
+    let repo = repository();
+    let root = repo.path();
+    let latin1 = b"# -*- coding: latin-1 -*-\ndef caf\xe9():\n    return '\xe9'\n";
+    fs::write(root.join("menu.py"), latin1).expect("write");
+    let outline = sai(root, root, &["code", "menu.py"]);
+    assert!(text(&outline).contains("def caf\u{e9}()"), "{outline:?}");
+
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "-m", "menu"]);
+    let mut edited = latin1.to_vec();
+    edited.extend_from_slice(b"\ndef added():\n    pass\n");
+    fs::write(root.join("menu.py"), edited).expect("write");
+    let shown = text(&sai(root, root, &["code", "--changed"]));
+    assert!(shown.contains("Added (1)"), "{shown}");
+    assert!(!shown.contains("caf\u{e9}"), "{shown}");
+}
+
+#[test]
+fn an_absolute_path_with_a_line_finds_its_symbol() {
+    let repo = repository();
+    let root = repo.path().canonicalize().expect("root");
+    let query = format!("{}:2", root.join("src").join("shop.rs").display());
+    let shown = text(&sai(&root, &root, &["code", &query]));
+    assert!(shown.contains("src/shop.rs:1-3 checkout"), "{shown}");
+}
+
+#[test]
+fn a_lesson_anchored_to_the_file_comes_before_newer_mentions() {
+    let repo = repository();
+    let root = repo.path();
+    let save = |args: &[&str]| {
+        let saved = sai(root, root, &[&["memory", "save"], args].concat());
+        assert!(saved.status.success(), "{saved:?}");
+    };
+    save(&[
+        "--title",
+        "Anchored one",
+        "--content",
+        "x",
+        "--file",
+        "src/pay.rs",
+    ]);
+    for n in 0..5 {
+        save(&[
+            "--title",
+            &format!("Mention {n}"),
+            "--content",
+            "charge_card",
+        ]);
+    }
+    let shown = text(&sai(root, root, &["code", "charge_card"]));
+    assert!(shown.contains("Anchored one"), "{shown}");
+}

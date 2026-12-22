@@ -242,3 +242,133 @@ fn broken_and_ignored_files_do_not_stop_an_answer() {
             .all(|site| !site.file.contains("generated"))
     );
 }
+
+#[test]
+fn raw_identifiers_and_dollar_names_are_found() {
+    let rust = [(
+        "src/a.rs",
+        "pub fn r#type() {}\npub fn go() {\n    r#type();\n}\n",
+    )];
+    for query in ["type", "r#type"] {
+        let lens = lens(&rust, query);
+        assert_eq!(lens.definitions.len(), 1, "{query}");
+        assert_eq!(places(&lens.uses), ["src/a.rs:3"], "{query}");
+    }
+    let web = [(
+        "a.js",
+        "export function $refund() {}\nexport function pay$() {\n  $refund();\n}\n",
+    )];
+    assert_eq!(places(&lens(&web, "$refund").uses), ["a.js:3"]);
+    assert_eq!(lens(&web, "pay$").depends_on[0].name, "$refund");
+}
+
+#[test]
+fn a_method_declared_on_the_line_of_its_class_is_a_dependency() {
+    let files = [
+        ("store.ts", "export class Store { refund() {} }\n"),
+        (
+            "shop.ts",
+            "export function checkout(store: Store) {\n  store.refund();\n}\n",
+        ),
+    ];
+    let names: Vec<String> = lens(&files, "checkout")
+        .depends_on
+        .into_iter()
+        .map(|d| d.qualified)
+        .collect();
+    assert!(names.contains(&"Store::refund".to_string()), "{names:?}");
+}
+
+#[test]
+fn a_removed_method_is_reported_although_another_type_has_that_name() {
+    let types = "pub struct Db;\npub struct Cache;\n";
+    let cache = "impl Cache {\n    pub fn refund() {}\n}\n";
+    let caller = ("src/b.rs", "pub fn b() {\n    Db::refund();\n}\n");
+    let before = format!("{types}{cache}impl Db {{\n    pub fn refund() {{}}\n}}\n");
+    let after = format!("{types}{cache}");
+    let changes = impact(
+        &[("src/a.rs", &before), caller],
+        &[("src/a.rs", &after), caller],
+    );
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].kind, ChangeKind::Removed);
+    assert_eq!(places(&changes[0].untouched_uses), ["src/b.rs:2"]);
+}
+
+#[test]
+fn a_moved_symbol_only_counts_when_it_changed_on_the_way() {
+    let caller = ("src/c.rs", "pub fn c() {\n    pay(1);\n}\n");
+    let before = [
+        ("src/a.rs", "pub fn pay(n: u32) {}\n"),
+        ("src/b.rs", ""),
+        caller,
+    ];
+    let moved = [
+        ("src/a.rs", ""),
+        ("src/b.rs", "pub fn pay(n: u32) {}\n"),
+        caller,
+    ];
+    assert_eq!(impact(&before, &moved), []);
+
+    let edited = [
+        ("src/a.rs", ""),
+        ("src/b.rs", "pub fn pay(n: u64) {}\n"),
+        caller,
+    ];
+    let changes = impact(&before, &edited);
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].kind, ChangeKind::Signature);
+    assert_eq!(places(&changes[0].untouched_uses), ["src/c.rs:2"]);
+}
+
+#[test]
+fn the_fields_of_a_class_are_its_shape_and_its_methods_are_not() {
+    let kinds = |before: &str, after: &str| -> Vec<(String, ChangeKind)> {
+        impact(&[("box.ts", before)], &[("box.ts", after)])
+            .into_iter()
+            .map(|change| (change.definition.qualified, change.kind))
+            .collect()
+    };
+    let class = "class Box {\n  value: number = 1;\n  open() {}\n}\n";
+    assert_eq!(
+        kinds(
+            class,
+            "class Box {\n  value: string = \"\";\n  open() {}\n}\n"
+        ),
+        [("Box".to_string(), ChangeKind::Signature)]
+    );
+    assert_eq!(
+        kinds(
+            class,
+            "class Box {\n  // Kept.\n  value: number = 1;\n  open() { this.value; }\n}\n"
+        ),
+        [("Box::open".to_string(), ChangeKind::Body)]
+    );
+}
+
+#[test]
+fn a_deleted_overload_changes_the_signature() {
+    let body = "export function pay(n: any) {}\n";
+    let number = "export function pay(n: number): void;\n";
+    let text = "export function pay(n: string): void;\n";
+    let changes = impact(
+        &[("pay.ts", &format!("{number}{text}{body}"))],
+        &[("pay.ts", &format!("{number}{body}"))],
+    );
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].kind, ChangeKind::Signature);
+}
+
+#[test]
+fn a_change_past_the_display_limit_is_still_a_signature_change() {
+    let signature = |last: &str| {
+        let many: Vec<String> = (0..30).map(|n| format!("argument_{n}: u32")).collect();
+        format!("pub fn pay({}, last: {last}) {{}}\n", many.join(", "))
+    };
+    let changes = impact(
+        &[("src/a.rs", &signature("u32"))],
+        &[("src/a.rs", &signature("u64"))],
+    );
+    assert_eq!(changes[0].kind, ChangeKind::Signature);
+    assert!(changes[0].definition.signature.chars().count() <= 160);
+}

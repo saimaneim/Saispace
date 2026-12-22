@@ -4,6 +4,7 @@
 
 use crate::style::{bold, dim, heading, yellow};
 use crate::{CliError, CliResult};
+use saispace_core::anchor::decode_source;
 use saispace_core::code::{Change, ChangeKind, Definition, Lens, UseSite, Workspace, outline};
 use saispace_core::db::memory_anchors::repo_root;
 use saispace_core::{Db, default_db_path, short_id};
@@ -84,7 +85,8 @@ pub fn run(args: &CodeArgs) -> CliResult<ExitCode> {
             (Target::Position(path, line), Some(workspace)) => workspace.lens_at(path, *line)?,
             (Target::Symbol(query), Some(workspace)) => workspace.lens(query)?,
             (Target::Outline(path), _) => {
-                let source = std::fs::read_to_string(root.join(path))?;
+                let source = decode_source(path, &std::fs::read(root.join(path))?)
+                    .ok_or_else(|| CliError::Usage(format!("{path}: unknown text encoding")))?;
                 let symbols: Vec<Definition> = outline(path, &source)?
                     .into_iter()
                     .filter(|definition| !definition.local)
@@ -147,9 +149,12 @@ fn target(root: &Path, cwd: &Path, query: &str) -> Target {
     if let Some(path) = relative_file(root, cwd, query) {
         return Target::Outline(path);
     }
-    if let Some((path, rest)) = query.split_once(':')
-        && let Some(path) = relative_file(root, cwd, path)
-    {
+    // The first colon that ends a file name: `C:\src\pay.rs:2` has another.
+    let position = query.match_indices(':').find_map(|(at, _)| {
+        let path = relative_file(root, cwd, &query[..at])?;
+        Some((path, &query[at + 1..]))
+    });
+    if let Some((path, rest)) = position {
         // `file:line:column`, as compilers print it.
         let line = rest.split(':').next().and_then(|line| line.parse().ok());
         return match line {
@@ -354,7 +359,8 @@ fn committed(root: &Path, path: &str) -> CliResult<Option<String>> {
     Ok(output
         .status
         .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).into_owned()))
+        .then(|| decode_source(path, &output.stdout))
+        .flatten())
 }
 
 fn changed(root: &Path, json: bool) -> CliResult<ExitCode> {
