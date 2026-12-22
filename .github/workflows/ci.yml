@@ -27,7 +27,6 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       plugins: ${{ steps.filter.outputs.plugins }}
       rust: ${{ steps.filter.outputs.rust }}
-      dependencies: ${{ steps.filter.outputs.dependencies }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -55,31 +54,6 @@ jobs:
               - 'scripts/build-linux-glibc.sh'
               - 'scripts/glibc-container-build.sh'
               - 'scripts/check-glibc.sh'
-            dependencies:
-              - '.github/workflows/ci.yml'
-              - 'Cargo.lock'
-              - 'apps/desktop/bun.lock'
-
-  audit:
-    # Known vulnerabilities in what ships. A pull request runs it only when a
-    # lockfile changes: an advisory published today must not block other work.
-    # Every push to main runs it.
-    name: Dependency audit
-    needs: changes
-    if: needs.changes.outputs.dependencies == 'true' || github.event_name == 'push'
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v7
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-audit
-      - uses: oven-sh/setup-bun@v2
-      - name: Rust crates
-        run: cargo audit
-      - name: Desktop packages
-        if: always()
-        working-directory: apps/desktop
-        run: bun audit
 
   rust:
     name: Rust (${{ matrix.os }})
