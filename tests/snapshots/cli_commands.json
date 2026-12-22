@@ -1007,6 +1007,28 @@
     ]
   },
   {
+    "command": "sai kpi lessons",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "json",
+        "long": "json",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
     "command": "sai kpi snapshot",
     "aliases": [],
     "hidden": false,
@@ -3248,6 +3270,43 @@
         "possible_values": [],
         "hidden": false
       },
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "command": "sai setup shell",
+    "aliases": [],
+    "hidden": false,
+    "args": [
       {
         "id": "uninstall",
         "long": "uninstall",

@@ -266,7 +266,7 @@
           ]
         },
         "triggers": {
-          "description": "Exact error lines or `env:<host>` bring the lesson back; `cmd:<regex>` and `seen:<field>@<tool>` stop the mistaken call. Replaces the list.",
+          "description": "Exact error lines, or `env:<host>`, that bring the lesson back. Replaces the list.",
           "type": [
             "array",
             "null"

@@ -5,8 +5,10 @@
 //! `cmd:<regex>` trigger is checked against a shell command before it runs,
 //! so a known mistake is stopped instead of explained after it failed.
 
+use crate::db::kpi_lessons::LessonRecord;
 use crate::memory_render::excerpt;
 use crate::models::Memory;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 /// Hosts an `env:` trigger can name.
@@ -121,9 +123,6 @@ pub fn normalize_trigger(raw: &str) -> Result<String, String> {
     if let Some(regex) = raw.trim().strip_prefix("cmd:") {
         return normalize_guard(regex.trim());
     }
-    if let Some(spec) = raw.trim().strip_prefix("seen:") {
-        return normalize_seen_guard(spec.trim());
-    }
     let pattern = normalize_text(raw);
     if let Some(host) = pattern.strip_prefix("env:") {
         let host = host.trim();
@@ -168,62 +167,30 @@ fn normalize_guard(regex: &str) -> Result<String, String> {
     Ok(format!("cmd:{regex}"))
 }
 
-/// `seen:<field>@<tool regex>` keeps its regex verbatim, like a command guard.
-fn normalize_seen_guard(spec: &str) -> Result<String, String> {
-    let usage = || format!("guard 'seen:{spec}' must look like seen:taskIds@background_wait");
-    let (field, tool) = spec.split_once('@').ok_or_else(usage)?;
-    let field_ok = (1..=64).contains(&field.len())
-        && field.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-    if !field_ok || tool.is_empty() || spec.chars().count() > MAX_TRIGGER_CHARS {
-        return Err(usage());
-    }
-    regex::Regex::new(tool)
-        .map_err(|e| format!("guard 'seen:{spec}' has an invalid tool regex: {e}"))?;
-    Ok(format!("seen:{field}@{tool}"))
-}
-
-/// The values of a `seen:` guard's field in this call that no earlier tool
-/// result or message showed: identifiers the agent made up. Empty when the
-/// trigger is not a `seen:` guard or does not name this tool.
-#[must_use]
-pub fn unseen_values(
-    pattern: &str,
-    tool_name: &str,
-    tool_input: &serde_json::Value,
-    seen: impl Fn(&str) -> bool,
-) -> Vec<String> {
-    let Some((field, tool)) = pattern
-        .strip_prefix("seen:")
-        .and_then(|spec| spec.split_once('@'))
-    else {
-        return Vec::new();
-    };
-    if !regex::Regex::new(tool).is_ok_and(|re| re.is_match(tool_name)) {
-        return Vec::new();
-    }
-    let values: Vec<&str> = match tool_input.get(field) {
-        Some(serde_json::Value::String(value)) => vec![value.as_str()],
-        Some(serde_json::Value::Array(items)) => {
-            items.iter().filter_map(serde_json::Value::as_str).collect()
-        }
-        _ => Vec::new(),
-    };
-    values
-        .into_iter()
-        .map(str::trim)
-        .filter(|value| !value.is_empty() && !seen(value))
-        .map(str::to_string)
-        .collect()
-}
-
-/// Whether a `cmd:` trigger matches a shell command about to run. Any other
-/// trigger never guards, and a guard never fires on tool output.
+/// Whether a `cmd:` trigger matches a shell command about to run. The match has
+/// to start in the command's code: a commit message or a script in a heredoc
+/// that mentions the mistake does not make it. Any other trigger never guards,
+/// and a guard never fires on tool output.
 #[must_use]
 pub fn guard_fires(pattern: &str, command: &str) -> bool {
-    pattern
+    let Some(regex) = pattern
         .strip_prefix("cmd:")
         .and_then(|regex| regex::Regex::new(regex).ok())
-        .is_some_and(|regex| regex.is_match(command))
+    else {
+        return false;
+    };
+    if !regex.is_match(command) {
+        return false;
+    }
+    let text = crate::shell::text_spans(command);
+    let mut from = 0;
+    while let Some(hit) = regex.find_at(command, from) {
+        match text.iter().find(|span| span.contains(&hit.start())) {
+            Some(span) => from = span.end,
+            None => return true,
+        }
+    }
+    false
 }
 
 /// Normalizes, dedupes and caps a trigger list.
@@ -250,7 +217,7 @@ pub fn normalize_triggers<S: AsRef<str>>(raw: &[S]) -> Result<Vec<String>, Strin
 /// and output) or one of the detected hosts.
 #[must_use]
 pub fn trigger_fires(pattern: &str, haystack: &str, hosts: &[&str]) -> bool {
-    if is_guard(pattern) {
+    if pattern.starts_with("cmd:") {
         return false;
     }
     match pattern.strip_prefix("env:") {
@@ -278,21 +245,29 @@ pub fn lesson_text(content: &str, max: usize) -> String {
     excerpt(lesson, max)
 }
 
-/// Context handed to the agent right after a tool call whose input or output
-/// matched a lesson.
+/// Context handed to the agent right after a tool call whose output matched a
+/// lesson. A lesson whose record shows that it does not hold says so: another
+/// reminder will not help, fixing the cause will.
 #[must_use]
-pub fn render_recall(hits: &[Memory]) -> String {
+pub fn render_recall(hits: &[Memory], records: &BTreeMap<String, LessonRecord>) -> String {
     let mut out = String::from(
         "saispace: this happened before. Apply the saved lesson before retrying or asking the user for help:\n",
     );
     for m in hits {
+        let id = crate::short_id(m.id);
         let _ = writeln!(
             out,
-            "- {} [{}]: {}",
+            "- {} [{id}]: {}",
             excerpt(&m.title, 90),
-            crate::short_id(m.id),
             lesson_text(&m.content, 400)
         );
+        if let Some(record) = records.get(&id).filter(|record| record.does_not_hold()) {
+            let _ = writeln!(
+                out,
+                "  The lesson is not enough: the error came back in {} of the {} sessions that saw it. Also fix its cause (config, alias, script) or tell the user what to change.",
+                record.came_back, record.sessions
+            );
+        }
     }
     out.push_str(
         "If the lesson no longer applies or was wrong, fix it under the same topic_key instead of ignoring it.",
@@ -300,7 +275,7 @@ pub fn render_recall(hits: &[Memory]) -> String {
     out
 }
 
-/// Opens every guard's deny reason, so a transcript can tell a call saispace
+/// Opens a guard's deny reason, so a transcript can tell a call saispace
 /// stopped on purpose from a tool that failed.
 pub const GUARD_MARK: &str = "saispace guard:";
 
@@ -308,14 +283,9 @@ pub const GUARD_MARK: &str = "saispace guard:";
 /// already saved, so it is neither a failure to learn from nor a repeat.
 #[must_use]
 pub fn is_guard_denial(text: &str) -> bool {
-    text.contains(GUARD_MARK)
-}
-
-/// Whether a trigger stops a call before it runs (`cmd:` or `seen:`) instead
-/// of recalling a lesson after it.
-#[must_use]
-pub fn is_guard(pattern: &str) -> bool {
-    pattern.starts_with("cmd:") || pattern.starts_with("seen:")
+    text.lines()
+        .next()
+        .is_some_and(|first| first.contains(GUARD_MARK))
 }
 
 /// Short, stable fingerprint of a shell command, so a session can recognise
@@ -331,32 +301,9 @@ pub fn command_fingerprint(command: &str) -> String {
 /// is the fix, so the agent can rewrite the command and run it again.
 #[must_use]
 pub fn render_guard(hits: &[Memory]) -> String {
-    render_guard_with(
-        "saispace guard: this command repeats a known mistake. Rewrite it with the saved fix and run it again:",
-        hits,
-    )
-}
-
-/// Reason handed to the agent when a `seen:` guard stops a call: the values
-/// never showed up in the session, so they were most likely made up.
-#[must_use]
-pub fn render_unseen_guard(field: &str, values: &[String], hits: &[Memory]) -> String {
-    let shown: Vec<String> = values
-        .iter()
-        .take(3)
-        .map(|v| format!("`{}`", excerpt(v, 60)))
-        .collect();
-    render_guard_with(
-        &format!(
-            "saispace guard: no earlier tool result in this session shows {} for `{field}`: it looks made up. Use a value a tool returned:",
-            shown.join(", ")
-        ),
-        hits,
-    )
-}
-
-fn render_guard_with(headline: &str, hits: &[Memory]) -> String {
-    let mut out = format!("{headline}\n");
+    let mut out = format!(
+        "{GUARD_MARK} this command repeats a known mistake. Rewrite it with the saved fix and run it again:\n"
+    );
     for m in hits {
         let _ = writeln!(
             out,
@@ -366,7 +313,7 @@ fn render_guard_with(headline: &str, hits: &[Memory]) -> String {
             lesson_text(&m.content, 400)
         );
     }
-    out.push_str("If this exact call is intended, send it again unchanged: it will go through.");
+    out.push_str("If this exact command is intended, send it again unchanged: it will go through.");
     out
 }
 
@@ -487,6 +434,13 @@ mod tests {
         assert!(guard_fires(&guard, r#"pkill -f "vite dev""#));
         assert!(!guard_fires(&guard, r#"pkill -f "[v]ite dev""#));
         assert!(!guard_fires("exit code 144", "pkill -f vite"));
+        assert!(!guard_fires(
+            &guard,
+            "git commit -m 'drop pkill -f vite' # pkill -f vite"
+        ));
+        assert!(!guard_fires(&guard, "cat > n.md <<'E'\npkill -f vite\nE"));
+        assert!(guard_fires(&guard, "echo 'pkill -f vite'; pkill -f vite"));
+        assert!(guard_fires(&guard, "ssh host 'pkill -f vite'"));
         assert!(!trigger_fires(&guard, "pkill -f vite", &[]));
         assert_eq!(
             command_fingerprint("pkill -f vite"),
@@ -495,37 +449,6 @@ mod tests {
         assert_ne!(
             command_fingerprint("pkill -f vite"),
             command_fingerprint("pkill -f node")
-        );
-    }
-
-    #[test]
-    fn seen_guards_name_a_field_and_a_tool() {
-        let guard = normalize_trigger(" seen:taskIds@t3_background_wait ").expect("guard");
-        assert_eq!(guard, "seen:taskIds@t3_background_wait");
-        assert!(normalize_trigger("seen:taskIds").is_err());
-        assert!(normalize_trigger("seen:task ids@wait").is_err());
-        assert!(normalize_trigger("seen:id@(unclosed").is_err());
-        assert!(is_guard(&guard) && !trigger_fires(&guard, "taskids", &[]));
-
-        let input = serde_json::json!({ "taskIds": ["b6s3e2235", "made-up-1"] });
-        let known = |value: &str| value == "b6s3e2235";
-        let tool = "mcp__t3-code__t3_background_wait";
-        assert_eq!(
-            unseen_values(&guard, tool, &input, known),
-            vec!["made-up-1"]
-        );
-        assert_eq!(
-            unseen_values(&guard, "mcp__other__tool", &input, known),
-            Vec::<String>::new()
-        );
-        assert_eq!(
-            unseen_values("cmd:pkill", tool, &input, known),
-            Vec::<String>::new()
-        );
-        let one = serde_json::json!({ "taskIds": "b6s3e2235" });
-        assert_eq!(
-            unseen_values(&guard, tool, &one, known),
-            Vec::<String>::new()
         );
     }
 
@@ -552,7 +475,7 @@ mod tests {
     #[test]
     fn signature_drops_volatile_parts() {
         assert_eq!(
-            error_signature("root@2.57.90.104: Permission denied (publickey).").as_deref(),
+            error_signature("root@203.0.113.7: Permission denied (publickey).").as_deref(),
             Some("permission denied (publickey)")
         );
         assert_eq!(

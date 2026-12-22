@@ -36,7 +36,7 @@ pub enum MemoryCommand {
         #[arg(help = "Global memory, not tied to the project", long)]
         global: bool,
         #[arg(
-            help = "Trigger that recalls it on its own: the error text (\"exit code 144\"), env:t3code / env:opencode, cmd:<regex> to stop a matching shell command, or seen:<field>@<tool> to stop a made-up tool argument. Repeatable",
+            help = "Trigger that recalls it on its own: the error text (\"exit code 144\"), env:t3code / env:opencode, or cmd:<regex> to stop a matching shell command. Repeatable",
             long = "trigger"
         )]
         triggers: Vec<String>,
@@ -101,7 +101,7 @@ pub enum MemoryCommand {
         #[arg(long)]
         topic: Option<String>,
         #[arg(
-            help = "Replace the triggers (error text, env:<host>, cmd:<regex> or seen:<field>@<tool>). Repeatable",
+            help = "Replace the triggers (error text, env:<host> or cmd:<regex>). Repeatable",
             long = "trigger"
         )]
         triggers: Vec<String>,
@@ -369,6 +369,7 @@ const STDIN_TIMEOUT: Duration = Duration::from_secs(1);
 
 struct HookInput {
     source: Option<String>,
+    session: Option<String>,
     cwd: Option<PathBuf>,
     /// Each agent reads the index in its own shape (plain text, JSON envelope).
     dialect: crate::nudge::Dialect,
@@ -420,8 +421,13 @@ fn read_hook_input() -> Option<HookInput> {
             crate::nudge::Dialect::Claude
         }
     });
+    let session = value
+        .get("session_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
     Some(HookInput {
         source,
+        session,
         cwd,
         dialect,
     })
@@ -1211,6 +1217,9 @@ async fn context(
         return Ok(());
     }
     let is_compact = source.as_deref() == Some("compact");
+    if is_compact && let Some(session) = hook.as_ref().and_then(|h| h.session.as_deref()) {
+        crate::recall::forget_shown(session);
+    }
     let project = match hook.as_ref().and_then(|h| h.cwd.clone()) {
         Some(cwd) => current_project_at(db, false, cwd).await?,
         None => current_project(db, false).await?,

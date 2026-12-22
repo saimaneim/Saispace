@@ -120,7 +120,12 @@ fn find_block(text: &str, starts: &[&str], end: &str) -> Option<(usize, usize)> 
         .min_by_key(|(a, _)| *a)
 }
 
-fn with_marked_block(text: &str, starts: &[&str], end: &str, body: Option<&str>) -> String {
+pub(crate) fn with_marked_block(
+    text: &str,
+    starts: &[&str],
+    end: &str,
+    body: Option<&str>,
+) -> String {
     let start = starts[0];
     let markers = find_block(text, starts, end);
     if let (Some((a, b)), Some(body)) = (markers, body) {
@@ -168,7 +173,7 @@ pub enum Outcome {
     Foreign,
 }
 
-fn read_or_empty(path: &Path) -> CliResult<String> {
+pub(crate) fn read_or_empty(path: &Path) -> CliResult<String> {
     match fs::read_to_string(path) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
         other => Ok(other?),
