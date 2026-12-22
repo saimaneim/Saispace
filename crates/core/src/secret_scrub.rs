@@ -1,60 +1,80 @@
 //! Redacts credentials before text reaches the `memories` table (and its FTS
 //! index). Known token shapes are always redacted; `NAME=value` is redacted
-//! when `NAME` is a secret stored in the vault or looks like a credential.
+//! when `NAME` looks like a credential.
+//!
+//! One case is left alone on purpose: `--password word`, where a plain word
+//! after a space reads the same as prose about the flag.
 
-use regex::Regex;
+use regex::{Captures, Regex};
 use std::sync::LazyLock;
 
 pub const REDACTED: &str = "[REDACTED]";
 
-static TOKEN_SHAPES: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(concat!(
-        r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)",
-        r"|\b(?:sk-ant-|sk-proj-|sk-)[A-Za-z0-9_\-]{20,}",
-        r"|\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{40,}",
-        r"|\bglpat-[A-Za-z0-9_\-]{20,}",
-        r"|\bxox[abprs]-[A-Za-z0-9-]{10,}",
-        r"|\bxapp-[A-Za-z0-9-]{20,}|\bhooks\.slack\.com/services/[A-Za-z0-9/]{20,}",
-        r"|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",
-        r"|\bAIza[0-9A-Za-z_\-]{35}|\bGOCSPX-[0-9A-Za-z_\-]{20,}",
-        r"|\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{20,}|\bwhsec_[0-9A-Za-z]{20,}",
-        r"|\bnpm_[A-Za-z0-9]{36}|\bpypi-[A-Za-z0-9_\-]{40,}|\bhf_[A-Za-z0-9]{30,}",
-        r"|\bsbp_[a-f0-9]{40}|\b[0-9]{8,10}:[A-Za-z0-9_\-]{35}\b",
-        r"|\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}",
-        r"|\b[a-z][a-z0-9+.\-]*://[^\s:/@]*:[^\s@/]{3,}@",
-    ))
-    .ok()
-});
+/// A shorter value is not worth a guess.
+const MIN_SHORT_CHARS: usize = 4;
+/// From here on, any value of a credential is redacted.
+const MIN_VALUE_CHARS: usize = 8;
 
-/// `KEY=value`, `KEY: value` or `"KEY": "value"`, single quotes included;
-/// group 1 is the key, group 2 the value.
-static ASSIGNMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r#"(?i)["']?\b([A-Z][A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_KEY)|[A-Z][A-Z0-9_]{2,})["']?\s*[:=]\s*["']?([^\s"'`,;]{8,})"#)
-        .ok()
-});
+/// What code writes where a password goes.
+const NOT_A_VALUE: &[&str] = &[
+    "bool", "bytes", "char", "empty", "false", "none", "null", "optional", "required", "string",
+    "text", "true", "varchar",
+];
 
-static CREDENTIAL_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?i)(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_KEY|ACCESS_KEY)$").ok()
-});
+struct Patterns {
+    tokens: Regex,
+    /// `KEY=value`, `KEY: value` or `"KEY": "value"`, for keys that end like a
+    /// credential: group 1 is the key and 2 the separator.
+    assignment: Regex,
+    /// `Authorization: Bearer <token>`; group 1 is what stays.
+    bearer: Regex,
+    /// `--password value`; group 1 is the name and 2 the separator.
+    flag: Regex,
+    password_name: Regex,
+}
 
-/// `Authorization: Bearer <token>`; group 1 is what stays.
-static BEARER: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?i)\b(bearer\s+)([A-Za-z0-9._~+/\-]{16,}=*)").ok());
+/// A value in double quotes, in single quotes or bare: groups 3, 4 and 5.
+const VALUE: &str = r#"(?:"([^"\n]+)"|'([^'\n]+)'|["']?([^\s"'`,;]+))"#;
 
-/// `--password value`; group 1 is what stays. The value needs a digit, so
-/// prose about a flag is kept.
-static FLAG: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(
-        r#"(?i)(--(?:[a-z]+-)*(?:password|passwd|secret|token|api-?key)[ =]["']?)([^\s"'`,;]{8,})"#,
-    )
-    .ok()
-});
+impl Patterns {
+    fn compile() -> Option<Self> {
+        let assignment = concat!(
+            r"(?i)\b([A-Z0-9_]*(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|API_?KEY|PRIVATE_KEY",
+            r"|ACCESS_KEY|(?:DB|SQL|USER|ROOT|ADMIN|SMTP|MAIL|FTP|SSH|SUDO|REDIS|MONGO|AUTH)_?PASS))",
+            r#"["']?\s*([:=])\s*"#
+        );
+        let flag = r"(?i)--(?:[a-z]+-)*(password|passwd|passphrase|secret|token|api-?key)([ =])";
+        Some(Self {
+            tokens: Regex::new(TOKEN_SHAPES).ok()?,
+            assignment: Regex::new(&format!("{assignment}{VALUE}")).ok()?,
+            bearer: Regex::new(r"(?i)\b(bearer\s+)([A-Za-z0-9._~+/\-]{16,}=*)").ok()?,
+            flag: Regex::new(&format!("{flag}{VALUE}")).ok()?,
+            password_name: Regex::new(r"(?i)(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|_?PASS)$").ok()?,
+        })
+    }
+}
 
-/// `KEY=value` of any length, so a short secret is still found by
-/// [`has_credential_assignment`] even when [`scrub`] leaves it alone.
-static ANY_ASSIGNMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r#"(?i)["']?\b([A-Z_][A-Z0-9_]*)["']?\s*[:=]\s*["']?([^\s"'`,;]+)"#).ok()
-});
+const TOKEN_SHAPES: &str = concat!(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)",
+    r"|\b(?:sk-ant-|sk-proj-|sk-)[A-Za-z0-9_\-]{20,}",
+    r"|\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{40,}",
+    r"|\bglpat-[A-Za-z0-9_\-]{20,}",
+    r"|\bxox[abprs]-[A-Za-z0-9-]{10,}",
+    r"|\bxapp-[A-Za-z0-9-]{20,}|\bhooks\.slack\.com/services/[A-Za-z0-9/]{20,}",
+    r"|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",
+    r"|\bAIza[0-9A-Za-z_\-]{35}|\bGOCSPX-[0-9A-Za-z_\-]{20,}",
+    r"|\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{20,}|\bwhsec_[0-9A-Za-z]{20,}",
+    r"|\bnpm_[A-Za-z0-9]{36}|\bpypi-[A-Za-z0-9_\-]{40,}|\bhf_[A-Za-z0-9]{30,}",
+    r"|\bsbp_[a-f0-9]{40}|\b[0-9]{8,10}:[A-Za-z0-9_\-]{35}\b",
+    r"|\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}",
+    r"|\bSG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43}|\bSK[0-9a-f]{32}\b",
+    r"|\bdo[opr]_v1_[a-f0-9]{64}",
+    r"|\b[MNO][A-Za-z0-9_\-]{23,27}\.[A-Za-z0-9_\-]{6}\.[A-Za-z0-9_\-]{27,}",
+    r"|\bdiscord(?:app)?\.com/api/webhooks/[0-9]{17,20}/[A-Za-z0-9_\-]{60,}",
+    r"|\b[a-z][a-z0-9+.\-]*://[^\s:/@]*:[^\s@/]{3,}@",
+);
+
+static PATTERNS: LazyLock<Option<Patterns>> = LazyLock::new(Patterns::compile);
 
 /// Placeholders people write in docs; never worth redacting.
 fn is_placeholder(value: &str) -> bool {
@@ -65,22 +85,115 @@ fn is_placeholder(value: &str) -> bool {
         || value.starts_with('<')
 }
 
+fn has_digit(value: &str) -> bool {
+    value.contains(|c: char| c.is_ascii_digit())
+}
+
+/// A short value only a password would have: `hunter2`, `p@ss`, `1234`.
+fn looks_chosen(value: &str) -> bool {
+    value.chars().count() >= MIN_SHORT_CHARS
+        && !value.contains(['(', ')', '[', ']', '{', '}'])
+        && value.contains(|c: char| c.is_ascii_digit() || "@!#%^&*?".contains(c))
+}
+
+/// One match of [`Patterns::assignment`] or [`Patterns::flag`].
+struct Candidate<'t> {
+    name: &'t str,
+    separator: &'t str,
+    value: regex::Match<'t>,
+    quoted: bool,
+}
+
+impl<'t> Candidate<'t> {
+    fn new(caps: &Captures<'t>) -> Option<Self> {
+        let quoted = caps.get(3).or_else(|| caps.get(4));
+        Some(Self {
+            name: caps.get(1)?.as_str(),
+            separator: caps.get(2)?.as_str(),
+            quoted: quoted.is_some(),
+            value: quoted.or_else(|| caps.get(5))?,
+        })
+    }
+
+    fn is_set(&self) -> bool {
+        let value = self.value.as_str();
+        !is_placeholder(value) && value != REDACTED
+    }
+
+    /// `=` or an environment-style name: a setting, not a sentence.
+    fn is_setting(&self) -> bool {
+        self.separator == "=" || !self.name.contains(|c: char| c.is_ascii_lowercase())
+    }
+
+    fn is_assigned_secret(&self, patterns: &Patterns) -> bool {
+        let value = self.value.as_str();
+        let first = value.split_whitespace().next().unwrap_or_default();
+        if !self.is_set() {
+            return false;
+        }
+        if first.chars().count() >= MIN_VALUE_CHARS {
+            return true;
+        }
+        if !patterns.password_name.is_match(self.name) {
+            return false;
+        }
+        if first.len() < value.trim().len() {
+            return self.is_setting();
+        }
+        let word = value.chars().count() >= MIN_SHORT_CHARS
+            && value.chars().all(char::is_alphabetic)
+            && !NOT_A_VALUE.contains(&value.to_ascii_lowercase().as_str());
+        looks_chosen(value) || (word && self.is_setting())
+    }
+
+    fn is_flag_secret(&self, patterns: &Patterns) -> bool {
+        let value = self.value.as_str();
+        if !self.is_set() || value.starts_with('-') {
+            return false;
+        }
+        if value.chars().count() >= MIN_VALUE_CHARS {
+            return has_digit(value) || self.quoted || self.separator == "=";
+        }
+        patterns.password_name.is_match(self.name) && looks_chosen(value)
+    }
+}
+
+/// Replaces the value of each match that `is_secret`.
+fn redact_values(
+    text: &str,
+    regex: &Regex,
+    count: &mut usize,
+    is_secret: impl Fn(&Candidate) -> bool,
+) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for caps in regex.captures_iter(text) {
+        let Some(found) = Candidate::new(&caps).filter(|c| is_secret(c)) else {
+            continue;
+        };
+        out.push_str(&text[from..found.value.start()]);
+        out.push_str(REDACTED);
+        from = found.value.end();
+        *count += 1;
+    }
+    out.push_str(&text[from..]);
+    out
+}
+
 /// Returns `text` with credentials replaced by [`REDACTED`] and how many were
 /// replaced.
 #[must_use]
 pub fn scrub(text: &str) -> (String, usize) {
-    // The patterns are constants covered by tests; `None` cannot happen.
-    let (Some(token_re), Some(assignment), Some(credential), Some(bearer), Some(flag)) = (
-        TOKEN_SHAPES.as_ref(),
-        ASSIGNMENT.as_ref(),
-        CREDENTIAL_NAME.as_ref(),
-        BEARER.as_ref(),
-        FLAG.as_ref(),
-    ) else {
-        return (text.to_string(), 0);
+    scrub_with(PATTERNS.as_ref(), text)
+}
+
+/// Without patterns nothing can be checked, so nothing is let through.
+fn scrub_with(patterns: Option<&Patterns>, text: &str) -> (String, usize) {
+    let Some(patterns) = patterns else {
+        return (REDACTED.to_string(), 1);
     };
     let mut count = 0;
-    let shaped = token_re.replace_all(text, |caps: &regex::Captures| {
+    let shaped = patterns.tokens.replace_all(text, |caps: &Captures| {
         count += 1;
         let m = &caps[0];
         // Keep the scheme and user of a URL so the note still makes sense.
@@ -90,42 +203,42 @@ pub fn scrub(text: &str) -> (String, usize) {
         }
         REDACTED.to_string()
     });
-    let mut after_prefix = |caps: &regex::Captures| {
-        let value = &caps[2];
-        if is_placeholder(value) || !value.contains(|c: char| c.is_ascii_digit()) {
+    let shaped = patterns.bearer.replace_all(&shaped, |caps: &Captures| {
+        if is_placeholder(&caps[2]) || !has_digit(&caps[2]) {
             return caps[0].to_string();
         }
         count += 1;
         format!("{}{REDACTED}", &caps[1])
-    };
-    let shaped = bearer.replace_all(&shaped, &mut after_prefix);
-    let shaped = flag.replace_all(&shaped, &mut after_prefix);
-    let assigned = assignment.replace_all(&shaped, |caps: &regex::Captures| {
-        let key = &caps[1];
-        let value = &caps[2];
-        if !credential.is_match(key) || is_placeholder(value) || value == REDACTED {
-            return caps[0].to_string();
-        }
-        count += 1;
-        caps[0].replacen(value, REDACTED, 1)
     });
-    (assigned.into_owned(), count)
+    let flags = redact_values(&shaped, &patterns.flag, &mut count, |c| {
+        c.is_flag_secret(patterns)
+    });
+    let assigned = redact_values(&flags, &patterns.assignment, &mut count, |c| {
+        c.is_assigned_secret(patterns)
+    });
+    (assigned, count)
+}
+
+/// Whether `text` holds a token of a known shape. Unlike [`scrub`], it does
+/// not judge names and values, so an error message about a token passes.
+#[must_use]
+pub fn has_known_token(text: &str) -> bool {
+    PATTERNS
+        .as_ref()
+        .is_none_or(|patterns| patterns.tokens.is_match(text))
 }
 
 /// Whether `text` assigns a credential-named key any value, however short.
-/// [`scrub`] only redacts values of 8 characters or more, so a short one
-/// (`password=hunter2`) would otherwise be kept verbatim; callers that
-/// persist text where no redaction follows drop it instead.
+/// [`scrub`] leaves alone a value it cannot tell from code or prose; callers
+/// that persist text where no redaction follows drop it instead.
 #[must_use]
 pub fn has_credential_assignment(text: &str) -> bool {
-    let (Some(assignment), Some(credential)) = (ANY_ASSIGNMENT.as_ref(), CREDENTIAL_NAME.as_ref())
-    else {
-        return false;
-    };
-    assignment.captures_iter(text).any(|caps: regex::Captures| {
-        let key = &caps[1];
-        let value = &caps[2];
-        credential.is_match(key) && !is_placeholder(value) && value != REDACTED
+    PATTERNS.as_ref().is_none_or(|patterns| {
+        patterns
+            .assignment
+            .captures_iter(text)
+            .filter_map(|caps| Candidate::new(&caps))
+            .any(|c| c.is_set())
     })
 }
 
@@ -134,8 +247,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn patterns_compile() {
-        assert!(TOKEN_SHAPES.is_some() && ASSIGNMENT.is_some() && CREDENTIAL_NAME.is_some());
+    fn patterns_compile_and_nothing_passes_without_them() {
+        assert!(Patterns::compile().is_some());
+        let (out, count) = scrub_with(None, "PASSWORD=hunter2secret");
+        assert_eq!((out.as_str(), count), (REDACTED, 1));
+    }
+
+    #[test]
+    fn a_label_in_front_does_not_hide_the_credential() {
+        for (text, kept) in [
+            ("env: PASSWORD=hunter2secret", "env: PASSWORD=[REDACTED]"),
+            ("run=API_KEY=abcd1234efgh", "run=API_KEY=[REDACTED]"),
+        ] {
+            assert_eq!(scrub(text), (kept.to_string(), 1), "{text}");
+            assert!(has_credential_assignment(text), "{text}");
+        }
     }
 
     #[test]
@@ -222,6 +348,82 @@ mod tests {
             "the bearer of-the-certificate-chain signs",
         ] {
             assert_eq!(scrub(text), (text.to_string(), 0));
+        }
+    }
+
+    #[test]
+    fn redacts_passwords_without_digits_short_values_and_phrases() {
+        for (text, kept) in [
+            (
+                "deploy --password=correcthorse now",
+                "deploy --password=[REDACTED] now",
+            ),
+            (
+                "deploy --password 'correct horse' now",
+                "deploy --password '[REDACTED]' now",
+            ),
+            ("login --password hunter2", "login --password [REDACTED]"),
+            ("PASSWORD=hunter2", "PASSWORD=[REDACTED]"),
+            ("db_password: s3cr3t", "db_password: [REDACTED]"),
+            ("DB_PASS=qwerty", "DB_PASS=[REDACTED]"),
+            (r#""passphrase": "blue42""#, r#""passphrase": "[REDACTED]""#),
+            (
+                r#"PASSWORD="correct horse battery staple""#,
+                r#"PASSWORD="[REDACTED]""#,
+            ),
+            (
+                "db_password = 'correct horse battery'",
+                "db_password = '[REDACTED]'",
+            ),
+        ] {
+            assert_eq!(scrub(text), (kept.to_string(), 1), "{text}");
+        }
+    }
+
+    #[test]
+    fn redacts_more_vendor_tokens() {
+        let hex = "0123456789abcdef".repeat(4);
+        let word = "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7";
+        for text in [
+            format!("SG.{}.{word}{}", &word[..22], &word[..16]),
+            format!("SK{}", &hex[..32]),
+            format!("dop_v1_{hex}"),
+            format!("doo_v1_{hex}"),
+            format!("dor_v1_{hex}"),
+            format!("M{}.GaBcDe.{word}", &word[..25]),
+            format!(
+                "https://discord.com/api/webhooks/123456789012345678/{word}{word}{}",
+                &word[..14]
+            ),
+        ] {
+            let (clean, count) = scrub(&format!("sent with {text} yesterday"));
+            assert_eq!(count, 1, "{text} -> {clean}");
+            assert!(!clean.contains(&text[text.len() - 12..]), "{clean}");
+            assert!(clean.ends_with(" yesterday"), "{clean}");
+        }
+    }
+
+    #[test]
+    fn keeps_code_and_prose_that_only_look_like_credentials() {
+        for text in [
+            "max_token=4096 and next_token = null",
+            "interface Login { password: string; token: string }",
+            "def login(password=None, secret=str):",
+            "The form says \"password\": it is required",
+            "password: ask the team lead",
+            "error: unexpected token: found '}'",
+            "SKU0123456789 and SK-1234 are product codes",
+            "Send the SG.report.pdf file and dop_v1_ is the prefix",
+            "use --password carefully, then --token as documented",
+            "run --password-stdin instead",
+            "PASS=3 FAIL=0, bypass=false",
+            "pass --password --verbose1 to see it fail",
+            r#"{"password": "Enter it here"}"#,
+            "password = input()",
+            "com.example.package.module.ClassName.method",
+            "MTIzNDU2.short.value",
+        ] {
+            assert_eq!(scrub(text), (text.to_string(), 0), "{text}");
         }
     }
 }

@@ -2,7 +2,9 @@ use crate::db::Db;
 use crate::db::validation::text_with_limit;
 use crate::error::{CoreError, CoreResult};
 use crate::models::{TechRule, UpsertTechRuleInput};
-use chrono::Utc;
+use crate::secret_scrub::scrub;
+use chrono::{DateTime, Utc};
+use sqlx::SqliteConnection;
 use uuid::Uuid;
 
 pub const MAX_TECHNOLOGY_CHARS: usize = 100;
@@ -12,20 +14,33 @@ pub const MAX_RULE_CHARS: usize = 500;
 const RULE_COLUMNS: &str =
     "id, technology, NULLIF(version_req, '') AS version_req, rule, created_at, updated_at";
 
-impl Db {
-    /// # Errors
-    ///
-    /// Returns an error if the input is invalid or the rule cannot be stored.
-    pub async fn upsert_tech_rule(&self, input: UpsertTechRuleInput) -> CoreResult<TechRule> {
-        let technology =
-            text_with_limit("technology", &input.technology, MAX_TECHNOLOGY_CHARS)?.to_lowercase();
-        let rule = text_with_limit("rule", &input.rule, MAX_RULE_CHARS)?;
-        let version_req = match input.version.as_deref().map(str::trim) {
+/// A rule as it is stored: trimmed, within the limits and without credentials.
+pub(crate) struct CleanRule {
+    pub technology: String,
+    /// Empty when the rule holds for every version.
+    pub version_req: String,
+    pub rule: String,
+}
+
+impl CleanRule {
+    pub(crate) fn new(technology: &str, version: Option<&str>, rule: &str) -> CoreResult<Self> {
+        let version_req = match version.map(str::trim) {
             None | Some("") => String::new(),
             Some(version) => text_with_limit("version", version, MAX_VERSION_CHARS)?,
         };
-        let now = Utc::now();
+        Ok(Self {
+            technology: text_with_limit("technology", technology, MAX_TECHNOLOGY_CHARS)?
+                .to_lowercase(),
+            version_req,
+            rule: text_with_limit("rule", &scrub(rule).0, MAX_RULE_CHARS)?,
+        })
+    }
 
+    pub(crate) async fn upsert(
+        &self,
+        conn: &mut SqliteConnection,
+        updated_at: DateTime<Utc>,
+    ) -> CoreResult<TechRule> {
         let sql = format!(
             r"
             INSERT INTO tech_rules (id, technology, version_req, rule, created_at, updated_at)
@@ -35,15 +50,27 @@ impl Db {
             RETURNING {RULE_COLUMNS}
             "
         );
-        let saved = sqlx::query_as::<_, TechRule>(sqlx::AssertSqlSafe(sql.as_str()))
-            .bind(Uuid::now_v7())
-            .bind(technology)
-            .bind(version_req)
-            .bind(rule)
-            .bind(now)
-            .fetch_one(&self.pool)
-            .await?;
-        Ok(saved)
+        Ok(
+            sqlx::query_as::<_, TechRule>(sqlx::AssertSqlSafe(sql.as_str()))
+                .bind(Uuid::now_v7())
+                .bind(&self.technology)
+                .bind(&self.version_req)
+                .bind(&self.rule)
+                .bind(updated_at)
+                .fetch_one(conn)
+                .await?,
+        )
+    }
+}
+
+impl Db {
+    /// # Errors
+    ///
+    /// Returns an error if the input is invalid or the rule cannot be stored.
+    pub async fn upsert_tech_rule(&self, input: UpsertTechRuleInput) -> CoreResult<TechRule> {
+        let rule = CleanRule::new(&input.technology, input.version.as_deref(), &input.rule)?;
+        rule.upsert(&mut *self.pool.acquire().await?, Utc::now())
+            .await
     }
 
     /// # Errors

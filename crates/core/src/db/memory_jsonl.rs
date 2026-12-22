@@ -3,7 +3,10 @@
 //! exactly what changed. Project memories only; personal ones never leave.
 
 use crate::db::Db;
-use crate::db::memory_merge::{IncomingMemory, merge_incoming};
+use crate::db::memory_merge::{
+    IncomingMemory, IncomingRef, merge_incoming, shared_with_replacement,
+};
+use crate::db::shared_file::{create_dir_inside, write_atomic};
 use crate::error::{CoreError, CoreResult};
 use crate::models::{MemoryKind, Project};
 use chrono::{DateTime, Utc};
@@ -100,9 +103,14 @@ impl Db {
             triggers.entry(id).or_default().push(pattern);
         }
         let mut out = String::new();
+        let rows: Vec<JsonlRow> = rows
+            .into_iter()
+            .filter(|row| include_notes || JsonlMemory::is_curated(row.1))
+            .collect();
+        let shared = shared_with_replacement(rows.iter().map(|row| (row.0, row.8)));
         for (id, kind, title, content, created, updated, topic, pinned, superseded, expires) in rows
         {
-            if !include_notes && !JsonlMemory::is_curated(kind) {
+            if !shared.contains(&id) {
                 continue;
             }
             let line = JsonlMemory {
@@ -173,15 +181,22 @@ impl Db {
         })
     }
 
-    /// Ids in `text` that this database has never seen, so an export never
-    /// replaces a file it cannot fully reproduce.
+    /// Ids in `text` that an import would bring in, so an export never replaces
+    /// a file it cannot fully reproduce.
     ///
     /// # Errors
     ///
     /// Returns an error if the text is invalid or the ids cannot be read.
-    pub async fn jsonl_unknown_ids(&self, text: &str) -> CoreResult<Vec<Uuid>> {
-        let ids: Vec<Uuid> = parse_jsonl(text)?.iter().map(|entry| entry.id).collect();
-        self.unseen_memory_ids(&ids).await
+    pub async fn jsonl_unknown_ids(&self, project_id: Uuid, text: &str) -> CoreResult<Vec<Uuid>> {
+        let rows: Vec<IncomingRef> = parse_jsonl(text)?
+            .iter()
+            .map(|entry| IncomingRef {
+                id: entry.id,
+                superseded_by: entry.superseded_by,
+                expires_at: entry.expires_at,
+            })
+            .collect();
+        self.unseen_memory_ids(project_id, &rows).await
     }
 }
 
@@ -210,12 +225,21 @@ pub fn write_if_changed(path: &Path, text: &str) -> CoreResult<bool> {
         std::fs::create_dir_all(parent)
             .map_err(|e| CoreError::Validation(format!("{}: {e}", parent.display())))?;
     }
-    let tmp = path.with_extension("jsonl.tmp");
-    std::fs::write(&tmp, text)
-        .map_err(|e| CoreError::Validation(format!("{}: {e}", tmp.display())))?;
-    std::fs::rename(&tmp, path)
-        .map_err(|e| CoreError::Validation(format!("{}: {e}", path.display())))?;
+    write_atomic(path, text.as_bytes())?;
     Ok(true)
+}
+
+/// Writes `text` to the project's own file, never through a linked folder.
+///
+/// # Errors
+///
+/// Returns an error if the folder is a link or the file cannot be written.
+pub fn write_project_jsonl(project: &Project, text: &str) -> CoreResult<bool> {
+    let path = jsonl_path(project);
+    if let Some(dir) = path.parent() {
+        create_dir_inside(Path::new(&project.path), dir)?;
+    }
+    write_if_changed(&path, text)
 }
 
 /// The repo file for a project.

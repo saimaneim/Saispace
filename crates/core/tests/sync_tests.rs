@@ -323,7 +323,7 @@ async fn an_export_knows_what_this_machine_never_imported() {
         .expect("save");
     a.sync_export(&pa, &dir).await.expect("export");
     let (b, pb) = db_with_project(tmp.path(), "b.db").await;
-    assert_eq!(b.sync_unseen(&dir).await.expect("unseen"), 1);
+    assert_eq!(b.sync_unseen(&pb, &dir).await.expect("unseen"), 1);
     b.sync_import(&pb, &dir).await.expect("import");
-    assert_eq!(b.sync_unseen(&dir).await.expect("unseen"), 0);
+    assert_eq!(b.sync_unseen(&pb, &dir).await.expect("unseen"), 0);
 }

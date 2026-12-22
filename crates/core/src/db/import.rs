@@ -291,7 +291,7 @@ struct ExistingMemory {
 
 /// Candidate triggers with the ones that carry a credential dropped: an
 /// imported trigger is never a secret lifted from a transcript.
-fn importable_triggers(candidate_triggers: &[String]) -> Vec<String> {
+pub(crate) fn importable_triggers(candidate_triggers: &[String]) -> Vec<String> {
     candidate_triggers
         .iter()
         .filter(|t| scrub(t).1 == 0 && !has_credential_assignment(t))

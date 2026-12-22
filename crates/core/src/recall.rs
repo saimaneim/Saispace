@@ -8,6 +8,7 @@
 use crate::db::kpi_lessons::LessonRecord;
 use crate::memory_render::excerpt;
 use crate::models::Memory;
+use crate::secret_scrub::has_known_token;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -120,6 +121,12 @@ pub fn normalize_text(text: &str) -> String {
 /// Returns a message for an empty, too short or too long pattern, a pattern so
 /// generic it would fire on unrelated failures, or an unknown `env:` host.
 pub fn normalize_trigger(raw: &str) -> Result<String, String> {
+    if has_known_token(raw) {
+        return Err(
+            "a trigger is stored and matched as it is, and this one holds a credential: leave it out"
+                .to_string(),
+        );
+    }
     if let Some(regex) = raw.trim().strip_prefix("cmd:") {
         return normalize_guard(regex.trim());
     }

@@ -4,6 +4,7 @@
 use crate::memory::{current_project, memories};
 use crate::{CliError, CliResult};
 use clap::Subcommand;
+use saispace_core::db::memory_jsonl::{write_if_changed, write_project_jsonl};
 use saispace_core::db::sync::sync_dir;
 use saispace_core::models::{MemoryScope, Project};
 use saispace_core::{Db, default_db_path};
@@ -110,7 +111,11 @@ pub fn sync(cmd: &SyncCommand) -> CliResult<()> {
         match cmd {
             SyncCommand::Export { replace } => {
                 if !replace {
-                    refuse_unseen(db.sync_unseen(&dir).await?, &dir, "sai sync import")?;
+                    refuse_unseen(
+                        db.sync_unseen(&project, &dir).await?,
+                        &dir,
+                        "sai sync import",
+                    )?;
                 }
                 let c = db.sync_export(&project, &dir).await?;
                 crate::out!(
@@ -128,11 +133,15 @@ pub fn sync(cmd: &SyncCommand) -> CliResult<()> {
                     .clone()
                     .unwrap_or_else(|| saispace_core::db::memory_jsonl::jsonl_path(&project));
                 if !replace && let Ok(current) = std::fs::read_to_string(&target) {
-                    let unseen = db.jsonl_unknown_ids(&current).await?.len();
+                    let unseen = db.jsonl_unknown_ids(project.id, &current).await?.len();
                     refuse_unseen(unseen, &target, "sai sync import-jsonl")?;
                 }
                 let lines = text.lines().count();
-                let changed = saispace_core::db::memory_jsonl::write_if_changed(&target, &text)?;
+                let changed = if out.is_some() {
+                    write_if_changed(&target, &text)?
+                } else {
+                    write_project_jsonl(&project, &text)?
+                };
                 crate::out!(
                     "{} · {}{}",
                     target.display(),
