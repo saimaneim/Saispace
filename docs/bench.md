@@ -191,18 +191,18 @@ Auto-generated from the newest `bench/history.jsonl` record; `sai check --fix` k
 <!-- sai:link:bench-docs -->
 | Metric | Value |
 |---|---|
-| `correction_f1` | 0.936 |
-| `correction_precision` | 0.990 |
-| `correction_recall` | 0.888 |
+| `correction_f1` | 0.947 |
+| `correction_precision` | 0.991 |
+| `correction_recall` | 0.906 |
 | `dupes_precision` | 1.000 |
 | `dupes_recall` | 1.000 |
-| `holdout_correction_f1` | 0.652 |
+| `holdout_correction_f1` | 0.681 |
 | `holdout_correction_fpr` | 0.026 |
-| `holdout_correction_precision` | 0.922 |
-| `holdout_correction_recall` | 0.504 |
+| `holdout_correction_precision` | 0.926 |
+| `holdout_correction_recall` | 0.538 |
 | `index_bytes` | 1881.000 |
 | `index_tokens_est` | 471.000 |
-| `mcp_surface_tokens_est` | 1397.000 |
+| `mcp_surface_tokens_est` | 1412.000 |
 | `recall_precision` | 1.000 |
 | `recall_recall` | 1.000 |
 | `search_mrr` | 1.000 |
