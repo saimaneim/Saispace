@@ -170,12 +170,22 @@ impl Db {
         loop {
             let options = file_options(SqliteConnectOptions::new().filename(path));
             let opened = async {
-                let pool = SqlitePoolOptions::new()
-                    .max_connections(5)
-                    .connect_with(options)
-                    .await?;
-                let db = Self { pool };
+                let connect = || {
+                    SqlitePoolOptions::new()
+                        .max_connections(5)
+                        .connect_with(options.clone())
+                };
+                let mut db = Self {
+                    pool: connect().await?,
+                };
                 let report = db.migrate_to(target).await?;
+                // A connection that read the schema before a migration keeps
+                // it until its next query, and preparing an upsert on a
+                // rebuilt index fails on it: start over with fresh ones.
+                if report.schema_changed {
+                    db.pool.close().await;
+                    db.pool = connect().await?;
+                }
                 Ok::<_, CoreError>((db, report))
             }
             .await;

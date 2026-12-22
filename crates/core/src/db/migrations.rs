@@ -125,6 +125,9 @@ pub struct MigrationReport {
     pub current: i64,
     pub applied: Vec<i64>,
     pub adopted: usize,
+    /// The schema moved while this run looked at it, also when another process
+    /// applied the migrations: connections opened before may hold the old one.
+    pub schema_changed: bool,
 }
 
 #[must_use]
@@ -541,6 +544,7 @@ pub async fn migrate(pool: &SqlitePool, target: Option<i64>) -> CoreResult<Migra
 
     Ok(MigrationReport {
         current: after.current(),
+        schema_changed: before.current() != after.current(),
         applied,
         adopted,
     })
