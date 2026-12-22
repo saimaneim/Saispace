@@ -8,7 +8,7 @@ error trigger.
 |---|---|
 | Session starts | Injects the memory index (the project's own memories before global ones), lessons tagged for the active host (`env:<host>`) and lessons recalled three or more times. A resumed or forked session gets nothing: its transcript already holds the index. |
 | User corrects the agent | Nudges the agent to save a `preference` memory. |
-| Shell command matches a `cmd:` guard | Denies the command with the lesson as the reason, so the agent rewrites it before the mistake runs (Claude Code and Codex). Sending the same command again goes through; another command with the same mistake is stopped again, up to three times per session. A command that only quotes the mistake (a commit message, a heredoc written to a file) runs. |
+| Shell command matches a `cmd:` guard | Denies the command with the lesson as the reason, so the agent rewrites it before the mistake runs (Claude Code and Codex). Sending the same command again goes through; another command with the same mistake is stopped again, up to three times per session. A command that only quotes the mistake (a commit message, a heredoc written to a file) runs. A `cmd-warn:` guard, or one that came with a shared repository, lets the command run and adds the lesson once per session. |
 | Tool call matches a trigger | Injects the matching lesson before the retry (once per session, and again after a compaction). A call that succeeded is matched on its stderr only, so reading code or docs that quote an error recalls nothing. |
 | Session ends | Nudges to persist lessons when corrections or repeated errors went unsaved. |
 

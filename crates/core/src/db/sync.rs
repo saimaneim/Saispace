@@ -15,6 +15,7 @@ use crate::db::shared_file::{create_dir_inside, write_atomic};
 use crate::db::tech_rule::CleanRule;
 use crate::error::{CoreError, CoreResult};
 use crate::models::{Memory, MemoryKind, MemoryRelation, Project};
+use crate::recall::shared_guard;
 use chrono::{DateTime, Utc};
 use flate2::Compression;
 use flate2::read::GzDecoder;
@@ -92,6 +93,8 @@ pub struct ImportReport {
     pub skipped: usize,
     pub links: u64,
     pub triggers: u64,
+    /// Of the triggers, command guards, which only warn on this machine.
+    pub guards: u64,
     pub tech_rules: usize,
 }
 
@@ -239,6 +242,10 @@ impl Db {
         .await?
         .into_iter()
         .filter(|t: &SyncTrigger| ids.contains(&t.memory_id))
+        .map(|t| SyncTrigger {
+            pattern: shared_guard(&t.pattern),
+            ..t
+        })
         .collect();
         write_jsonl(&dir.join(MEMORIES), &rows)?;
         write_jsonl(&dir.join(LINKS), &links)?;
@@ -314,6 +321,7 @@ impl Db {
             unchanged: merged.unchanged,
             skipped: merged.skipped,
             triggers: merged.triggers,
+            guards: merged.guards,
             ..ImportReport::default()
         };
         let now = Utc::now();
@@ -346,20 +354,10 @@ impl Db {
                 report.skipped += 1;
                 continue;
             };
-            let local: Option<DateTime<Utc>> = sqlx::query_scalar(
-                "SELECT updated_at FROM tech_rules WHERE technology = ?1 AND version_req = ?2",
-            )
-            .bind(&rule.technology)
-            .bind(&rule.version_req)
-            .fetch_optional(&mut *tx)
-            .await?;
-            if local.is_some_and(|at| at >= r.updated_at) {
-                continue;
-            }
-            // Dated as in the file: stamped with the import time, it would win
-            // over an edit made elsewhere before this import.
-            rule.upsert(&mut tx, r.updated_at).await?;
-            report.tech_rules += 1;
+            let written = rule
+                .upsert_shared(&mut tx, project.id, r.updated_at)
+                .await?;
+            report.tech_rules += usize::from(written);
         }
         tx.commit().await?;
         Ok(report)

@@ -9,6 +9,7 @@ use crate::db::memory_merge::{
 use crate::db::shared_file::{create_dir_inside, write_atomic};
 use crate::error::{CoreError, CoreResult};
 use crate::models::{MemoryKind, Project};
+use crate::recall::shared_guard;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -72,6 +73,8 @@ pub struct JsonlReport {
     pub unchanged: usize,
     /// Left out: empty, repeated, or owned by another project or person.
     pub skipped: usize,
+    /// Command guards added, which only warn on this machine.
+    pub guards: u64,
 }
 
 impl Db {
@@ -100,7 +103,7 @@ impl Db {
                 .fetch_all(self.pool())
                 .await?;
         for (id, pattern) in stored {
-            triggers.entry(id).or_default().push(pattern);
+            triggers.entry(id).or_default().push(shared_guard(&pattern));
         }
         let mut out = String::new();
         let rows: Vec<JsonlRow> = rows
@@ -178,6 +181,7 @@ impl Db {
             updated: merged.updated,
             unchanged: merged.unchanged,
             skipped: merged.skipped,
+            guards: merged.guards,
         })
     }
 

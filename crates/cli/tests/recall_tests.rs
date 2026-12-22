@@ -204,6 +204,46 @@ fn command_guard_denies_each_new_command_that_repeats_a_known_mistake() {
 }
 
 #[test]
+fn a_guard_that_only_warns_lets_the_command_run_and_says_it_once() {
+    let sb = Sandbox::new("guard-warn");
+    let cwd = sb.project().display().to_string();
+    sb.ok(
+        &[
+            "memory",
+            "save",
+            "--global",
+            "--kind",
+            "bugfix",
+            "--title",
+            "git clean removes the env files",
+            "--content",
+            "Learned: run git clean -n first.",
+            "--trigger",
+            r"cmd-warn:\bgit\s+clean",
+        ],
+        &[],
+    );
+    let pre = |session: &str| {
+        serde_json::json!({
+            "hook_event_name": "PreToolUse",
+            "session_id": session,
+            "cwd": cwd,
+            "tool_name": "Bash",
+            "tool_input": { "command": "git clean -fdx" },
+        })
+    };
+    let warned = sb.hook(&pre("s1"));
+    let value: serde_json::Value = serde_json::from_str(warned.trim()).expect("json");
+    let output = &value["hookSpecificOutput"];
+    assert_eq!(output["hookEventName"], "PreToolUse");
+    assert!(output.get("permissionDecision").is_none(), "{warned}");
+    let context = output["additionalContext"].as_str().expect("context");
+    assert!(context.contains("git clean -n first"), "{context}");
+    assert_eq!(sb.hook(&pre("s1")).trim(), "");
+    assert!(sb.hook(&pre("s2")).contains("git clean -n first"));
+}
+
+#[test]
 fn cursor_tool_events_get_additional_context_and_use_workspace_roots() {
     let sb = Sandbox::new("cursor");
     let cwd = sb.project().display().to_string();

@@ -4,13 +4,15 @@
 //! a compaction, which takes it out of the agent's context.
 //!
 //! `PreToolUse`: a shell command that matches a lesson's `cmd:` guard is
-//! denied with the fix, before the known mistake runs.
+//! denied with the fix, before the known mistake runs. A `cmd-warn:` guard
+//! lets it run and hands over the lesson, once per session.
 
 use crate::nudge::{Dialect, HookPayload, append_kpi_event, now_rfc3339, session_marker_path_in};
 use saispace_core::anchor::Lang;
+use saispace_core::models::Memory;
 use saispace_core::recall::{
     MAX_GUARD_DENIALS, MAX_RECALL_HITS, command_fingerprint, detect_hosts, normalize_text,
-    render_guard, render_recall,
+    render_guard, render_recall, render_warning,
 };
 use saispace_core::{
     Db, LessonRecord, MemoryScope, contains_token, default_db_path, kpi_events_path_for,
@@ -339,7 +341,7 @@ pub async fn guard(payload: HookPayload) {
         return;
     };
     let fingerprint = command_fingerprint(command);
-    let (sent_again, found): (Vec<_>, Vec<_>) = found.into_iter().partition(|m| {
+    let (sent_again, stop): (Vec<_>, Vec<_>) = found.stop.into_iter().partition(|m| {
         denials
             .iter()
             .any(|(id, fp)| *id == m.id && *fp == fingerprint)
@@ -348,12 +350,13 @@ pub async fn guard(payload: HookPayload) {
         let ids = sent_again.iter().map(|m| m.id);
         log_lesson_event("guard_override", session, &payload, ids);
     }
-    let hits: Vec<_> = found
+    let hits: Vec<_> = stop
         .into_iter()
         .filter(|m| denials.iter().filter(|(id, _)| *id == m.id).count() < MAX_GUARD_DENIALS)
         .take(MAX_RECALL_HITS)
         .collect();
     if hits.is_empty() {
+        warn(&payload, session, &db, found.warn).await;
         return;
     }
     let ids: Vec<Uuid> = hits.iter().map(|m| m.id).collect();
@@ -371,6 +374,26 @@ pub async fn guard(payload: HookPayload) {
     crate::out!("{output}");
     let _ = db.touch_memories(&ids).await;
     log_lesson_event("guard", session, &payload, ids);
+}
+
+/// Hands over the lessons whose guard only warns and the session has not seen.
+async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Vec<Memory>) {
+    let Some(marker) = session_marker_path_in(RECALLED_DIR, session) else {
+        return;
+    };
+    let already = shown_ids(&marker);
+    let hits: Vec<_> = found
+        .into_iter()
+        .filter(|m| !already.contains(&m.id))
+        .take(MAX_RECALL_HITS)
+        .collect();
+    let ids: Vec<Uuid> = hits.iter().map(|m| m.id).collect();
+    if ids.is_empty() || append_marker_lines(&marker, ids.iter().map(Uuid::to_string)).is_err() {
+        return;
+    }
+    print_context(payload, &render_warning(&hits));
+    let _ = db.touch_memories(&ids).await;
+    log_lesson_event("recall", session, payload, ids);
 }
 
 pub async fn run(payload: HookPayload) {

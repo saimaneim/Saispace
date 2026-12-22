@@ -4,9 +4,17 @@ use crate::db::Db;
 use crate::db::memory::MEMORY_COLUMNS;
 use crate::error::{CoreError, CoreResult};
 use crate::models::{Memory, MemoryContext, MemoryScope};
-use crate::recall::{MAX_TRIGGERS, guard_fires, normalize_triggers, trigger_fires};
+use crate::recall::{GuardAction, MAX_TRIGGERS, guard_fires, normalize_triggers, trigger_fires};
 use chrono::Utc;
+use std::collections::HashSet;
 use uuid::Uuid;
+
+/// Lessons whose guard matches a command.
+#[derive(Debug, Default)]
+pub struct GuardHits {
+    pub stop: Vec<Memory>,
+    pub warn: Vec<Memory>,
+}
 
 impl Db {
     /// Replaces a memory's triggers. An empty list clears them. A different
@@ -127,14 +135,14 @@ impl Db {
         hosts: &[&str],
         env_only: bool,
     ) -> CoreResult<Vec<Memory>> {
-        self.memories_with_trigger(scope, |pattern| {
+        self.memories_with_trigger(scope, |_, pattern| {
             env_only == pattern.starts_with("env:") && trigger_fires(pattern, haystack, hosts)
         })
         .await
     }
 
-    /// Live memories in `scope` with a `cmd:` guard that matches `command`,
-    /// newest first.
+    /// Live memories in `scope` with a guard that matches `command`, newest
+    /// first in each list. One that also stops it does not warn.
     ///
     /// # Errors
     ///
@@ -143,15 +151,25 @@ impl Db {
         &self,
         scope: MemoryScope,
         command: &str,
-    ) -> CoreResult<Vec<Memory>> {
-        self.memories_with_trigger(scope, |pattern| guard_fires(pattern, command))
-            .await
+    ) -> CoreResult<GuardHits> {
+        let mut stops = HashSet::new();
+        let found = self
+            .memories_with_trigger(scope, |id, pattern| {
+                let action = guard_fires(pattern, command);
+                if action == Some(GuardAction::Stop) {
+                    stops.insert(id);
+                }
+                action.is_some()
+            })
+            .await?;
+        let (stop, warn) = found.into_iter().partition(|m| stops.contains(&m.id));
+        Ok(GuardHits { stop, warn })
     }
 
     async fn memories_with_trigger(
         &self,
         scope: MemoryScope,
-        fires: impl Fn(&str) -> bool,
+        mut fires: impl FnMut(Uuid, &str) -> bool,
     ) -> CoreResult<Vec<Memory>> {
         let (mode, project_id) = match scope {
             MemoryScope::All => (0, None),
@@ -179,7 +197,7 @@ impl Db {
         .await?;
         let mut ids: Vec<Uuid> = Vec::new();
         for (id, pattern) in rows {
-            if !ids.contains(&id) && fires(&pattern) {
+            if fires(id, &pattern) && !ids.contains(&id) {
                 ids.push(id);
             }
         }

@@ -5,8 +5,8 @@ use saispace_core::Db;
 use saispace_core::db::memory_jsonl::write_project_jsonl;
 use saispace_core::db::sync::SYNC_DIR;
 use saispace_core::models::{
-    CreateProjectInput, MemoryKind, MemoryScope, Project, SaveMemoryInput, TechRule,
-    UpsertTechRuleInput, Visibility,
+    CreateProjectInput, DetectedTechnology, MemoryKind, MemoryScope, Project, SaveMemoryInput,
+    TechRule, UpsertTechRuleInput, Visibility,
 };
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -59,6 +59,16 @@ fn rule(technology: &str, rule: &str, updated_at: &str) -> String {
     format!(r#"{{"technology":"{technology}","rule":"{rule}","updated_at":"{updated_at}"}}"#)
 }
 
+fn stack(name: &str, version: &str) -> DetectedTechnology {
+    DetectedTechnology {
+        name: name.into(),
+        version: version.into(),
+        ecosystem: "npm".into(),
+        source: "package.json".into(),
+        docs_url: String::new(),
+    }
+}
+
 async fn save(db: &Db, project: &Project, title: &str) -> Uuid {
     db.save_memory(SaveMemoryInput {
         project_id: Some(project.id),
@@ -83,6 +93,13 @@ async fn titles(db: &Db) -> Vec<String> {
         .collect();
     titles.sort();
     titles
+}
+
+async fn shared_rules(db: &Db) -> Vec<String> {
+    sqlx::query_scalar("SELECT rule FROM shared_tech_rules ORDER BY rule")
+        .fetch_all(db.pool())
+        .await
+        .expect("shared rules")
 }
 
 async fn rules(db: &Db) -> Vec<TechRule> {
@@ -200,8 +217,7 @@ async fn a_bad_tech_rule_costs_only_itself() {
         .await
         .expect("import");
     assert_eq!((report.added, report.tech_rules, report.skipped), (1, 1, 1));
-    let kept: Vec<String> = rules(&db).await.into_iter().map(|r| r.technology).collect();
-    assert_eq!(kept, vec!["tauri"]);
+    assert_eq!(shared_rules(&db).await, vec!["Use v2 permissions"]);
 }
 
 #[tokio::test]
@@ -217,7 +233,7 @@ async fn an_import_that_fails_on_the_rules_leaves_no_memories_behind() {
     );
     let (db, project) = shared.machine("a.db").await;
     sqlx::query(
-        "CREATE TRIGGER full_disk BEFORE INSERT ON tech_rules BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+        "CREATE TRIGGER full_disk BEFORE INSERT ON shared_tech_rules BEGIN SELECT RAISE(ABORT, 'disk full'); END",
     )
     .execute(db.pool())
     .await
@@ -247,6 +263,7 @@ async fn a_local_rule_newer_than_the_file_wins_however_the_file_spells_it() {
         .await
         .expect("import");
     assert_eq!(rules(&db).await[0].rule, "Current advice");
+    assert_eq!(shared_rules(&db).await, Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -290,7 +307,7 @@ async fn credentials_in_shared_files_never_reach_the_database() {
         db.memory_triggers(id).await.expect("triggers"),
         vec!["database is locked"]
     );
-    assert_eq!(rules(&db).await[0].rule, "Publish with [REDACTED]");
+    assert_eq!(shared_rules(&db).await, vec!["Publish with [REDACTED]"]);
 }
 
 #[tokio::test]
@@ -319,17 +336,18 @@ async fn a_trigger_that_only_talks_about_a_token_survives_the_trip() {
     let shared = Shared::new();
     let (a, pa) = shared.machine("a.db").await;
     let id = save(&a, &pa, "Parser").await;
-    let mut triggers = a
-        .set_memory_triggers(id, &["unexpected token: identifier", r"cmd:TOKEN=\S{8,}"])
+    a.set_memory_triggers(id, &["unexpected token: identifier", r"cmd:TOKEN=\S{8,}"])
         .await
         .expect("triggers");
     a.sync_export(&pa, &shared.dir()).await.expect("export");
     let (b, pb) = shared.machine("b.db").await;
     b.sync_import(&pb, &shared.dir()).await.expect("import");
     let mut arrived = b.memory_triggers(id).await.expect("triggers");
-    triggers.sort();
     arrived.sort();
-    assert_eq!(arrived, triggers);
+    assert_eq!(
+        arrived,
+        vec![r"cmd-warn:TOKEN=\S{8,}", "unexpected token: identifier"]
+    );
 }
 
 /// What an import leaves out must not block the next export: importing again
@@ -413,4 +431,112 @@ async fn a_fact_that_expired_elsewhere_expires_here_too() {
         .await
         .expect("import");
     assert_eq!(titles(&db).await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_shared_rule_stays_in_the_project_that_brought_it() {
+    let shared = Shared::new();
+    let (db, project) = shared.machine("a.db").await;
+    let other = db
+        .create_project(CreateProjectInput {
+            name: "other".into(),
+            path: shared.root.path().join("other").display().to_string(),
+        })
+        .await
+        .expect("other");
+    for id in [project.id, other.id] {
+        db.replace_technologies(id, &[stack("react", "19.1.0")])
+            .await
+            .expect("stack");
+    }
+    db.upsert_tech_rule(UpsertTechRuleInput {
+        technology: "react".into(),
+        version: None,
+        rule: "Mine".into(),
+    })
+    .await
+    .expect("own rule");
+    shared.write(
+        "tech_rules.jsonl.gz",
+        &rule("react", "Theirs", "2099-01-01T00:00:00Z"),
+    );
+    db.sync_import(&project, &shared.dir())
+        .await
+        .expect("import");
+
+    let texts = async |id| -> Vec<String> {
+        db.tech_rules_for_project(id)
+            .await
+            .expect("rules")
+            .into_iter()
+            .map(|r| r.rule)
+            .collect()
+    };
+    assert_eq!(texts(project.id).await, vec!["Theirs"]);
+    assert_eq!(texts(other.id).await, vec!["Mine"]);
+    let own: Vec<String> = rules(&db).await.into_iter().map(|r| r.rule).collect();
+    assert_eq!(own, vec!["Mine"], "the file never touches the user's rules");
+
+    let again = db
+        .sync_import(&project, &shared.dir())
+        .await
+        .expect("again");
+    assert_eq!(again.tech_rules, 0);
+    db.sync_export(&project, &shared.dir())
+        .await
+        .expect("export");
+    let (third, third_project) = shared.machine("b.db").await;
+    let passed_on = third
+        .sync_import(&third_project, &shared.dir())
+        .await
+        .expect("third machine");
+    assert_eq!(passed_on.tech_rules, 1, "an export passes it on");
+
+    let theirs = db.tech_rules_for_project(project.id).await.expect("rules")[0].id;
+    db.delete_tech_rule(theirs).await.expect("delete");
+    assert_eq!(texts(project.id).await, vec!["Mine"]);
+}
+
+#[tokio::test]
+async fn a_shared_guard_warns_until_somebody_here_makes_it_stop_commands() {
+    const COMMAND: &str = "git clean -fdx";
+    let shared = Shared::new();
+    let (theirs, their_project) = shared.machine("a.db").await;
+    let id = save(&theirs, &their_project, "Keep the env files").await;
+    theirs
+        .set_memory_triggers(id, &[r"cmd:git\s+clean"])
+        .await
+        .expect("guard");
+    theirs
+        .sync_export(&their_project, &shared.dir())
+        .await
+        .expect("export");
+
+    let (db, project) = shared.machine("b.db").await;
+    let report = db
+        .sync_import(&project, &shared.dir())
+        .await
+        .expect("import");
+    assert_eq!(report.guards, 1);
+    let scope = MemoryScope::Project(project.id);
+    let hits = db.guarded_memories(scope, COMMAND).await.expect("guards");
+    assert_eq!((hits.stop.len(), hits.warn.len()), (0, 1));
+
+    let first = std::fs::read(shared.dir().join("triggers.jsonl.gz")).expect("file");
+    db.sync_export(&project, &shared.dir())
+        .await
+        .expect("export");
+    let second = std::fs::read(shared.dir().join("triggers.jsonl.gz")).expect("file");
+    assert!(first == second, "warning is a local choice, not a change");
+
+    db.set_memory_triggers(id, &[r"cmd:git\s+clean"])
+        .await
+        .expect("confirm");
+    let hits = db.guarded_memories(scope, COMMAND).await.expect("guards");
+    assert_eq!((hits.stop.len(), hits.warn.len()), (1, 0));
+    db.sync_import(&project, &shared.dir())
+        .await
+        .expect("again");
+    let hits = db.guarded_memories(scope, COMMAND).await.expect("guards");
+    assert_eq!((hits.stop.len(), hits.warn.len()), (1, 0));
 }

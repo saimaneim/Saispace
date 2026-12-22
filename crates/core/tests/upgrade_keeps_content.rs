@@ -14,6 +14,7 @@ const RELEASES: &[(&str, i64, usize)] = &[
     ("v0_2_2", 20_261_218_000_000, 5),
     ("v0_4_0", 20_261_220_000_000, 9),
     ("v0_5_0", 20_261_221_000_000, 9),
+    ("v0_6_0", 20_261_222_000_000, 9),
 ];
 
 /// Tables with what a person or an agent saved.
@@ -119,11 +120,11 @@ async fn an_upgrade_from_any_release_keeps_every_value() {
     }
 }
 
-/// The newest migration drops an index and then clears repeated topics: a
-/// trigger that refuses that update makes it fail in between.
+/// This migration drops an index and then clears repeated topics: a trigger
+/// that refuses that update makes it fail in between.
 const OBSTACLE: &str = "stopped halfway";
-const NEWEST: i64 = 20_261_222_000_000;
-const SECOND_NEWEST: i64 = 20_261_221_000_000;
+const FAILING: i64 = 20_261_222_000_000;
+const BEFORE_IT: i64 = 20_261_221_000_000;
 
 async fn topic_index(pool: &SqlitePool) -> String {
     sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE name = 'idx_memories_topic'")
@@ -168,8 +169,8 @@ async fn a_migration_that_fails_halfway_changes_nothing_and_can_be_retried() {
 
     let stopped = Db::open_read_only(&path).await.expect("still readable");
     let state = stopped.migration_state().await.expect("state");
-    assert_eq!(state.current(), SECOND_NEWEST, "the ones before it stay");
-    assert!(!state.legacy.contains_key(&NEWEST));
+    assert_eq!(state.current(), BEFORE_IT, "the ones before it stay");
+    assert!(!state.legacy.contains_key(&FAILING));
     assert_eq!(
         state.compatible_since, 0,
         "older binaries can still open it"
@@ -187,11 +188,35 @@ async fn a_migration_that_fails_halfway_changes_nothing_and_can_be_retried() {
         .expect("clear the way");
     raw.pool().close().await;
     let (db, report) = Db::open_with_report(&path, None).await.expect("retry");
-    assert_eq!(report.applied, vec![NEWEST]);
+    let from_there: Vec<i64> = migrations::versions()
+        .into_iter()
+        .filter(|version| *version >= FAILING)
+        .collect();
+    assert_eq!(report.applied, from_there);
     let topics: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM memories WHERE topic_key = 'deploy/order'")
             .fetch_one(db.pool())
             .await
             .expect("topics");
     assert_eq!(topics, 1, "now the migration did its work");
+}
+
+#[tokio::test]
+async fn a_migration_that_can_never_apply_says_so_at_once() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = fixture("v0_2_2", dir.path());
+    let raw = Db::connect(&format!("sqlite://{}", path.display()))
+        .await
+        .expect("raw");
+    sqlx::query("CREATE TABLE shared_tech_rules (id BLOB)")
+        .execute(raw.pool())
+        .await
+        .expect("clash");
+    raw.pool().close().await;
+
+    let started = std::time::Instant::now();
+    let err = Db::open(&path).await.expect_err("the clash is permanent");
+    assert!(err.to_string().contains("already exists"), "{err}");
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(3), "{took:?}");
 }

@@ -71,6 +71,17 @@ fn left_out(n: usize) -> String {
     }
 }
 
+/// A guard of a shared file never stops commands on its own.
+fn note_shared_guards(guards: u64) {
+    if guards > 0 {
+        crate::out!(
+            "{} only {} here. To let one stop commands: sai memory edit <id> --trigger 'cmd:<regex>'",
+            count(guards, "command guard"),
+            if guards == 1 { "warns" } else { "warn" }
+        );
+    }
+}
+
 /// Stops an export that would drop what somebody else saved in the file.
 fn refuse_unseen(unseen: usize, target: &Path, import: &str) -> CliResult<()> {
     if unseen == 0 {
@@ -177,6 +188,7 @@ pub fn sync(cmd: &SyncCommand) -> CliResult<()> {
                     report.unchanged,
                     left_out(report.skipped)
                 );
+                note_shared_guards(report.guards);
             }
             SyncCommand::Import => {
                 if !dir.is_dir() {
@@ -196,6 +208,7 @@ pub fn sync(cmd: &SyncCommand) -> CliResult<()> {
                     count(r.triggers, "trigger"),
                     count(r.tech_rules as u64, "rule")
                 );
+                note_shared_guards(r.guards);
             }
         }
         Ok(())

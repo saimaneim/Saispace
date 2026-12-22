@@ -12,7 +12,7 @@ use crate::db::memory::{MAX_MEMORY_CONTENT_CHARS, MAX_MEMORY_TITLE_CHARS};
 use crate::db::validation::one_line;
 use crate::error::CoreResult;
 use crate::models::{MemoryKind, Visibility};
-use crate::recall::{MAX_TRIGGERS, normalize_triggers};
+use crate::recall::{MAX_TRIGGERS, is_guard, normalize_triggers, shared_guard, warning_guard};
 use crate::secret_scrub::has_known_token;
 use chrono::{DateTime, Utc};
 use sqlx::SqliteConnection;
@@ -47,6 +47,8 @@ pub(crate) struct Merged {
     /// Rows left out: empty, repeated, or owned by another project or person.
     pub skipped: usize,
     pub triggers: u64,
+    /// Of the triggers, command guards.
+    pub guards: u64,
     /// Id in the file -> id here (they differ when matched by topic).
     pub local_ids: HashMap<Uuid, Uuid>,
 }
@@ -229,8 +231,15 @@ async fn overwrite(
     Ok(())
 }
 
-/// Triggers and expiry of a row that was just written.
-async fn write_details(tx: &mut Tx<'_>, id: Uuid, row: &IncomingMemory) -> CoreResult<u64> {
+/// Triggers and expiry of a row that was just written. A command guard only
+/// warns until somebody here makes it stop commands: the file may come from
+/// anyone who can push to the repository.
+async fn write_details(
+    tx: &mut Tx<'_>,
+    id: Uuid,
+    row: &IncomingMemory,
+    merged: &mut Merged,
+) -> CoreResult<()> {
     sqlx::query("DELETE FROM memory_expiry WHERE memory_id = ?1")
         .bind(id)
         .execute(&mut **tx)
@@ -248,7 +257,6 @@ async fn write_details(tx: &mut Tx<'_>, id: Uuid, row: &IncomingMemory) -> CoreR
             .fetch_all(&mut **tx)
             .await?;
     let now = Utc::now();
-    let mut added = 0;
     let mut room = MAX_TRIGGERS.saturating_sub(stored.len());
     for raw in &row.triggers {
         // One bad trigger never costs the memory or its other triggers.
@@ -256,10 +264,11 @@ async fn write_details(tx: &mut Tx<'_>, id: Uuid, row: &IncomingMemory) -> CoreR
             continue;
         };
         for pattern in patterns {
-            if room == 0 || stored.contains(&pattern) {
+            let pattern = warning_guard(&pattern);
+            if room == 0 || stored.contains(&pattern) || stored.contains(&shared_guard(&pattern)) {
                 continue;
             }
-            added += sqlx::query(
+            let added = sqlx::query(
                 "INSERT OR IGNORE INTO memory_triggers (memory_id, pattern, created_at)
                  VALUES (?1, ?2, ?3)",
             )
@@ -269,10 +278,14 @@ async fn write_details(tx: &mut Tx<'_>, id: Uuid, row: &IncomingMemory) -> CoreR
             .execute(&mut **tx)
             .await?
             .rows_affected();
+            merged.triggers += added;
+            if is_guard(&pattern) {
+                merged.guards += added;
+            }
             room -= 1;
         }
     }
-    Ok(added)
+    Ok(())
 }
 
 /// Whether archiving `from` into `to` would leave a loop with no live memory.
@@ -412,7 +425,7 @@ pub(crate) async fn merge_incoming(
             (None, owner) => {
                 let topic = if owner.is_some() { "" } else { topic };
                 insert(tx, project_id, project_name, row, topic).await?;
-                merged.triggers += write_details(tx, row.id, row).await?;
+                write_details(tx, row.id, row, &mut merged).await?;
                 merged.local_ids.insert(row.id, row.id);
                 merged.added += 1;
                 continue;
@@ -428,7 +441,7 @@ pub(crate) async fn merge_incoming(
             continue;
         }
         overwrite(tx, local.id, row, topic).await?;
-        merged.triggers += write_details(tx, local.id, row).await?;
+        write_details(tx, local.id, row, &mut merged).await?;
         merged.updated += 1;
     }
 

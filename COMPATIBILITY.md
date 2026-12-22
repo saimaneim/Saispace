@@ -23,6 +23,7 @@ pattern.
 | 0.4.0 | `20261220000000` | 29 |
 | 0.5.0 | `20261221000000` | 30 |
 | 0.6.0 | `20261222000000` | 31 |
+| next release | `20261223000000` | 32 |
 
 `sai migrate --dry-run` prints the current database version and the pending
 SQL without touching the file; `sai migrate` applies everything, and
@@ -32,8 +33,8 @@ SQL without touching the file; `sai migrate` applies everything, and
 
 - A binary reads and migrates a database created by the **previous minor
   release**. Within 0.1.x, every 0.1.x binary is expected to read a 0.1.x
-  database; upgrade tests cover 0.1.0, 0.2.0, 0.2.2, 0.4.0
-  and 0.5.0.
+  database; upgrade tests cover 0.1.0, 0.2.0, 0.2.2, 0.4.0,
+  0.5.0 and 0.6.0.
 - Migrations are additive: new tables, columns and indexes. Memories are
   never dropped or rewritten. The one exception so far is 0.4.0, which removed
   two retired features with their tables: the plan (goals and tasks) and the

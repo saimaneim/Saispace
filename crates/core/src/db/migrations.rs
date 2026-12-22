@@ -18,7 +18,7 @@ pub const LEGACY_MIGRATIONS_TABLE: &str = "_sqlx_migrations";
 /// Highest schema version this binary knows. The prefix of every migration
 /// file is a timestamp, so the value fits in SQLite's INTEGER and gives a
 /// stable ordering without renaming files that sqlx already applied.
-pub const SCHEMA_VERSION: i64 = 20_261_222_000_000;
+pub const SCHEMA_VERSION: i64 = 20_261_223_000_000;
 
 /// Migrations that a binary without them cannot live with. Add a new one only
 /// when it renames, drops or tightens something an earlier binary uses. One
@@ -98,6 +98,7 @@ embedded![
     (20_261_220_000_000, "20261220000000_drop_secrets.sql"),
     (20_261_221_000_000, "20261221000000_search_keys.sql"),
     (20_261_222_000_000, "20261222000000_topic_per_project.sql"),
+    (20_261_223_000_000, "20261223000000_shared_tech_rules.sql"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -515,13 +516,14 @@ async fn backfill_mark(pool: &SqlitePool, state: &MigrationState) -> CoreResult<
     Ok(())
 }
 
-/// Applies one migration in its own transaction. Returns `false` when another
+/// Applies one migration in its own transaction, with the write lock taken
+/// before looking whether it is needed. Returns `false` when another
 /// process recorded it first: the caller's view of what was pending is older
 /// than the database, and replaying the SQL could touch tables a later
 /// migration already dropped.
 async fn apply_one(pool: &SqlitePool, migration: &Migration) -> CoreResult<bool> {
     let started = Instant::now();
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     let already: Option<i64> =
         sqlx::query_scalar("SELECT version FROM schema_migrations WHERE version = ?1")

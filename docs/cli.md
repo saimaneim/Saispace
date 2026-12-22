@@ -51,6 +51,12 @@ Stopping a command costs the agent the same turn as letting it fail, so keep
 `cmd:` for mistakes that destroy something, take long or fail without an error.
 For the rest, the error text is enough.
 
+`cmd-warn:<regex>` lets the command run and hands the agent the lesson, once
+per session. A guard that arrives with `sai sync import` starts that way,
+because it comes from whoever can push to the repository. To let it stop
+commands on this machine, set it again with
+`sai memory edit <id> --trigger 'cmd:<regex>'`; the choice is not shared.
+
 Saving again with the same `--topic` updates the memory instead of creating a
 duplicate. Mentioning another memory's id or `topic_key` in the content creates
 a link, and only the latest 3 session summaries per project remain active.
@@ -200,7 +206,9 @@ expired. The files are treated as anyone's: credentials in memories and rules
 are redacted, a trigger or topic that carries a known token is dropped, facts already
 expired are left out, and a file that unpacks past the limits (1 MiB a line,
 128 MiB a file) is refused. An import is one transaction, and an export never
-writes through a link found in the repository.
+writes through a link found in the repository. Technology rules that arrive
+this way hold in that project only and never replace the ones you wrote, and
+command guards only warn.
 
 ## Import
 

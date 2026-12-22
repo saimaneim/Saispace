@@ -61,6 +61,47 @@ impl CleanRule {
                 .await?,
         )
     }
+
+    /// Stores a rule that came with the project's repository, unless the
+    /// project already has a newer one. Dated as in the file: stamped with the
+    /// import time, it would win over an edit made elsewhere before it.
+    pub(crate) async fn upsert_shared(
+        &self,
+        conn: &mut SqliteConnection,
+        project_id: Uuid,
+        updated_at: DateTime<Utc>,
+    ) -> CoreResult<bool> {
+        let own: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT updated_at FROM tech_rules WHERE technology = ?1 AND version_req = ?2",
+        )
+        .bind(&self.technology)
+        .bind(&self.version_req)
+        .fetch_optional(&mut *conn)
+        .await?;
+        if own.is_some_and(|at| at >= updated_at) {
+            return Ok(false);
+        }
+        let written = sqlx::query(
+            r"
+            INSERT INTO shared_tech_rules
+                (id, project_id, technology, version_req, rule, created_at, updated_at)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+            ON CONFLICT (project_id, technology, version_req)
+            DO UPDATE SET rule = excluded.rule, updated_at = excluded.updated_at
+            WHERE excluded.updated_at > shared_tech_rules.updated_at
+            ",
+        )
+        .bind(Uuid::now_v7())
+        .bind(project_id)
+        .bind(&self.technology)
+        .bind(&self.version_req)
+        .bind(&self.rule)
+        .bind(updated_at)
+        .execute(conn)
+        .await?
+        .rows_affected();
+        Ok(written > 0)
+    }
 }
 
 impl Db {
@@ -97,11 +138,18 @@ impl Db {
     ///
     /// Returns an error if the rule does not exist or the delete fails.
     pub async fn delete_tech_rule(&self, id: Uuid) -> CoreResult<()> {
-        let result = sqlx::query("DELETE FROM tech_rules WHERE id = ?1")
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
-        if result.rows_affected() == 0 {
+        let mut deleted = 0;
+        for sql in [
+            "DELETE FROM tech_rules WHERE id = ?1",
+            "DELETE FROM shared_tech_rules WHERE id = ?1",
+        ] {
+            deleted += sqlx::query(sql)
+                .bind(id)
+                .execute(&self.pool)
+                .await?
+                .rows_affected();
+        }
+        if deleted == 0 {
             return Err(CoreError::NotFound {
                 entity: "tech_rule",
                 id,
@@ -110,12 +158,29 @@ impl Db {
         Ok(())
     }
 
+    /// The user's rules and the ones the project's repository brought, for the
+    /// project's stack. When both have one for the same technology and
+    /// version, the newest holds.
+    ///
     /// # Errors
     ///
     /// Returns an error if the stack or its rules cannot be loaded.
     pub async fn tech_rules_for_project(&self, project_id: Uuid) -> CoreResult<Vec<TechRule>> {
         let stack = self.list_technologies(project_id).await?;
-        let rules = self.list_tech_rules(None).await?;
-        Ok(rules.into_iter().filter(|r| r.matches(&stack)).collect())
+        let sql = format!(
+            r"
+            SELECT {RULE_COLUMNS} FROM shared_tech_rules WHERE project_id = ?1
+            UNION ALL
+            SELECT {RULE_COLUMNS} FROM tech_rules
+            ORDER BY technology, version_req, updated_at DESC
+            "
+        );
+        let mut rules = sqlx::query_as::<_, TechRule>(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(project_id)
+            .fetch_all(&self.pool)
+            .await?;
+        rules.dedup_by(|a, b| a.technology == b.technology && a.version_req == b.version_req);
+        rules.retain(|r| r.matches(&stack));
+        Ok(rules)
     }
 }

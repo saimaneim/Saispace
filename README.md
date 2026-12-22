@@ -90,7 +90,7 @@ Run `sai bench` to verify on your hardware. The fixtures live in
 
 ## What it does
 
-- **Trigger-based recall:** memories saved with `--trigger "<error text>"` are injected when a tool output matches, once per session; `env:<host>` memories load only in that host, and a `cmd:<regex>` trigger stops a matching shell command before it runs.
+- **Trigger-based recall:** memories saved with `--trigger "<error text>"` are injected when a tool output matches, once per session; `env:<host>` memories load only in that host, and a `cmd:<regex>` trigger stops a matching shell command before it runs (`cmd-warn:<regex>` only warns).
 - **One call to read code:** `sai code <name>` prints a symbol with its callers, tests, dependencies and saved lessons, instead of a chain of `grep` and `sed`; `sai code --changed` lists the callers an edit left behind. No index to build or keep fresh.
 - **Levers, not suggestions:** repo rules in `.agents/checks/*.toml` run in `sai check` with zero prompt tokens.
 - **Links that never drift:** `.agents/links/*.toml` keeps versions, generated benchmark blocks and docs sets in step, and `sai drift` queues the reviews a change owes.
