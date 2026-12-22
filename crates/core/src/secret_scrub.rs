@@ -1,9 +1,7 @@
 //! Redacts credentials before text reaches the `memories` table (and its FTS
 //! index). Known token shapes are always redacted; `NAME=value` is redacted
-//! when `NAME` looks like a credential.
-//!
-//! One case is left alone on purpose: `--password word`, where a plain word
-//! after a space reads the same as prose about the flag.
+//! when `NAME` looks like a credential. `--password word` is redacted when the
+//! text around it reads as a command and left alone when it reads as prose.
 
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
@@ -19,6 +17,28 @@ const MIN_VALUE_CHARS: usize = 8;
 const NOT_A_VALUE: &[&str] = &[
     "argon2", "base64", "bool", "bytes", "char", "empty", "false", "none", "null", "optional",
     "required", "sha256", "sha512", "string", "text", "true", "varchar",
+];
+
+/// What people write after the name of a flag when they talk about it.
+const FLAG_NOUNS: &[&str] = &[
+    "argument",
+    "field",
+    "flag",
+    "flags",
+    "instead",
+    "option",
+    "options",
+    "parameter",
+    "prompt",
+    "setting",
+    "value",
+    "variable",
+];
+
+/// Words that come before a flag in a sentence, not in a command.
+const PROSE_BEFORE_A_FLAG: &[&str] = &[
+    "a", "and", "avoid", "con", "de", "el", "la", "never", "o", "or", "pass", "passing", "sin",
+    "the", "use", "using", "via", "with", "without", "y", "your",
 ];
 
 struct Patterns {
@@ -178,31 +198,58 @@ impl<'t> Candidate<'t> {
             || (literal && self.is_setting() && value.chars().all(char::is_alphabetic))
     }
 
-    fn is_flag_secret(&self, patterns: &Patterns) -> bool {
+    /// `deploy --password word` ends there or goes on with a flag or a shell
+    /// operator; `mysql -u root --password word shop` comes after another
+    /// flag and its value. In a sentence, words go on both sides.
+    fn is_in_a_command(&self, text: &str, flag: usize) -> bool {
+        let before = text[..flag].rsplit(['\n', '`', '|', ';', '&']).next();
+        let mut words = before.unwrap_or_default().split_whitespace().rev();
+        let previous = words.next().unwrap_or_default();
+        if PROSE_BEFORE_A_FLAG.contains(&previous.to_ascii_lowercase().as_str()) {
+            return false;
+        }
+        let after_a_flag =
+            previous.starts_with('-') || words.next().is_some_and(|w| w.starts_with('-'));
+        let after = text[self.value.end()..].trim_start_matches([' ', '\t']);
+        let ends = after.is_empty()
+            || after.starts_with([
+                '\n', '\r', '-', '|', '&', ';', '<', '>', '`', '\\', '"', '\'',
+            ]);
+        after_a_flag || ends
+    }
+
+    fn is_flag_secret(&self, patterns: &Patterns, text: &str, flag: usize) -> bool {
         let value = self.value.as_str();
         if !self.is_set() || self.is_code_word() || value.starts_with('-') {
             return false;
         }
-        if value.chars().count() >= MIN_VALUE_CHARS {
+        let is_password = patterns.password_name.is_match(self.name);
+        let length = value.chars().count();
+        if self.separator == " " && !self.quoted && value.chars().all(char::is_alphabetic) {
+            return (length >= MIN_VALUE_CHARS || (is_password && length >= MIN_SHORT_CHARS))
+                && !FLAG_NOUNS.contains(&value.to_ascii_lowercase().as_str())
+                && self.is_in_a_command(text, flag);
+        }
+        if length >= MIN_VALUE_CHARS {
             return has_digit(value) || self.quoted || self.separator == "=";
         }
-        patterns.password_name.is_match(self.name)
-            && has_digit(value)
-            && self.is_short_password(value)
+        is_password && has_digit(value) && self.is_short_password(value)
     }
 }
 
-/// Replaces the value of each match that `is_secret`.
+/// Replaces the value of each match that `is_secret`, which also gets where
+/// the match starts.
 fn redact_values(
     text: &str,
     regex: &Regex,
     count: &mut usize,
-    is_secret: impl Fn(&Candidate) -> bool,
+    is_secret: impl Fn(&Candidate, usize) -> bool,
 ) -> String {
     let mut out = String::with_capacity(text.len());
     let mut from = 0;
     for caps in regex.captures_iter(text) {
-        let Some(found) = Candidate::new(&caps).filter(|c| is_secret(c)) else {
+        let start = caps.get(0).map_or(0, |m| m.start());
+        let Some(found) = Candidate::new(&caps).filter(|c| is_secret(c, start)) else {
             continue;
         };
         out.push_str(&text[from..found.value.start()]);
@@ -244,10 +291,10 @@ fn scrub_with(patterns: Option<&Patterns>, text: &str) -> (String, usize) {
         count += 1;
         format!("{}{REDACTED}", &caps[1])
     });
-    let flags = redact_values(&shaped, &patterns.flag, &mut count, |c| {
-        c.is_flag_secret(patterns)
+    let flags = redact_values(&shaped, &patterns.flag, &mut count, |c, start| {
+        c.is_flag_secret(patterns, &shaped, start)
     });
-    let assigned = redact_values(&flags, &patterns.assignment, &mut count, |c| {
+    let assigned = redact_values(&flags, &patterns.assignment, &mut count, |c, _| {
         c.is_assigned_secret(patterns)
     });
     (assigned, count)
@@ -415,6 +462,35 @@ mod tests {
             ),
         ] {
             assert_eq!(scrub(text), (kept.to_string(), 1), "{text}");
+        }
+    }
+
+    #[test]
+    fn redacts_a_plain_word_after_a_flag_only_in_a_command() {
+        for text in [
+            "deploy --password correcthorse",
+            "mysql -u root --password correcthorse shop",
+            "login --user ana --password qwerty --verbose",
+            "run `app --token abcdefghij` first",
+            "docker login --password correcthorse | tee log",
+            "curl --password correcthorse \\\n  https://example.com",
+        ] {
+            let (clean, count) = scrub(text);
+            assert_eq!(count, 1, "{clean}");
+            assert!(
+                !clean.contains("horse") && !clean.contains("qwerty") && !clean.contains("abcdef"),
+                "{clean}"
+            );
+        }
+        for text in [
+            "use --password carefully",
+            "the --password option asks for it",
+            "drop --password altogether, it leaks",
+            "both --user and --password together with a file",
+            "never write --password in a script",
+            "tar --password prompt",
+        ] {
+            assert_eq!(scrub(text), (text.to_string(), 0), "{text}");
         }
     }
 
