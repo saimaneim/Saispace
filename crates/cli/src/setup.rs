@@ -936,13 +936,18 @@ fn plan_install_grouped(path: &Path, hooks: &[(&str, String)]) -> CliResult<Vec<
                 ))
             })?;
         if !event_has_command(groups, command) {
-            groups.push(serde_json::json!({
+            let mut group = serde_json::json!({
                 "hooks": [{
                     "type": "command",
                     "name": "saispace",
                     "command": command,
                 }]
-            }));
+            });
+            // Guards only read shell commands: no process for other tools.
+            if *event == "PreToolUse" {
+                group["matcher"] = Value::String("Bash".to_string());
+            }
+            groups.push(group);
             added.push((*event).to_string());
         }
     }
@@ -1056,13 +1061,19 @@ pub fn plan_uninstall_gemini(config: &Path) -> CliResult<Vec<Step>> {
     )
 }
 
-/// Codex reads Claude's grouped shape from its own `~/.codex/hooks.json`.
+/// Codex reads Claude's grouped shape from its own `~/.codex/hooks.json`. It
+/// has no `PostToolUseFailure`: its `PostToolUse` also runs for a command
+/// that failed.
 ///
 /// # Errors
 ///
 /// Returns an error if `hooks.json` is invalid or cannot be written.
 pub fn plan_install_codex(config: &Path) -> CliResult<Vec<Step>> {
-    plan_install_grouped(&config.join("hooks.json"), &as_installed(CLAUDE_HOOKS))
+    let hooks: Vec<_> = as_installed(CLAUDE_HOOKS)
+        .into_iter()
+        .filter(|(event, _)| *event != "PostToolUseFailure")
+        .collect();
+    plan_install_grouped(&config.join("hooks.json"), &hooks)
 }
 
 /// # Errors
@@ -1941,6 +1952,11 @@ mod tests {
         assert_eq!(
             installed["hooks"]["Stop"][0]["hooks"][0]["command"],
             "sai drift check --changed 1>&2 || true; sai memory nudge 2>/dev/null || true"
+        );
+        assert_eq!(installed["hooks"]["PreToolUse"][0]["matcher"], "Bash");
+        assert!(
+            installed["hooks"].get("PostToolUseFailure").is_none(),
+            "Codex has no PostToolUseFailure event"
         );
         assert!(
             super::plan_install_codex(config)

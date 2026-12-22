@@ -6,9 +6,9 @@ error trigger.
 
 | When | What saispace does |
 |---|---|
-| Session starts | Injects the memory index (the project's own memories before global ones), lessons tagged for the active host (`env:<host>`) and lessons recalled three or more times. A resumed session gets nothing: its transcript already holds the index. |
+| Session starts | Injects the memory index (the project's own memories before global ones), lessons tagged for the active host (`env:<host>`) and lessons recalled three or more times. A resumed or forked session gets nothing: its transcript already holds the index. |
 | User corrects the agent | Nudges the agent to save a `preference` memory. |
-| Shell command matches a `cmd:` guard | Denies the command once per session with the lesson as the reason, so the agent rewrites it before the mistake runs (Claude Code and Codex). Running the same command again in that session goes through. |
+| Shell command matches a `cmd:` guard | Denies the command with the lesson as the reason, so the agent rewrites it before the mistake runs (Claude Code and Codex). Sending the same command again goes through; another command with the same mistake is stopped again, up to three times per session. |
 | Tool call matches a trigger | Injects the matching lesson before the retry (once per session). A call that succeeded is matched on its stderr only, so reading code or docs that quote an error recalls nothing. |
 | Session ends | Nudges to persist lessons when corrections or repeated errors went unsaved. |
 

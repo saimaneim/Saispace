@@ -21,6 +21,9 @@ pub const MAX_TRIGGER_CHARS: usize = 160;
 pub const MIN_GUARD_CHARS: usize = 4;
 /// Recalled lessons per tool call, so one noisy output cannot flood the turn.
 pub const MAX_RECALL_HITS: usize = 2;
+/// Times one guard may stop a session's commands: past that, the agent has
+/// read the fix and a guard that keeps firing is more likely too broad.
+pub const MAX_GUARD_DENIALS: usize = 3;
 
 /// Text that shows up in almost every failure and would recall a lesson for
 /// unrelated errors.
@@ -246,6 +249,15 @@ pub fn render_recall(hits: &[Memory]) -> String {
     out
 }
 
+/// Short, stable fingerprint of a shell command, so a session can recognise
+/// the same command sent again without storing it (it may carry a secret).
+/// Whitespace is collapsed: re-indenting a command does not make it new.
+#[must_use]
+pub fn command_fingerprint(command: &str) -> String {
+    let flat = command.split_whitespace().collect::<Vec<_>>().join(" ");
+    blake3::hash(flat.as_bytes()).to_hex()[..16].to_string()
+}
+
 /// Reason handed to the agent when a command guard stops a call: the lesson
 /// is the fix, so the agent can rewrite the command and run it again.
 #[must_use]
@@ -262,9 +274,7 @@ pub fn render_guard(hits: &[Memory]) -> String {
             lesson_text(&m.content, 400)
         );
     }
-    out.push_str(
-        "The guard stops it once per session: if this exact command is intended, run it again.",
-    );
+    out.push_str("If this exact command is intended, send it again unchanged: it will go through.");
     out
 }
 
@@ -386,6 +396,14 @@ mod tests {
         assert!(!guard_fires(&guard, r#"pkill -f "[v]ite dev""#));
         assert!(!guard_fires("exit code 144", "pkill -f vite"));
         assert!(!trigger_fires(&guard, "pkill -f vite", &[]));
+        assert_eq!(
+            command_fingerprint("pkill -f vite"),
+            command_fingerprint(" pkill  -f\tvite\n")
+        );
+        assert_ne!(
+            command_fingerprint("pkill -f vite"),
+            command_fingerprint("pkill -f node")
+        );
     }
 
     #[test]

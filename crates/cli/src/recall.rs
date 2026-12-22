@@ -3,11 +3,12 @@
 //! agent before it retries. Each lesson shows once per session.
 //!
 //! `PreToolUse`: a shell command that matches a lesson's `cmd:` guard is
-//! denied once per session with the fix, before the known mistake runs.
+//! denied with the fix, before the known mistake runs.
 
 use crate::nudge::{Dialect, HookPayload, append_kpi_event, now_rfc3339, session_marker_path_in};
 use saispace_core::recall::{
-    MAX_RECALL_HITS, detect_hosts, normalize_text, render_guard, render_recall,
+    MAX_GUARD_DENIALS, MAX_RECALL_HITS, command_fingerprint, detect_hosts, normalize_text,
+    render_guard, render_recall,
 };
 use saispace_core::{Db, MemoryScope, default_db_path};
 use serde_json::Value;
@@ -155,16 +156,34 @@ fn shown_ids(path: &PathBuf) -> Vec<Uuid> {
 }
 
 fn remember_shown(path: &PathBuf, ids: &[Uuid]) {
+    append_marker_lines(path, ids.iter().map(Uuid::to_string));
+}
+
+fn append_marker_lines(path: &PathBuf, lines: impl IntoIterator<Item = String>) {
     let Some(dir) = path.parent() else { return };
     if fs::create_dir_all(dir).is_err() {
         return;
     }
     prune_old_markers(dir);
     if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
-        for id in ids {
-            let _ = writeln!(file, "{id}");
+        for line in lines {
+            let _ = writeln!(file, "{line}");
         }
     }
+}
+
+/// The guards a session already raised: one `<memory id> <command fingerprint>`
+/// line per denial (a bare id, from older binaries, counts as a denial too).
+fn guard_denials(path: &PathBuf) -> Vec<(Uuid, String)> {
+    fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let id = Uuid::parse_str(parts.next()?).ok()?;
+            Some((id, parts.next().unwrap_or_default().to_string()))
+        })
+        .collect()
 }
 
 fn prune_old_markers(dir: &std::path::Path) {
@@ -222,8 +241,10 @@ async fn open_project_scope(payload: &HookPayload) -> Option<(Db, MemoryScope)> 
     Some((db, scope))
 }
 
-/// Denies a shell command that matches a lesson's `cmd:` guard, once per
-/// lesson and session: a second identical call is taken as intended.
+/// Denies a shell command that matches a lesson's `cmd:` guard. The same
+/// command sent again is taken as intended and goes through; another command
+/// that repeats the mistake is stopped again, up to `MAX_GUARD_DENIALS` times
+/// per lesson and session, so a guard that is too broad cannot stall a session.
 pub async fn guard(payload: HookPayload) {
     // Only Claude's schema (Claude Code, Codex) can deny a call with a reason.
     if payload.dialect() != Dialect::Claude {
@@ -242,10 +263,14 @@ pub async fn guard(payload: HookPayload) {
         return;
     };
     let marker = session_marker_path_in("guarded", session);
-    let already = marker.as_ref().map_or_else(Vec::new, shown_ids);
+    let denials = marker.as_ref().map_or_else(Vec::new, guard_denials);
+    let fingerprint = command_fingerprint(command);
     let hits: Vec<_> = found
         .into_iter()
-        .filter(|m| !already.contains(&m.id))
+        .filter(|m| {
+            let times = denials.iter().filter(|(id, _)| *id == m.id);
+            !times.clone().any(|(_, fp)| *fp == fingerprint) && times.count() < MAX_GUARD_DENIALS
+        })
         .take(MAX_RECALL_HITS)
         .collect();
     if hits.is_empty() {
@@ -261,7 +286,7 @@ pub async fn guard(payload: HookPayload) {
     crate::out!("{output}");
     let ids: Vec<Uuid> = hits.iter().map(|m| m.id).collect();
     if let Some(path) = &marker {
-        remember_shown(path, &ids);
+        append_marker_lines(path, ids.iter().map(|id| format!("{id} {fingerprint}")));
     }
     let _ = db.touch_memories(&ids).await;
     append_kpi_event(&serde_json::json!({

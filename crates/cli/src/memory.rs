@@ -1205,9 +1205,9 @@ async fn context(
         read_hook_input()
     };
     let source = source.or_else(|| hook.as_ref().and_then(|h| h.source.clone()));
-    // A resumed session replays its transcript, index included: printing it
-    // again only pays for a second copy.
-    if source.as_deref() == Some("resume") && !json {
+    // A resumed or forked session replays its transcript, index included:
+    // printing it again only pays for a second copy.
+    if matches!(source.as_deref(), Some("resume" | "fork")) && !json {
         return Ok(());
     }
     let is_compact = source.as_deref() == Some("compact");

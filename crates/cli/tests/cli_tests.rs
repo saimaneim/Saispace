@@ -909,6 +909,8 @@ fn memory_context_compact_notice_via_stdin_and_flag() {
     let resume = sai_with_stdin(&sb, &["memory", "context"], r#"{"source":"resume"}"#);
     assert!(resume.status.success());
     assert_eq!(stdout(&resume).trim(), "");
+    let fork = sai_with_stdin(&sb, &["memory", "context"], r#"{"source":"fork"}"#);
+    assert_eq!(stdout(&fork).trim(), "");
 
     // Invalid stdin is ignored: the index still renders, no notice.
     let invalid = sai_with_stdin(&sb, &["memory", "context"], "esto no es json");

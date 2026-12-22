@@ -132,7 +132,7 @@ fn cursor_failure(session: &str, root: &str, command: &str, message: &str) -> se
 }
 
 #[test]
-fn command_guard_denies_a_known_mistake_once_per_session() {
+fn command_guard_denies_each_new_command_that_repeats_a_known_mistake() {
     let sb = Sandbox::new("guard");
     let cwd = sb.project().display().to_string();
     let saved = sb.ok(
@@ -175,6 +175,16 @@ fn command_guard_denies_a_known_mistake_once_per_session() {
     // The fixed command passes, and a repeat in the same session is intended.
     assert_eq!(sb.hook(&pre("s2", "pkill -f \"[v]ite\"")).trim(), "");
     assert_eq!(sb.hook(&pre("s1", "pkill -f vite")).trim(), "");
+    assert_eq!(sb.hook(&pre("s1", "pkill  -f   vite")).trim(), "");
+
+    // Another command with the same mistake is stopped again, up to the cap.
+    let denied = |session: &str, command: &str| sb.hook(&pre(session, command)).contains("deny");
+    assert!(denied("s1", "pkill -f node"));
+    assert!(denied("s1", "pkill -f bun"));
+    assert!(
+        !denied("s1", "pkill -f deno"),
+        "the cap lets a broad guard rest"
+    );
 
     // The guard never recalls after the fact on its own.
     let post = serde_json::json!({
