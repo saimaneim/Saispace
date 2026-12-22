@@ -1438,9 +1438,9 @@ mod tests {
         let (precision, recall) = score_secret_scrub();
         assert!((precision - 1.0).abs() < 1e-12, "precision {precision}");
         assert!((recall - 1.0).abs() < 1e-12, "recall {recall}");
-        assert_eq!(SECRET_SCRUB_CORPUS.len(), 15);
+        assert_eq!(SECRET_SCRUB_CORPUS.len(), 24);
         let expected: usize = SECRET_SCRUB_CORPUS.iter().map(|(_, n)| n).sum();
-        assert_eq!(expected, 6);
+        assert_eq!(expected, 11);
     }
 
     #[test]
