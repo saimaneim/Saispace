@@ -250,7 +250,9 @@ async fn run_lessons(json: bool) -> CliResult<()> {
         return Ok(());
     }
     if rows.is_empty() {
-        crate::out!("no lesson was recalled in the last 30 days");
+        crate::out!(
+            "no recalled lesson to judge yet: this version starts logging whether errors come back"
+        );
         return Ok(());
     }
     crate::out!(

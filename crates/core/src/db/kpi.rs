@@ -309,6 +309,10 @@ pub(crate) struct RawKpiEvent {
     /// Short ids of the lessons a recall, repeat or guard event is about.
     #[serde(default)]
     pub(crate) memories: Vec<String>,
+    /// Set by binaries that also log a lesson's repeats. An older recall says
+    /// nothing about whether the error came back.
+    #[serde(default)]
+    pub(crate) logs_repeats: bool,
     #[serde(default)]
     corrections: Option<usize>,
     #[serde(default)]

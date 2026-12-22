@@ -53,6 +53,7 @@ pub fn lesson_records(
         let session = event.session_id.unwrap_or_default();
         for id in event.memories {
             match event.event.as_str() {
+                "recall" if !event.logs_repeats => {}
                 "recall" | "repeat" => {
                     let span = seen
                         .entry((id, session.clone()))
@@ -88,6 +89,7 @@ mod tests {
                 "event": name,
                 "session_id": session,
                 "memories": [id],
+                "logs_repeats": true,
             })
             .to_string()
         };
@@ -96,6 +98,7 @@ mod tests {
             event(1, "guard_override", "s1", "aaaaaaaa"),
             event(40, "recall", "old", "aaaaaaaa"),
             r#"{"ts":"2026-01-01T00:00:00Z","event":"stop"}"#.to_string(),
+            event(1, "recall", "s9", "cccccccc").replace("true", "false"),
         ];
         for session in ["s1", "s2", "s3", "s4", "s5"] {
             lines.push(event(2, "recall", session, "aaaaaaaa"));
@@ -119,6 +122,10 @@ mod tests {
         );
         assert!(records["aaaaaaaa"].does_not_hold());
         assert!(!records["bbbbbbbb"].does_not_hold());
+        assert!(
+            !records.contains_key("cccccccc"),
+            "a recall from a binary that did not log repeats proves nothing"
+        );
         assert!(
             !LessonRecord {
                 sessions: 2,

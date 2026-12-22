@@ -730,6 +730,7 @@ fn a_lesson_that_does_not_hold_asks_for_its_cause_to_be_fixed() {
                     "event": event,
                     "session_id": format!("old-{session}"),
                     "memories": [id],
+                    "logs_repeats": true,
                 })
                 .to_string(),
             );

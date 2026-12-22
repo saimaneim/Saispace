@@ -211,6 +211,7 @@ fn log_lesson_event(
         "session_id": session,
         "tool": payload.tool_name,
         "memories": ids.into_iter().map(saispace_core::short_id).collect::<Vec<_>>(),
+        "logs_repeats": true,
     }));
 }
 
