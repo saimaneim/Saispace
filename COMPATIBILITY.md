@@ -35,8 +35,8 @@ SQL without touching the file; `sai migrate` applies everything, and
 - Migrations are additive: new tables, columns and indexes. Memories are
   never dropped or rewritten. The one exception so far is 0.4.0, which removed
   two retired features with their tables: the plan (goals and tasks) and the
-  secrets vault. Export them with an older binary before upgrading if you
-  still need them.
+  secrets vault. Keep a copy of the database file before upgrading if you
+  still need them: only an older binary can read those tables.
 - If the database schema is **newer** than the binary, the binary aborts
   before applying anything, with the version it found and the action to take:
   update saispace (`sai upgrade`).
@@ -123,9 +123,9 @@ one is breaking.
 ## Deprecation
 
 - Before 1.0, a minor release may remove or rename a command, flag or tool
-  without a deprecation release; 0.4.0 and 0.5.0 did (the plan, the secrets
-  vault and unused MCP clients). The removal is listed in `CHANGELOG.md` and
-  the snapshot diff shows it.
+  without a deprecation release; 0.4.0 did (the plan, the secrets vault and
+  unused MCP clients). The removal is listed in `CHANGELOG.md` and the
+  snapshot diff shows it.
 - From 1.0, a tool, CLI command, input field or response field is deprecated
   for at least one minor release before removal.
 - Deprecation is announced in `CHANGELOG.md` and, for MCP, in
