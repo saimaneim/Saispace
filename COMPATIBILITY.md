@@ -32,7 +32,8 @@ SQL without touching the file; `sai migrate` applies everything, and
 
 - A binary reads and migrates a database created by the **previous minor
   release**. Within 0.1.x, every 0.1.x binary is expected to read a 0.1.x
-  database; upgrade tests cover 0.1.0, 0.2.0 and 0.2.2.
+  database; upgrade tests cover 0.1.0, 0.2.0, 0.2.2, 0.4.0
+  and 0.5.0.
 - Migrations are additive: new tables, columns and indexes. Memories are
   never dropped or rewritten. The one exception so far is 0.4.0, which removed
   two retired features with their tables: the plan (goals and tasks) and the
@@ -99,7 +100,7 @@ Each has a written rule and a test that fails when the rule is broken.
 | --- | --- | --- |
 | CLI commands and flags | Additive only | `tests/snapshots/cli_commands.json`, `crates/cli/src/cli_contract.rs` |
 | MCP tools | Additive only, see [`docs/mcp-contract.md`](docs/mcp-contract.md) | `tests/snapshots/mcp_tools.json`, `crates/mcp/tests/mcp_schema_snapshot.rs` |
-| Database schema | Additive migrations (0.4.0 dropped the plan and vault tables), previous minor release readable | `crates/core/tests/upgrade_from_*.rs` and `tests/fixtures/db/` |
+| Database schema | Additive migrations (0.4.0 dropped the plan and vault tables), previous minor release readable | `crates/core/tests/upgrade_*.rs` and `tests/fixtures/db/` |
 
 ### CLI
 
