@@ -142,11 +142,13 @@ pub fn open_url(url: String) -> CommandResult<()> {
     #[cfg(target_os = "macos")]
     let mut command = std::process::Command::new("open");
     #[cfg(target_os = "windows")]
+    // Not `cmd /C start`: cmd runs whatever follows an `&` in the address.
     let mut command = {
-        let mut c = std::process::Command::new("cmd");
-        c.args(["/C", "start", ""]);
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
         c
     };
-    command.arg(url).spawn()?;
+    let mut child = command.arg(url).spawn()?;
+    std::thread::spawn(move || child.wait());
     Ok(())
 }

@@ -2,12 +2,12 @@ name: Retry runnerless jobs
 
 # GitHub's hosted macOS pool runs out of capacity in bursts: a queued job waits
 # fifteen minutes, never gets a machine, and is cancelled with an empty runner
-# name and no steps. Re-running just those jobs recovers the release without a
+# name and no steps. Re-running just those jobs recovers the run without a
 # human. Real failures always have steps, so they are left alone.
 
 on:
   workflow_run:
-    workflows: ["Release", "Release Please"]
+    workflows: ["Release", "Release Please", "CI", "Compatibility"]
     types: [completed]
 
 permissions:
@@ -31,7 +31,7 @@ jobs:
           failed=$(gh api "$jobs" --paginate -q '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id' | wc -l | tr -d ' ')
           runnerless=$(gh api "$jobs" --paginate -q '.jobs[] | select(.conclusion == "cancelled" and .runner_name == "" and (.steps | length) == 0) | .id' | wc -l | tr -d ' ')
           # Retry only when every failed job is a runnerless cancellation: a real
-          # failure anywhere in the run means the release needs a fix, not a
+          # failure anywhere in the run means the code needs a fix, not a
           # rerun, and re-running it would bury that failure.
           if [ "$runnerless" -eq 0 ] || [ "$failed" -ne "$runnerless" ]; then
             echo "Not a runnerless-only failure ($runnerless of $failed failed jobs); leaving it alone."

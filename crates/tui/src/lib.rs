@@ -1,5 +1,5 @@
-//! `sai tui`: read-only terminal browser for memories, their links, the plan
-//! and the project's history. English by default, Spanish with `L` or
+//! `sai tui`: read-only terminal browser for memories, their links and
+//! the project's history. English by default, Spanish with `L` or
 //! `--lang es`.
 
 pub mod app;

@@ -76,3 +76,7 @@ sai rule list | sai rule rm <id>
 - Silence one line on purpose with `sai-ignore: <rule-id>` on that line or the line above.
 
 Run `sai check` before declaring work done.
+
+## Reading code
+
+`sai code <name>` replaces a chain of `grep` and `sed`: the symbol's source, who calls it, its tests, what it depends on and the lessons saved about it. `sai code <file>` prints an outline and `sai code <file>:<line>` the symbol at that line. After an edit, `sai code --changed` lists callers you did not touch, removed symbols still in use and the tests that name what changed. Uses are matched by name, not by type.

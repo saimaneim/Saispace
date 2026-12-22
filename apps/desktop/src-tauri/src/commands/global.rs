@@ -14,12 +14,11 @@ const FAVICON_SERVICE: &str = "https://www.google.com/s2/favicons";
 
 /// # Errors
 ///
-/// Returns an error if `HOME` is not set or the inventory scan fails.
+/// Returns an error if the home folder is not set or the inventory scan fails.
 #[tauri::command]
 pub async fn global_ai_inventory() -> CommandResult<AiInventory> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .ok_or_else(|| CoreError::Validation("HOME is not set".to_string()))?;
+    let home = crate::home::home_dir()
+        .ok_or_else(|| CoreError::Validation("the home folder is not set".to_string()))?;
     let inventory = tokio::task::spawn_blocking(move || scan_ai_inventory(&home))
         .await
         .map_err(CoreError::from)?;

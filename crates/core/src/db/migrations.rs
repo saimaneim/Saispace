@@ -20,6 +20,15 @@ pub const LEGACY_MIGRATIONS_TABLE: &str = "_sqlx_migrations";
 /// stable ordering without renaming files that sqlx already applied.
 pub const SCHEMA_VERSION: i64 = 20_261_222_000_000;
 
+/// Newest migration that a binary without it cannot live with. Raise it to the
+/// version of a new migration only when that one renames, drops or tightens
+/// something an earlier binary uses. A migration that only adds leaves it as it
+/// is, and programs of different versions keep sharing the database.
+pub const COMPATIBLE_SINCE: i64 = 20_261_222_000_000;
+
+/// `PRAGMA user_version` holds 32 bits: only the date of the version is kept.
+const VERSION_TO_DATE: i64 = 1_000_000;
+
 pub struct Migration {
     pub version: i64,
     pub name: &'static str,
@@ -104,9 +113,24 @@ pub struct MigrationState {
     /// Rows in `_sqlx_migrations`, including the legacy checksum.
     pub legacy: BTreeMap<i64, Vec<u8>>,
     pub dirty_legacy: Option<i64>,
+    /// Oldest schema whose binaries can use this database; 0 when unrecorded.
+    pub compatible_since: i64,
 }
 
 impl MigrationState {
+    /// Written by a newer binary, but with nothing this one cannot live with.
+    #[must_use]
+    pub fn is_newer_but_usable(&self) -> bool {
+        self.newest() > SCHEMA_VERSION
+            && self.compatible_since > 0
+            && self.compatible_since <= SCHEMA_VERSION
+    }
+
+    fn newest(&self) -> i64 {
+        self.current()
+            .max(self.legacy.keys().next_back().copied().unwrap_or_default())
+    }
+
     #[must_use]
     pub fn current(&self) -> i64 {
         self.applied.last().map_or(0, |row| row.version)
@@ -295,10 +319,15 @@ pub async fn inspect(pool: &SqlitePool) -> CoreResult<MigrationState> {
         }
     }
 
+    let compatible_date: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(pool)
+        .await?;
+
     Ok(MigrationState {
         applied,
         legacy,
         dirty_legacy,
+        compatible_since: compatible_date * VERSION_TO_DATE,
     })
 }
 
@@ -309,21 +338,15 @@ pub async fn inspect(pool: &SqlitePool) -> CoreResult<MigrationState> {
 /// Returns an error for a newer or unknown target, an inconsistent checksum,
 /// or a database migrated by a newer binary.
 pub async fn pending(pool: &SqlitePool, target: Option<i64>) -> CoreResult<Vec<PendingMigration>> {
+    let requested = target;
     let target = target.unwrap_or(SCHEMA_VERSION);
     validate_target(target)?;
 
     let state = inspect(pool).await?;
     verify_state(&state)?;
 
-    let current = state
-        .current()
-        .max(state.legacy.keys().next_back().copied().unwrap_or_default());
-    if current > target {
-        return Err(CoreError::Schema(format!(
-            "database schema version {current} is already past target {target}; \
-             downgrades are not supported"
-        )));
-    }
+    let current = state.newest();
+    reject_downgrade(current, requested)?;
 
     Ok(MIGRATIONS
         .iter()
@@ -336,6 +359,16 @@ pub async fn pending(pool: &SqlitePool, target: Option<i64>) -> CoreResult<Vec<P
         .collect())
 }
 
+fn reject_downgrade(current: i64, requested: Option<i64>) -> CoreResult<()> {
+    match requested {
+        Some(target) if current > target => Err(CoreError::Schema(format!(
+            "database schema version {current} is already past target {target}; \
+             downgrades are not supported"
+        ))),
+        _ => Ok(()),
+    }
+}
+
 fn verify_state(state: &MigrationState) -> CoreResult<()> {
     if let Some(version) = state.dirty_legacy {
         return Err(CoreError::Schema(format!(
@@ -344,17 +377,10 @@ fn verify_state(state: &MigrationState) -> CoreResult<()> {
         )));
     }
 
-    if let Some(row) = state.applied.last()
-        && row.version > SCHEMA_VERSION
-    {
-        return Err(newer_schema_error(row.version));
+    if state.newest() > SCHEMA_VERSION && !state.is_newer_but_usable() {
+        return Err(newer_schema_error(state.newest()));
     }
-    if let Some(version) = state.legacy.keys().next_back()
-        && *version > SCHEMA_VERSION
-    {
-        return Err(newer_schema_error(*version));
-    }
-    for (version, recorded) in &state.legacy {
+    for (version, recorded) in state.legacy.range(..=SCHEMA_VERSION) {
         let Some(migration) = find(*version) else {
             return Err(CoreError::Schema(format!(
                 "_sqlx_migrations records unknown version {version}; this database was migrated \
@@ -373,7 +399,11 @@ fn verify_state(state: &MigrationState) -> CoreResult<()> {
         }
     }
 
-    for row in &state.applied {
+    for row in state
+        .applied
+        .iter()
+        .filter(|row| row.version <= SCHEMA_VERSION)
+    {
         let Some(migration) = find(row.version) else {
             return Err(CoreError::Schema(format!(
                 "schema_migrations records unknown version {}; this database was migrated \
@@ -400,7 +430,7 @@ async fn adopt_legacy(pool: &SqlitePool, state: &MigrationState) -> CoreResult<u
     let already: std::collections::BTreeSet<i64> =
         state.applied.iter().map(|row| row.version).collect();
     let mut adopted = 0;
-    for version in state.legacy.keys() {
+    for (version, _) in state.legacy.range(..=SCHEMA_VERSION) {
         if already.contains(version) {
             continue;
         }
@@ -468,6 +498,14 @@ async fn apply_one(pool: &SqlitePool, migration: &Migration) -> CoreResult<bool>
     }
 
     sqlx::raw_sql(migration.sql).execute(&mut *tx).await?;
+    if migration.version == COMPATIBLE_SINCE {
+        // In the same transaction: an older binary must never see this change
+        // without the mark that tells it to stop.
+        let date = COMPATIBLE_SINCE / VERSION_TO_DATE;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("PRAGMA user_version = {date}")))
+            .execute(&mut *tx)
+            .await?;
+    }
 
     sqlx::query(
         "INSERT INTO schema_migrations (version, applied_at, checksum) VALUES (?1, ?2, ?3)",
@@ -500,6 +538,7 @@ async fn apply_one(pool: &SqlitePool, migration: &Migration) -> CoreResult<bool>
 /// Returns a hard error on a checksum mismatch, a database from a newer
 /// binary, an unknown target, a downgrade, or a failed SQL statement.
 pub async fn migrate(pool: &SqlitePool, target: Option<i64>) -> CoreResult<MigrationReport> {
+    let requested = target;
     let target = target.unwrap_or(SCHEMA_VERSION);
     validate_target(target)?;
 
@@ -518,15 +557,8 @@ pub async fn migrate(pool: &SqlitePool, target: Option<i64>) -> CoreResult<Migra
         verify_state(&state)?;
     }
 
-    let current = state
-        .current()
-        .max(state.legacy.keys().next_back().copied().unwrap_or_default());
-    if current > target {
-        return Err(CoreError::Schema(format!(
-            "database schema version {current} is already past target {target}; \
-             downgrades are not supported"
-        )));
-    }
+    let current = state.newest();
+    reject_downgrade(current, requested)?;
 
     let mut applied = Vec::new();
     for migration in MIGRATIONS

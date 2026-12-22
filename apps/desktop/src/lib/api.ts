@@ -239,6 +239,7 @@ export const api = {
 
   openUrl: (url: string) => invokeOrFallback<void>("open_url", { url }),
 
+  startupError: () => invokeOrFallback<string | null>("startup_error", undefined, null),
   about: () => invokeOrFallback<About>("app_about"),
 
   availableUpdate: () => invokeOrFallback<string | null>("available_update", undefined, null),

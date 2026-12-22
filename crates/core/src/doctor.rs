@@ -53,6 +53,40 @@ fn wal_path(db_path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+async fn migrations_check(db: &Db) -> Check {
+    let applied: HashSet<i64> =
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1")
+            .fetch_all(db.pool())
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+    let pending = sqlx::migrate!("./migrations")
+        .iter()
+        .filter(|m| !applied.contains(&m.version))
+        .count();
+    let newest_known = crate::db::migrations::SCHEMA_VERSION;
+    let newer = applied.iter().any(|version| *version > newest_known);
+    let usable = db
+        .migration_state()
+        .await
+        .is_ok_and(|state| state.is_newer_but_usable());
+    let ahead = newer && !usable;
+    check(
+        "migrations",
+        pending == 0 && !ahead,
+        if ahead {
+            "written by a newer saispace: run sai upgrade".to_string()
+        } else if newer {
+            "written by a newer saispace, still compatible".to_string()
+        } else if pending == 0 {
+            "up to date".to_string()
+        } else {
+            format!("{pending} pending: applied on next open by sai or the app")
+        },
+    )
+}
+
 /// Builds the report. `deep` runs `integrity_check` instead of `quick_check`.
 ///
 /// # Errors
@@ -113,30 +147,7 @@ pub async fn run(
         },
     ));
 
-    let applied: HashSet<i64> =
-        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1")
-            .fetch_all(pool)
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-    let pending = sqlx::migrate!("./migrations")
-        .iter()
-        .filter(|m| !applied.contains(&m.version))
-        .count();
-    let newest_known = crate::db::migrations::SCHEMA_VERSION;
-    let ahead = applied.iter().any(|version| *version > newest_known);
-    checks.push(check(
-        "migrations",
-        pending == 0 && !ahead,
-        if ahead {
-            "written by a newer saispace: run sai upgrade".to_string()
-        } else if pending == 0 {
-            "up to date".to_string()
-        } else {
-            format!("{pending} pending: applied on next open by sai or the app")
-        },
-    ));
+    checks.push(migrations_check(&db).await);
 
     let counts: Result<(i64, i64), _> = sqlx::query_as(
         "SELECT (SELECT COUNT(*) FROM memories),

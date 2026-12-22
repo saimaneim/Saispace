@@ -929,11 +929,18 @@ fn question_burst(text: &str) -> bool {
         })
 }
 
-/// "no me gusta" read on the text itself: tokens drop the comma that turns
-/// "no, me gustó" into approval.
+/// "no me gusta" and "no quiero esto", read on the text itself: tokens drop the
+/// comma that turns "no, me gustó" into approval.
 fn dislike(text: &str) -> bool {
     let lower: String = text.to_lowercase().chars().map(deaccent).collect();
-    ["no me gusta", "no me gusto"].iter().any(|phrase| {
+    [
+        "no me gusta",
+        "no me gusto",
+        "no quiero esto",
+        "no quiero eso",
+    ]
+    .iter()
+    .any(|phrase| {
         lower.match_indices(phrase).any(|(at, _)| {
             lower[..at]
                 .chars()
@@ -1225,6 +1232,8 @@ mod tests {
             "mira el log\n?? pero eso le toca a él, no a nosotros",
             "EL BACKUP YA ERA UN BACKUP ????",
             "el layout no me gusta, prueba otra cosa",
+            "no quiero esto",
+            "quita el pie, no quiero eso en la portada",
             "cada vez que haces esta tarea lo haces mal",
             "estás ignorando el audio",
             "no me hables de eso",

@@ -353,6 +353,15 @@ fn write_new_file(path: &Path, content: &str) -> std::io::Result<()> {
     file.sync_all()
 }
 
+/// The rename replaces the file, so the new one takes the old one's mode.
+fn keep_permissions(target: &Path, temp: &Path) -> std::io::Result<()> {
+    match fs::metadata(target) {
+        Ok(metadata) => fs::set_permissions(temp, metadata.permissions()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
 fn write_context(root: &Path, relative: &str, content: &str) -> CommandResult<ContextFile> {
     let kind = validated_kind(relative)?;
     let is_fixed = ROOT_FILES.iter().any(|(path, _)| *path == relative);
@@ -383,7 +392,10 @@ fn write_context(root: &Path, relative: &str, content: &str) -> CommandResult<Co
         .into_owned();
 
     let temp = parent.join(format!(".{file_name}.{}.tmp", Uuid::now_v7()));
-    if let Err(err) = write_new_file(&temp, content).and_then(|()| fs::rename(&temp, &target)) {
+    let written = write_new_file(&temp, content)
+        .and_then(|()| keep_permissions(&target, &temp))
+        .and_then(|()| fs::rename(&temp, &target));
+    if let Err(err) = written {
         let _ = fs::remove_file(&temp);
         return Err(err.into());
     }
@@ -638,6 +650,21 @@ mod tests {
                 .file_type()
                 .is_symlink()
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_keeps_the_mode_of_the_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let project = TempProject::new();
+        project.write("AGENTS.md", "old");
+        let path = project.path().join("AGENTS.md");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("chmod");
+
+        write_context(project.path(), "AGENTS.md", "new").expect("write");
+
+        let mode = fs::metadata(&path).expect("metadata").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]

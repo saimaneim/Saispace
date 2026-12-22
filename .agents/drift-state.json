@@ -1,7 +1,7 @@
 [
   {
     "link_id": "cli-docs-drift",
-    "source_hash": "22aa07d5d6ef394b",
+    "source_hash": "7c55f4afc4b36637",
     "target_ref": "docs/cli.md##CLI reference",
     "status": "updated"
   },

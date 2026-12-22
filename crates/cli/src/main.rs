@@ -20,6 +20,7 @@ mod bench;
 mod capture;
 #[cfg(test)]
 mod cli_contract;
+mod code;
 mod demo;
 mod doctor;
 mod drift;
@@ -115,6 +116,10 @@ enum Command {
     Rule(rules::RuleCommand),
     #[command(about = "Show the rules, guides and links that apply to one or more files")]
     Context(rules::ContextArgs),
+    #[command(
+        about = "Show a symbol with its callers, tests, dependencies and lessons, a file's outline, or what your edits reach"
+    )]
+    Code(code::CodeArgs),
     #[command(about = "Persistent memory shared with the MCP server and the app")]
     #[command(subcommand)]
     Memory(memory::MemoryCommand),
@@ -207,6 +212,7 @@ fn main() -> ExitCode {
         Command::Init { name } => init::run(name.as_deref()).map(|()| ExitCode::SUCCESS),
         Command::Rule(cmd) => rules::rule(cmd).map(|()| ExitCode::SUCCESS),
         Command::Context(args) => rules::context(&args).map(|()| ExitCode::SUCCESS),
+        Command::Code(args) => code::run(&args),
         Command::Memory(cmd) => memory::run(cmd).map(|()| ExitCode::SUCCESS),
         Command::Import(ImportCommand::Engram(args)) => {
             memory::run(memory::MemoryCommand::ImportEngram(args)).map(|()| ExitCode::SUCCESS)

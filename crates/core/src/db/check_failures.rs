@@ -43,6 +43,53 @@ impl Db {
         Ok(())
     }
 
+    /// Active memories about a symbol: the ones anchored to its file first,
+    /// then the ones that name it. A short plain word (`run`) is too common
+    /// to search by name.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the memories cannot be read.
+    pub async fn memories_about_symbol(
+        &self,
+        repo_root: &std::path::Path,
+        file_path: &str,
+        symbol: &str,
+    ) -> CoreResult<Vec<(Uuid, String)>> {
+        let project = self.find_project_for_path(repo_root).await?;
+        let distinctive = symbol.len() >= 6
+            && (symbol.contains('_') || symbol.chars().skip(1).any(char::is_uppercase));
+        Ok(sqlx::query_as(
+            "SELECT m.id, m.title,
+                    EXISTS (SELECT 1 FROM memory_anchors a
+                            WHERE a.memory_id = m.id AND a.file_path = ?1 AND a.repo_root = ?2
+                              AND a.origin <> 'backfill')
+                    OR EXISTS (SELECT 1 FROM symbol_anchors sa
+                               JOIN symbols s ON s.id = sa.symbol_id
+                               WHERE sa.memory_id = m.id AND s.file_path = ?1
+                                 AND s.repo_root = ?2) AS anchored,
+                    ?3 <> '' AND instr(m.title || ' ' || m.content, ?3) > 0
+                    AND (m.project_id IS NULL OR m.project_id = ?4) AS named
+             FROM memories m
+             WHERE m.superseded_by IS NULL
+               AND (anchored OR named)
+               AND NOT EXISTS (SELECT 1 FROM memory_expiry e
+                               WHERE e.memory_id = m.id
+                                 AND julianday(e.expires_at) <= julianday('now'))
+             ORDER BY anchored + named DESC, m.updated_at DESC
+             LIMIT 5",
+        )
+        .bind(file_path)
+        .bind(crate::db::memory_anchors::root_key(repo_root))
+        .bind(if distinctive { symbol } else { "" })
+        .bind(project.map(|project| project.id))
+        .fetch_all(self.pool())
+        .await?
+        .into_iter()
+        .map(|(id, title, _, _): (Uuid, String, bool, bool)| (id, title))
+        .collect())
+    }
+
     /// The memory anchored to `file_path` that best explains a failure there.
     ///
     /// # Errors
