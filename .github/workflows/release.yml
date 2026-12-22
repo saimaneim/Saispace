@@ -230,23 +230,26 @@ jobs:
             dist/saispace-app.rb
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS
-      - name: Is this the newest release?
-        id: latest
-        env:
-          TAG: ${{ needs.version.outputs.tag }}
-        run: |
-          # Decided now, not in an earlier job: a re-run of an old tag must never become "latest".
-          newest=$(git ls-remote --tags --refs origin 'v*.*.*' | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
-          if [ "$TAG" = "$newest" ]; then echo "latest=true" >> "$GITHUB_OUTPUT"; else echo "latest=false" >> "$GITHUB_OUTPUT"; fi
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: ${{ toJSON(inputs.generate_notes) != 'false' }}
-          make_latest: ${{ steps.latest.outputs.latest }}
+          # The action sets this before it uploads: the next step promotes the
+          # release. release-please-config.json creates it with the same value.
+          make_latest: false
           files: |
             dist/*
             install.sh
+      - name: Promote the release now that its archives are up
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          # Decided now, not before the upload: a re-run of an old tag must never become "latest".
+          newest=$(git ls-remote --tags --refs origin 'v*.*.*' | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          if [ "$TAG" = "$newest" ]; then latest=true; else latest=false; fi
+          gh release edit "$TAG" --latest="$latest"
 
   formula:
     # Keeps Formula/saispace.rb and Casks/saispace-app.rb on main in step with
