@@ -314,6 +314,24 @@ async fn a_credential_typed_by_hand_is_kept_out_of_rules_and_triggers() {
     assert!(!err.to_string().contains("ghp_"), "{err}");
 }
 
+#[tokio::test]
+async fn a_trigger_that_only_talks_about_a_token_survives_the_trip() {
+    let shared = Shared::new();
+    let (a, pa) = shared.machine("a.db").await;
+    let id = save(&a, &pa, "Parser").await;
+    let mut triggers = a
+        .set_memory_triggers(id, &["unexpected token: identifier", r"cmd:TOKEN=\S{8,}"])
+        .await
+        .expect("triggers");
+    a.sync_export(&pa, &shared.dir()).await.expect("export");
+    let (b, pb) = shared.machine("b.db").await;
+    b.sync_import(&pb, &shared.dir()).await.expect("import");
+    let mut arrived = b.memory_triggers(id).await.expect("triggers");
+    triggers.sort();
+    arrived.sort();
+    assert_eq!(arrived, triggers);
+}
+
 /// What an import leaves out must not block the next export: importing again
 /// would leave it out again.
 async fn assert_nothing_unseen_after_import(shared: &Shared, db: &Db, project: &Project) {

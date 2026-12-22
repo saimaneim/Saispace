@@ -7,13 +7,13 @@
 //! memory, and a local edit newer than the file is kept.
 
 use crate::db::Db;
-use crate::db::import::{clean_text, importable_triggers};
+use crate::db::import::clean_text;
 use crate::db::memory::{MAX_MEMORY_CONTENT_CHARS, MAX_MEMORY_TITLE_CHARS};
 use crate::db::validation::one_line;
 use crate::error::CoreResult;
 use crate::models::{MemoryKind, Visibility};
 use crate::recall::{MAX_TRIGGERS, normalize_triggers};
-use crate::secret_scrub::scrub;
+use crate::secret_scrub::has_known_token;
 use chrono::{DateTime, Utc};
 use sqlx::SqliteConnection;
 use std::collections::{HashMap, HashSet};
@@ -298,16 +298,15 @@ async fn closes_loop(tx: &mut Tx<'_>, from: Uuid, to: Uuid) -> CoreResult<bool> 
 fn cleaned(row: &IncomingMemory) -> Option<IncomingMemory> {
     let title = clean_text(&one_line(&row.title), MAX_MEMORY_TITLE_CHARS).0;
     let content = clean_text(&row.content, MAX_MEMORY_CONTENT_CHARS).0;
-    // A topic and a trigger are matched verbatim: redacting one would break
-    // it, so one that carries a credential is dropped.
+    // A topic is matched verbatim: redacting it would break it, so one that
+    // carries a token is dropped. `normalize_triggers` does it for triggers.
     let topic_key = Some(row.topic_key.clone())
-        .filter(|topic| scrub(topic).1 == 0)
+        .filter(|topic| !has_known_token(topic))
         .unwrap_or_default();
     (!title.is_empty() && !content.is_empty()).then(|| IncomingMemory {
         title,
         content,
         topic_key,
-        triggers: importable_triggers(&row.triggers),
         ..row.clone()
     })
 }

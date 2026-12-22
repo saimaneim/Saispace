@@ -120,6 +120,16 @@ impl<'t> Candidate<'t> {
         !is_placeholder(value) && value != REDACTED && !value.starts_with(':')
     }
 
+    /// `token: string):`, a type or a keyword with the code around it.
+    fn is_code_word(&self) -> bool {
+        let word = self
+            .value
+            .as_str()
+            .trim_end_matches([')', ']', '}', '>', ':', '?'])
+            .to_ascii_lowercase();
+        NOT_A_VALUE.contains(&word.as_str())
+    }
+
     /// `=` or an environment-style name: a setting, not a sentence.
     fn is_setting(&self) -> bool {
         self.separator == "=" || !self.name.contains(|c: char| c.is_ascii_lowercase())
@@ -130,7 +140,7 @@ impl<'t> Candidate<'t> {
         let first = value.split_whitespace().next().unwrap_or_default();
         // `_token: Type` is an unused name in code; `_authToken=` is npm's.
         let unused_name = self.name.starts_with('_') && !(self.tight && self.separator == "=");
-        if !self.is_set() || unused_name {
+        if !self.is_set() || unused_name || self.is_code_word() {
             return false;
         }
         if first.chars().count() >= MIN_VALUE_CHARS {
@@ -159,7 +169,6 @@ impl<'t> Candidate<'t> {
     fn is_short_password(&self, value: &str) -> bool {
         if value.chars().count() < MIN_SHORT_CHARS
             || value.contains(['(', ')', '[', ']', '{', '}', '<', '>'])
-            || NOT_A_VALUE.contains(&value.to_ascii_lowercase().as_str())
         {
             return false;
         }
@@ -171,7 +180,7 @@ impl<'t> Candidate<'t> {
 
     fn is_flag_secret(&self, patterns: &Patterns) -> bool {
         let value = self.value.as_str();
-        if !self.is_set() || value.starts_with('-') {
+        if !self.is_set() || self.is_code_word() || value.starts_with('-') {
             return false;
         }
         if value.chars().count() >= MIN_VALUE_CHARS {
@@ -438,6 +447,7 @@ mod tests {
             "max_token=4096 and next_token = null",
             "interface Login { password: string; token: string }",
             "def login(password=None, secret=str):",
+            "def login(user, token: string):",
             "The form says \"password\": it is required",
             "password: ask the team lead",
             "error: unexpected token: found '}'",
