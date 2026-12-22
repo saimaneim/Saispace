@@ -88,7 +88,7 @@ Rosetta). The `Retry runnerless jobs` workflow re-runs a cancelled job
 automatically, up to three attempts, when it ended without a runner and
 without steps; a job that ran steps is a real failure and stays failed.
 
-The new release stays marked as a pre-release until `publish` uploads its
+The new release is not marked as the latest one until `publish` uploads its
 archives, so `install.sh` and `sai upgrade` keep serving the previous version
 while it builds.
 

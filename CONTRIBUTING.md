@@ -60,11 +60,10 @@ The release flow:
 2. Merge that PR when its checks are green and the release is wanted. There is
    no fixed day: ship when there is something worth shipping, and hotfixes can
    go out the same day.
-3. The merge creates the `vX.Y.Z` tag and a release marked as a pre-release, so
-   the previous version stays the latest one. `Release` builds Linux (glibc
-   2.31), Windows and macOS archives, publishes them with checksums, makes the
-   release the latest one and updates the Homebrew formula and cask on `main`.
-   Nothing to do by hand.
+3. The merge creates the `vX.Y.Z` tag and its release; the previous version
+   stays the latest one. `Release` builds Linux (glibc 2.31), Windows and macOS
+   archives, publishes them with checksums, makes the release the latest one
+   and updates the Homebrew formula and cask on `main`. Nothing to do by hand.
 4. If the run fails, `Retry runnerless jobs` re-runs it automatically, up to
    three attempts, but only when every failed job was cancelled without a
    runner. If any job ran steps and failed, there is no retry: read that log
