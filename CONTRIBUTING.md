@@ -43,23 +43,29 @@ Versioning is SemVer and release-please owns it. Never edit version fields by
 hand: `Cargo.toml`, `Cargo.lock`, the desktop manifests and the changelog are
 written by the release PR.
 
-While the project is pre-1.0:
+While the project is pre-1.0, the minor version says one thing: something
+broke.
 
 | Change | Commit | Version |
 | --- | --- | --- |
-| Bug fix | `fix:` | patch (`0.2.2` → `0.2.3`) |
-| Feature | `feat:` | minor (`0.2.x` → `0.3.0`) |
-| Breaking change | `feat!:` or `BREAKING CHANGE:` | minor, with the break called out in the changelog |
+| Bug fix | `fix:` | patch (`0.6.0` → `0.6.1`) |
+| Feature | `feat:` | patch (`0.6.0` → `0.6.1`) |
+| Breaking change | `feat!:` or `BREAKING CHANGE:` | minor (`0.6.x` → `0.7.0`), with what to do about it in the changelog |
 
-At 1.0 the same table applies but a breaking change moves the major version.
+Breaking is judged against the public surface in
+[COMPATIBILITY.md](COMPATIBILITY.md). From 1.0 on, a breaking change moves the
+major version, a feature the minor and a fix the patch. Only the owner decides
+`1.0.0` and every later major.
+
+A published version never moves: a bad release is replaced by a new one.
 
 The release flow:
 
 1. Merge work into `main`. `Release Please` opens or updates a
    `chore(main): release X` PR with the changelog and version bumps.
-2. Merge that PR when its checks are green and the release is wanted. There is
-   no fixed day: ship when there is something worth shipping, and hotfixes can
-   go out the same day.
+2. The owner merges that PR, or says so for that release, when its checks are
+   green. There is no fixed day: changes accumulate until there is something
+   worth shipping, and a hotfix can go out the same day.
 3. The merge creates the `vX.Y.Z` tag and its release; the previous version
    stays the latest one. `Release` builds Linux (glibc 2.31), Windows and macOS
    archives, publishes them with checksums, makes the release the latest one
