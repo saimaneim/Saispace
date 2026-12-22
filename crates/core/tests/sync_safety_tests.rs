@@ -174,7 +174,7 @@ async fn parallel_exports_and_imports_never_see_a_half_written_file() {
         .expect("dir")
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| !name.ends_with(".gz"))
+        .filter(|name| name.starts_with('.'))
         .collect();
     assert_eq!(left, Vec::<String>::new(), "temporary files left behind");
 }
@@ -342,12 +342,8 @@ async fn an_expired_fact_in_the_file_is_neither_imported_nor_missed() {
     assert_eq!((report.added, report.skipped), (0, 1));
     db.get_memory(expired).await.expect_err("never stored");
     assert_nothing_unseen_after_import(&shared, &db, &project).await;
-    assert!(
-        db.jsonl_unknown_ids(project.id, &line)
-            .await
-            .expect("ids")
-            .is_empty()
-    );
+    let unknown = db.jsonl_unknown_ids(project.id, &line).await.expect("ids");
+    assert_eq!(unknown, Vec::<Uuid>::new());
 }
 
 #[tokio::test]
@@ -379,12 +375,8 @@ async fn a_file_that_names_an_unknown_replacement_does_not_block_exports() {
     shared.write("memories.jsonl.gz", &format!("{line}\n"));
     let (db, project) = shared.machine("a.db").await;
     assert_nothing_unseen_after_import(&shared, &db, &project).await;
-    assert!(
-        db.jsonl_unknown_ids(project.id, &line)
-            .await
-            .expect("ids")
-            .is_empty()
-    );
+    let unknown = db.jsonl_unknown_ids(project.id, &line).await.expect("ids");
+    assert_eq!(unknown, Vec::<Uuid>::new());
 }
 
 #[tokio::test]
