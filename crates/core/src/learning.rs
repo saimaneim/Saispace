@@ -17,7 +17,17 @@ const SYNTHETIC_PREFIXES: &[&str] = &[
     "Caveat:",
     "Base directory for this skill",
 ];
-const IGNORED_TAGS: &[&str] = &["pasted_content", "system-reminder"];
+/// Blocks a harness wraps around text the user did not type: pastes, system
+/// reminders, T3 Code's attachment context and its quotes of the agent.
+const IGNORED_TAGS: &[&str] = &[
+    "pasted_content",
+    "system-reminder",
+    "t3_context",
+    CITATIONS_TAG,
+];
+/// T3 Code quotes the agent's own words in this block: only each quote's
+/// `comment` was written by the user, and it often is the correction itself.
+const CITATIONS_TAG: &str = "assistant_citations";
 
 const CORRECTION_PHRASES: &[&[&str]] = &[
     &["no", "hagas"],
@@ -531,13 +541,51 @@ fn match_ignored_tag_end(rest_after_lt: &str, unclosed_mask: u8) -> TagSkip {
             return TagSkip::NoCloseBracket;
         };
         let after_open = len + open_close + 1;
-        let close_tag = format!("</{tag}>");
-        let Some(close_pos) = find_ascii_ci(&rest_after_lt[after_open..], &close_tag) else {
+        let Some(close_end) = close_tag_end(&rest_after_lt[after_open..], tag) else {
             return TagSkip::UnclosedTag(idx);
         };
-        return TagSkip::Matched(after_open + close_pos + close_tag.len());
+        return TagSkip::Matched(after_open + close_end);
     }
     TagSkip::Matched(0)
+}
+
+/// End of the first closing `</tag>` in `text`. Attributes are allowed: T3
+/// Code closes a paste as `</pasted_content id="…">`.
+fn close_tag_end(text: &str, tag: &str) -> Option<usize> {
+    let open = format!("</{tag}");
+    let mut from = 0;
+    while let Some(rel) = find_ascii_ci(&text[from..], &open) {
+        let after = from + rel + open.len();
+        match text.as_bytes().get(after) {
+            Some(b'>') => return Some(after + 1),
+            Some(c) if c.is_ascii_whitespace() => {
+                return text[after..].find('>').map(|gt| after + gt + 1);
+            }
+            _ => from = after,
+        }
+    }
+    None
+}
+
+/// The user's comments on quoted agent text, one per line; the quotes
+/// themselves are the agent's words and are dropped.
+fn citation_comments(block: &str) -> String {
+    let Some(start) = block.find('[') else {
+        return String::new();
+    };
+    let Some(end) = block.rfind(']') else {
+        return String::new();
+    };
+    let Ok(Value::Array(quotes)) = serde_json::from_str::<Value>(&block[start..=end]) else {
+        return String::new();
+    };
+    quotes
+        .iter()
+        .filter_map(|q| q.pointer("/citation/comment").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub(crate) fn strip_ignored_tags(prompt: &str) -> String {
@@ -553,6 +601,15 @@ pub(crate) fn strip_ignored_tags(prompt: &str) -> String {
                 pos = lt + 1;
             }
             TagSkip::Matched(skip_len) => {
+                let block = &prompt[lt + 1..lt + 1 + skip_len];
+                if block
+                    .get(..CITATIONS_TAG.len())
+                    .is_some_and(|name| name.eq_ignore_ascii_case(CITATIONS_TAG))
+                {
+                    out.push('\n');
+                    out.push_str(&citation_comments(block));
+                    out.push('\n');
+                }
                 pos = lt + 1 + skip_len;
             }
             TagSkip::UnclosedTag(idx) => {
@@ -841,9 +898,16 @@ fn correction_signal_at(tokens: &[String], i: usize) -> bool {
 }
 
 /// "??? lee lo que te puse": a burst of question marks is disbelief at the
-/// agent's last answer, not a question.
+/// agent's last answer, not a question. A line may open with it: each comment
+/// on a quote and each reply to one starts its own line. `?? path` alone is a
+/// line of `git status --short`, not the user.
 fn question_burst(text: &str) -> bool {
-    text.trim_start().starts_with("??") || text.contains("???")
+    text.contains("???")
+        || text.lines().any(|line| {
+            line.trim_start()
+                .strip_prefix("??")
+                .is_some_and(|rest| rest.split_whitespace().count() != 1)
+        })
 }
 
 /// "no me gusta" read on the text itself: tokens drop the comma that turns
@@ -1136,6 +1200,7 @@ mod tests {
         for sample in [
             "No hagas eso",
             "??? lee lo que te puse",
+            "mira el log\n?? pero eso le toca a él, no a nosotros",
             "EL BACKUP YA ERA UN BACKUP ????",
             "el layout no me gusta, prueba otra cosa",
             "cada vez que haces esta tarea lo haces mal",
@@ -1181,6 +1246,7 @@ mod tests {
             "vale, quítalo y sube el cambio",
             "no no, me gustó, síguelo",
             "cómo se configura aquí ?? ya tengo sesión",
+            "qué falta por subir\n?? src/app/main.ts\n?? public/logo.webp",
             "¿te gusta más el azul?",
             "Handle wrong passwords correctly",
             "Explain why this never happens",
@@ -1202,6 +1268,25 @@ mod tests {
     }
 
     #[test]
+    fn reads_only_the_user_comments_of_t3_citations() {
+        let quote = |text: &str, comment: &str| {
+            format!(
+                "[assistant-quote-1]\n\n<assistant_citations>\nThe following citations refer to earlier assistant responses.\n[\n  {{\"id\": \"assistant-quote-1\", \"citation\": {{\"text\": \"{text}\", \"comment\": \"{comment}\"}}}}\n]\n</assistant_citations>"
+            )
+        };
+        assert!(is_correction(&quote(
+            "he quitado",
+            "no hables asi, suena a que lo revisamos a mano"
+        )));
+        assert!(is_correction(&quote("Siguiente paso", "??? para que ?")));
+        assert!(!is_correction(&quote("No hagas eso, never do that", "")));
+        assert!(!is_correction(&quote(
+            "Otra vez lo mismo",
+            "me gusta, sigue"
+        )));
+    }
+
+    #[test]
     fn ignores_pasted_content_system_reminders_and_tail_after_800_chars() {
         assert!(!is_correction(
             "<system-reminder>Always check rules and never fail</system-reminder>Hola, mira main.rs"
@@ -1217,6 +1302,13 @@ mod tests {
         ));
         assert!(is_correction(
             "<system-reminder>unclosed tag without end, no hagas caso"
+        ));
+        // T3 Code closes a paste with its id, and wraps attachments in context.
+        assert!(!is_correction(
+            "<pasted_content id=\"c07c\">\nno despliegues desde ella\n</pasted_content id=\"c07c\">\nresume esto"
+        ));
+        assert!(!is_correction(
+            "mira <t3_context version=\"1\">no hagas caso</t3_context> la imagen"
         ));
 
         let padding = "palabra ".repeat(105);
