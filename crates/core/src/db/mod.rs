@@ -50,19 +50,14 @@ pub use memory_dupes::DuplicatePair;
 pub use memory_orphans::OrphanGroup;
 pub use memory_stale::StaleReport;
 
-/// Shared settings for file databases: WAL so the app, `sai` and the MCP read
-/// while one writes, and a capped WAL so it never grows without bound.
-/// A race with another process holding the database's write lock.
+/// Another process holds the database's write lock. A migration checks and
+/// applies under that lock, so any other failure would repeat.
 fn retryable_open(message: &str) -> bool {
-    message.contains("database is locked")
-        || message.contains("database table is locked")
-        || message.contains("UNIQUE constraint failed: schema_migrations")
-        || message.contains("UNIQUE constraint failed: _sqlx_migrations")
-        // The other process applied the same ALTER between our check and ours.
-        || message.contains("duplicate column name")
-        || message.contains("already exists")
+    message.contains("database is locked") || message.contains("database table is locked")
 }
 
+/// Shared settings for file databases: WAL so the app, `sai` and the MCP read
+/// while one writes, and a capped WAL so it never grows without bound.
 fn file_options(options: SqliteConnectOptions) -> SqliteConnectOptions {
     options
         .create_if_missing(true)
@@ -179,7 +174,7 @@ impl Db {
                 let mut db = Self {
                     pool: connect().await?,
                 };
-                let report = db.migrate_to(target).await?;
+                let report = migrations::migrate(&db.pool, target).await?;
                 // A connection that read the schema before a migration keeps
                 // it until its next query, and preparing an upsert on a
                 // rebuilt index fails on it: start over with fresh ones.
@@ -252,8 +247,8 @@ impl Db {
     pub async fn migrate_to(&self, target: Option<i64>) -> CoreResult<migrations::MigrationReport> {
         // Agents open the same database at the same time (Claude, OpenCode,
         // the app on a fresh machine). SQLite serialises the writes, so the
-        // loser of the race sees a busy database or a duplicate version:
-        // retry until the winner is done and the schema is in place.
+        // loser of the race sees a busy database: retry until the winner is
+        // done and the schema is in place.
         let mut attempt = 0_u32;
         loop {
             match migrations::migrate(&self.pool, target).await {
