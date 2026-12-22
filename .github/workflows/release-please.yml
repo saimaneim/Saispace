@@ -20,6 +20,19 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+      # release-please publishes the release before anything is built, and
+      # `install.sh` and `sai upgrade` follow "latest". A pre-release is never
+      # "latest", so the previous version stays installable until `publish`
+      # uploads the archives and lifts the mark.
+      - name: Keep the previous version as latest until the archives exist
+        if: ${{ steps.release.outputs.release_created == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: |
+          gh release edit "$TAG" --prerelease ||
+            echo "::warning::$TAG is already the latest release, and it has no archives yet"
 
   release:
     needs: release-please

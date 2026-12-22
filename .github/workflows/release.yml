@@ -243,10 +243,18 @@ jobs:
           tag_name: ${{ needs.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: ${{ toJSON(inputs.generate_notes) != 'false' }}
-          make_latest: ${{ steps.latest.outputs.latest }}
+          # The action sets this before it uploads: the next step promotes it.
+          make_latest: false
           files: |
             dist/*
             install.sh
+      - name: Promote the release now that its archives are up
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          LATEST: ${{ steps.latest.outputs.latest }}
+        # Lifts the pre-release mark that release-please.yml sets.
+        run: gh release edit "$TAG" --prerelease=false --latest="$LATEST"
 
   formula:
     # Keeps Formula/saispace.rb and Casks/saispace-app.rb on main in step with

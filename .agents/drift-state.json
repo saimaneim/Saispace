@@ -14,7 +14,7 @@
   },
   {
     "link_id": "release-docs-drift",
-    "source_hash": "7e79f7b7733ba7db",
+    "source_hash": "15776b30ddcd2c01",
     "target_ref": "docs/build.md##Releases",
     "status": "updated"
   },
