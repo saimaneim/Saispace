@@ -62,6 +62,13 @@ const CORRECTION_PHRASES: &[&[&str]] = &[
     &["hiciste", "mal"],
     &["lo", "haces", "mal"],
     &["estas", "ignorando"],
+    // "aprende que…" asks for exactly what a preference stores.
+    &["aprende", "que"],
+    &["aprende", "esto"],
+    &["aprende", "eso"],
+    &["hasta", "cuando", "te"],
+    &["de", "mierda"],
+    &["una", "mierda"],
     &[SENTENCE, "para", "de"],
     // Rule words count only when they open a sentence ("Nunca uses unwrap"),
     // not inside one ("explica por qué nunca pasa").
@@ -797,11 +804,23 @@ fn durable_rule_at(tokens: &[String], i: usize) -> bool {
         .is_some_and(|t| DURABLE_RULE_COMPLEMENTS.contains(&t.as_str()))
 }
 
+/// "deja de preguntar", also with a clitic: "deja de preguntarme".
 fn deja_de_infinitive_at(tokens: &[String], i: usize) -> bool {
+    const CLITICS: &[&str] = &[
+        "me", "te", "lo", "la", "le", "nos", "los", "las", "les", "se",
+    ];
+    let infinitive = |word: &str| {
+        ["ar", "er", "ir"]
+            .iter()
+            .any(|suffix| word.ends_with(suffix))
+    };
     phrase_at(tokens, &["deja", "de"], i)
-        && tokens
-            .get(i + 2)
-            .is_some_and(|t| ["ar", "er", "ir"].iter().any(|suffix| t.ends_with(suffix)))
+        && tokens.get(i + 2).is_some_and(|t| {
+            infinitive(t)
+                || CLITICS
+                    .iter()
+                    .any(|clitic| t.strip_suffix(clitic).is_some_and(infinitive))
+        })
 }
 
 /// Imperative of a corrective verb plus clitic ("cámbialo", "reviértela").
@@ -1206,6 +1225,10 @@ mod tests {
             "cada vez que haces esta tarea lo haces mal",
             "estás ignorando el audio",
             "no me hables de eso",
+            "sigue, ya deja de preguntarme",
+            "los progress no van en párrafos, aprende esto",
+            "dame la actualización otra vez, hasta cuándo te lo digo",
+            "qué preguntas de mierda, haz preguntas de verdad",
             "no sobreexpliques",
             "TE DIJE que uses bun",
             "ya te dije ayer",

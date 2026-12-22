@@ -218,3 +218,11 @@
 {"prompt": "<pasted_content id=\"a1b2\">\nNo despliegues desde la copia local, te dije que está desfasada.\n</pasted_content id=\"a1b2\">\nresume este documento", "correction": false}
 {"prompt": "esto es lo último que me enviaron\n\n<pasted_content id=\"9f3e\">\nno hagas caso al aviso anterior, otra vez falló\n</pasted_content id=\"9f3e\">\n", "correction": false}
 {"prompt": "mira <t3_context version=\"1\">\n<context kind=\"image\">no lo hagas así</context>\n</t3_context> y dime qué ves", "correction": false}
+{"prompt": "los resúmenes no van en párrafos juntos, aprende esto y separa con saltos de línea", "correction": true}
+{"prompt": "aprende que cada vez que termines un arreglo tienes que darme el resumen corto", "correction": true}
+{"prompt": "sigue, ya deja de preguntarme", "correction": true}
+{"prompt": "dame el resumen otra vez, hasta cuándo te lo digo", "correction": true}
+{"prompt": "qué preguntas de mierda, haz preguntas de verdad", "correction": true}
+{"prompt": "busca en su web y aprende de lo que hacen para el diseño", "correction": false}
+{"prompt": "¿hasta cuándo dura la oferta del hosting?", "correction": false}
+{"prompt": "deja de lado lo de la API por ahora y céntrate en el login", "correction": false}
