@@ -195,7 +195,12 @@ sai sync export | import     # share project memories through .saispace/sync/
 sai export obsidian --out ~/vault   # notes with [[wikilinks]] from the memory graph
 ```
 
-Sync never sends personal notes, and credentials are redacted.
+Sync never sends personal notes, nor a memory whose replacement is personal or
+expired. The files are treated as anyone's: credentials in memories and rules
+are redacted, a trigger or topic that carries one is dropped, facts already
+expired are left out, and a file that unpacks past the limits (1 MiB a line,
+128 MiB a file) is refused. An import is one transaction, and an export never
+writes through a link found in the repository.
 
 ## Import
 

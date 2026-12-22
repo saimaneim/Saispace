@@ -363,7 +363,22 @@ const SECRET_SCRUB_CORPUS: &[(&str, usize)] = &[
         "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----",
         1,
     ),
+    ("PASSWORD=hunter2", 1),
+    ("db_password = 'correct horse battery'", 1),
+    ("deploy --password=correcthorse", 1),
+    ("env: SMTP_PASS=blue42sky", 1),
+    (
+        concat!(
+            "SG.",
+            "aB3dE6gH9jK2mN5pQ8sT1v.aB3dE6gH9jK2mN5pQ8sT1vW4yZ7aB3dE6gH9jK2mN5p"
+        ),
+        1,
+    ),
     ("The branch feat/secret-cleanup is ready", 0),
+    ("def login(password=None, token: string):", 0),
+    ("password: ask the team lead", 0),
+    ("max_token=4096 and next_token = null", 0),
+    ("use --password carefully", 0),
     ("Trace id 550e8400-e29b-41d4-a716-446655440000", 0),
     ("TIMEOUT=30000 and RETRIES=5", 0),
     ("PASSWORD=********", 0),

@@ -17,8 +17,8 @@ const MIN_VALUE_CHARS: usize = 8;
 
 /// What code writes where a password goes.
 const NOT_A_VALUE: &[&str] = &[
-    "bool", "bytes", "char", "empty", "false", "none", "null", "optional", "required", "string",
-    "text", "true", "varchar",
+    "argon2", "base64", "bool", "bytes", "char", "empty", "false", "none", "null", "optional",
+    "required", "sha256", "sha512", "string", "text", "true", "varchar",
 ];
 
 struct Patterns {
@@ -89,35 +89,35 @@ fn has_digit(value: &str) -> bool {
     value.contains(|c: char| c.is_ascii_digit())
 }
 
-/// A short value only a password would have: `hunter2`, `p@ss`, `1234`.
-fn looks_chosen(value: &str) -> bool {
-    value.chars().count() >= MIN_SHORT_CHARS
-        && !value.contains(['(', ')', '[', ']', '{', '}'])
-        && value.contains(|c: char| c.is_ascii_digit() || "@!#%^&*?".contains(c))
-}
-
 /// One match of [`Patterns::assignment`] or [`Patterns::flag`].
 struct Candidate<'t> {
     name: &'t str,
     separator: &'t str,
     value: regex::Match<'t>,
     quoted: bool,
+    /// Nothing between the separator and the value: `KEY=value`, not code or
+    /// prose (`key = value`, `key: value`).
+    tight: bool,
 }
 
 impl<'t> Candidate<'t> {
     fn new(caps: &Captures<'t>) -> Option<Self> {
         let quoted = caps.get(3).or_else(|| caps.get(4));
+        let separator = caps.get(2)?;
+        let value = quoted.or_else(|| caps.get(5))?;
         Some(Self {
             name: caps.get(1)?.as_str(),
-            separator: caps.get(2)?.as_str(),
+            separator: separator.as_str(),
             quoted: quoted.is_some(),
-            value: quoted.or_else(|| caps.get(5))?,
+            tight: separator.end() == value.start(),
+            value,
         })
     }
 
     fn is_set(&self) -> bool {
         let value = self.value.as_str();
-        !is_placeholder(value) && value != REDACTED
+        // `Password::Hashed` is a path, not an assignment.
+        !is_placeholder(value) && value != REDACTED && !value.starts_with(':')
     }
 
     /// `=` or an environment-style name: a setting, not a sentence.
@@ -128,11 +128,13 @@ impl<'t> Candidate<'t> {
     fn is_assigned_secret(&self, patterns: &Patterns) -> bool {
         let value = self.value.as_str();
         let first = value.split_whitespace().next().unwrap_or_default();
-        if !self.is_set() {
+        // `_token: Type` is an unused name in code; `_authToken=` is npm's.
+        let unused_name = self.name.starts_with('_') && !(self.tight && self.separator == "=");
+        if !self.is_set() || unused_name {
             return false;
         }
         if first.chars().count() >= MIN_VALUE_CHARS {
-            return true;
+            return !self.is_error_about_a_key(value);
         }
         if !patterns.password_name.is_match(self.name) {
             return false;
@@ -140,10 +142,31 @@ impl<'t> Candidate<'t> {
         if first.len() < value.trim().len() {
             return self.is_setting();
         }
-        let word = value.chars().count() >= MIN_SHORT_CHARS
+        self.is_short_password(value)
+    }
+
+    /// `passphrase: Permission denied`: what ssh and gpg say, not a value.
+    fn is_error_about_a_key(&self, value: &str) -> bool {
+        self.name.to_ascii_lowercase().ends_with("passphrase")
+            && self.separator == ":"
+            && !self.quoted
+            && !self.tight
             && value.chars().all(char::is_alphabetic)
-            && !NOT_A_VALUE.contains(&value.to_ascii_lowercase().as_str());
-        looks_chosen(value) || (word && self.is_setting())
+    }
+
+    /// `hunter2`, `p@ss` or `1234`, but not the types, keywords and calls that
+    /// follow the same names in code.
+    fn is_short_password(&self, value: &str) -> bool {
+        if value.chars().count() < MIN_SHORT_CHARS
+            || value.contains(['(', ')', '[', ']', '{', '}', '<', '>'])
+            || NOT_A_VALUE.contains(&value.to_ascii_lowercase().as_str())
+        {
+            return false;
+        }
+        let literal = self.quoted || self.tight;
+        has_digit(value)
+            || (literal && value.contains(|c: char| "@!#%^&*?".contains(c)))
+            || (literal && self.is_setting() && value.chars().all(char::is_alphabetic))
     }
 
     fn is_flag_secret(&self, patterns: &Patterns) -> bool {
@@ -154,7 +177,9 @@ impl<'t> Candidate<'t> {
         if value.chars().count() >= MIN_VALUE_CHARS {
             return has_digit(value) || self.quoted || self.separator == "=";
         }
-        patterns.password_name.is_match(self.name) && looks_chosen(value)
+        patterns.password_name.is_match(self.name)
+            && has_digit(value)
+            && self.is_short_password(value)
     }
 }
 
@@ -366,6 +391,10 @@ mod tests {
             ("PASSWORD=hunter2", "PASSWORD=[REDACTED]"),
             ("db_password: s3cr3t", "db_password: [REDACTED]"),
             ("DB_PASS=qwerty", "DB_PASS=[REDACTED]"),
+            (
+                "//registry.npmjs.org/:_authToken=abcdefgh",
+                "//registry.npmjs.org/:_authToken=[REDACTED]",
+            ),
             (r#""passphrase": "blue42""#, r#""passphrase": "[REDACTED]""#),
             (
                 r#"PASSWORD="correct horse battery staple""#,
@@ -420,6 +449,11 @@ mod tests {
             "pass --password --verbose1 to see it fail",
             r#"{"password": "Enter it here"}"#,
             "password = input()",
+            "fn login(password: &str, secret: Vec<u8>, _token: AccessToken) {",
+            "Password::Hashed and syn::token::Paren",
+            "let password = match read() {",
+            "Enter passphrase: Permission denied (publickey)",
+            "password: sha256",
             "com.example.package.module.ClassName.method",
             "MTIzNDU2.short.value",
         ] {
