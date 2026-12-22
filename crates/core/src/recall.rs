@@ -503,10 +503,19 @@ mod tests {
             unseen_values(&guard, tool, &input, known),
             vec!["made-up-1"]
         );
-        assert!(unseen_values(&guard, "mcp__other__tool", &input, known).is_empty());
-        assert!(unseen_values("cmd:pkill", tool, &input, known).is_empty());
+        assert_eq!(
+            unseen_values(&guard, "mcp__other__tool", &input, known),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            unseen_values("cmd:pkill", tool, &input, known),
+            Vec::<String>::new()
+        );
         let one = serde_json::json!({ "taskIds": "b6s3e2235" });
-        assert!(unseen_values(&guard, tool, &one, known).is_empty());
+        assert_eq!(
+            unseen_values(&guard, tool, &one, known),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

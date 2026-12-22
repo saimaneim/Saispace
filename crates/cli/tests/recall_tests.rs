@@ -223,7 +223,11 @@ fn seen_guard_denies_an_id_no_tool_returned() {
         serde_json::json!({"type": "user", "message": {"content": [{"type": "tool_result", "content": "Command running in background with ID: bk7real01"}]}}),
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__t3__t3_background_wait", "input": {"taskIds": ["bk9fake99"]}}]}}),
     ];
-    let body: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    let body = lines
+        .iter()
+        .map(serde_json::Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
     std::fs::write(&transcript, body).expect("transcript");
     let wait = |session: &str, id: &str| {
         sb.hook(&serde_json::json!({
