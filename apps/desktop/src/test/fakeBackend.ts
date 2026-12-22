@@ -31,6 +31,8 @@ export interface FakeBackendOptions {
   /** Directory tree for the picker: absolute path -> child folder names. */
   directories?: Record<string, string[]>;
   home?: string;
+  /** Why the database did not open. */
+  startupError?: string;
   /** Triggers by memory id (`memory_triggers`). */
   triggers?: Record<string, string[]>;
   contextFiles?: ContextFile[];
@@ -353,6 +355,7 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
           rank: 0,
         })),
     open_url: () => undefined,
+    startup_error: () => options.startupError ?? null,
     tech_icon: () => null,
     memory_usage_stats: () => ({
       saves_by_agent: [],

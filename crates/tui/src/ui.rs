@@ -411,7 +411,7 @@ fn status_text(status: Option<&StatusInfo>, lang: Lang) -> Text<'static> {
         lines.push(heading(tr(lang, "Checks", "Comprobaciones")));
         for check in &status.checks {
             let (mark, color) = if check.ok {
-                ("ok ", Color::Green)
+                ("ok  ", Color::Green)
             } else {
                 ("FAIL", Color::Red)
             };
@@ -468,9 +468,14 @@ fn status_text(status: Option<&StatusInfo>, lang: Lang) -> Text<'static> {
         lines.push(tech_rule_line(rule));
     }
     lines.push(Line::raw(""));
+    let capped = if status.conflicts.len() == crate::data::CONFLICT_LIMIT {
+        "+"
+    } else {
+        ""
+    };
     lines.push(heading(&match lang {
-        Lang::En => format!("Open conflicts: {}", status.conflicts.len()),
-        Lang::Es => format!("Conflictos abiertos: {}", status.conflicts.len()),
+        Lang::En => format!("Open conflicts: {}{capped}", status.conflicts.len()),
+        Lang::Es => format!("Conflictos abiertos: {}{capped}", status.conflicts.len()),
     }));
     for conflict in &status.conflicts {
         lines.push(Line::raw(format!(
@@ -524,22 +529,22 @@ fn hints(app: &App) -> &'static str {
         (Lang::En, Mode::Search, _) => "Enter keep · Esc clear · ↑↓ move",
         (Lang::Es, Mode::Search, _) => "Enter mantiene · Esc limpia · ↑↓ mover",
         (Lang::En, Mode::Normal, View::Memories) => {
-            "j/k move · Enter open · / search · 1-5 · g scope · p proj · L lang · q quit"
+            "j/k move · Enter open · / search · 1-4 · g scope · p proj · L lang · q quit"
         }
         (Lang::Es, Mode::Normal, View::Memories) => {
-            "j/k mover · Enter abrir · / buscar · 1-5 · g ámbito · p proy · L · q salir"
+            "j/k mover · Enter abrir · / buscar · 1-4 · g ámbito · p proy · L · q salir"
         }
         (Lang::En, Mode::Normal, View::Detail) => {
-            "j/k scroll · c copy · Esc back · 1-5 · g scope · p proj · L lang · q quit"
+            "j/k scroll · c copy · Esc back · 1-4 · g scope · p proj · L lang · q quit"
         }
         (Lang::Es, Mode::Normal, View::Detail) => {
-            "j/k scroll · c copiar · Esc volver · 1-5 · g ámbito · p proy · L · q salir"
+            "j/k scroll · c copiar · Esc volver · 1-4 · g ámbito · p proy · L · q salir"
         }
         (Lang::En, Mode::Normal, View::History | View::Status) => {
-            "j/k scroll · Esc back · 1-5 · g scope · p proj · L lang · q quit"
+            "j/k scroll · Esc back · 1-4 · g scope · p proj · L lang · q quit"
         }
         (Lang::Es, Mode::Normal, View::History | View::Status) => {
-            "j/k scroll · Esc volver · 1-5 · g ámbito · p proy · L idioma · q salir"
+            "j/k scroll · Esc volver · 1-4 · g ámbito · p proy · L idioma · q salir"
         }
     }
 }

@@ -22,6 +22,7 @@ pattern.
 | 0.2.1 – 0.3.0 | `20261218000000` | 27 |
 | 0.4.0 | `20261220000000` | 29 |
 | 0.5.0 | `20261221000000` | 30 |
+| 0.6.0 | `20261222000000` | 31 |
 
 `sai migrate --dry-run` prints the current database version and the pending
 SQL without touching the file; `sai migrate` applies everything, and
@@ -39,9 +40,12 @@ SQL without touching the file; `sai migrate` applies everything, and
   still need them: only an older binary can read those tables. When a project
   held two memories with one topic (possible after a rename), the older one
   keeps its text and loses the topic.
-- If the database schema is **newer** than the binary, the binary aborts
-  before applying anything, with the version it found and the action to take:
-  update saispace (`sai upgrade`).
+- If the database schema is **newer** than the binary, the binary keeps working
+  while the newer migrations only added things. `PRAGMA user_version` holds the
+  date of the last migration that older binaries cannot live with. A binary
+  older than that date aborts before applying anything, with the version it
+  found and the action to take: update saispace (`sai upgrade`). Binaries up to
+  0.5.0 do not read that mark and always abort on a newer schema.
 - If a migration file changes after it was applied, the binary aborts: the
   blake3 checksum (hex of the embedded SQL bytes) in `schema_migrations` no
   longer matches. Restore the original file or a database backup.

@@ -92,7 +92,7 @@ describe("saispace OpenCode plugin (v2)", () => {
   it("shows the compaction notice for one execution, then restores the index", async () => {
     const { runner, calls } = makeRunner((args) => ({
       exitCode: 0,
-      stdout: args.includes("compact") ? "Primera acción tras compactar" : "Índice",
+      stdout: args.includes("startup") ? "Índice" : "Primera acción tras compactar",
     }));
     const { ctx, puts, drained } = makeContext([
       started("s-1"),
@@ -104,7 +104,12 @@ describe("saispace OpenCode plugin (v2)", () => {
     await drained();
 
     expect(puts.map((p) => p.value)).toEqual(["Índice", "Primera acción tras compactar", "Índice"]);
-    expect(calls.map((c) => c.args[3])).toEqual(["startup", "compact", "startup"]);
+    expect(calls.map((c) => c.args[3])).toEqual(["startup", undefined, "startup"]);
+    expect(JSON.parse(calls[1]?.stdin ?? "")).toEqual({
+      source: "compact",
+      session_id: "s-1",
+      cwd: "/repo/project",
+    });
   });
 
   it("skips child sessions", async () => {

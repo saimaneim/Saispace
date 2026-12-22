@@ -1,4 +1,5 @@
 pub mod anchor;
+pub mod code;
 pub mod db;
 pub mod doctor;
 pub mod error;

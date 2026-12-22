@@ -7,6 +7,7 @@
 //! denied with the fix, before the known mistake runs.
 
 use crate::nudge::{Dialect, HookPayload, append_kpi_event, now_rfc3339, session_marker_path_in};
+use saispace_core::anchor::Lang;
 use saispace_core::recall::{
     MAX_GUARD_DENIALS, MAX_RECALL_HITS, command_fingerprint, detect_hosts, normalize_text,
     render_guard, render_recall,
@@ -18,13 +19,23 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use uuid::Uuid;
 
 /// Bytes of tool input and output scanned: the head and the tail, where
 /// commands print their errors.
 const HAYSTACK_EDGE_BYTES: usize = 16 * 1024;
+const HINTED_DIR: &str = "hinted";
+
+/// Shown once per session, when a shell command reads code that `sai code`
+/// answers in one call.
+const CODE_HINT: &str = "saispace: `sai code <name>` prints a symbol's source, callers, tests and lessons in one call, \
+     `sai code <file>` its outline and `sai code <file>:<line>` the symbol there. Shorter than grep plus sed.";
+const READERS: &[&str] = &[
+    "awk", "bat", "cat", "egrep", "grep", "head", "nl", "rg", "sed", "tail",
+];
+
 const MARKER_RETENTION: Duration = Duration::from_hours(7 * 24);
 
 /// Tools whose successful output is file or search content: matching it would
@@ -218,12 +229,14 @@ fn log_lesson_event(
 /// Lets a session see its lessons again: a compaction dropped them from the
 /// agent's context.
 pub(crate) fn forget_shown(session: &str) {
-    if let Some(path) = session_marker_path_in("recalled", session) {
-        let _ = fs::remove_file(path);
+    for dir in ["recalled", HINTED_DIR] {
+        if let Some(path) = session_marker_path_in(dir, session) {
+            let _ = fs::remove_file(path);
+        }
     }
 }
 
-fn prune_old_markers(dir: &std::path::Path) {
+fn prune_old_markers(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -336,43 +349,62 @@ pub async fn guard(payload: HookPayload) {
 }
 
 pub async fn run(payload: HookPayload) {
-    // Antigravity sends one text for output and error: a call that worked
-    // printed it on purpose, so only a failed call recalls a lesson.
-    if payload.dialect() == Dialect::Antigravity && payload.event() == "PostToolUse" {
+    if !recall(&payload).await {
+        code_hint(&payload);
+    }
+}
+
+/// A command that prints or searches a source file `sai code` can parse.
+fn reads_code(command: &str) -> bool {
+    let command = command.replace("2>/dev/null", "").replace("2>&1", "");
+    command.split(['|', ';', '&', '\n']).any(|part| {
+        let mut words = part.split_whitespace();
+        let program = words.next().unwrap_or_default();
+        let program = program.rsplit('/').next().unwrap_or(program);
+        let writes = part.contains('>') || (program == "sed" && part.contains(" -i"));
+        READERS.contains(&program)
+            && !writes
+            && words
+                .any(|word| Lang::from_path(Path::new(word.trim_matches(['"', '\'']))).is_some())
+    })
+}
+
+/// Creates the marker; `false` when it exists or cannot be written, so a hint
+/// that would repeat is not shown at all.
+fn claim(marker: &Path) -> bool {
+    let Some(dir) = marker.parent() else {
+        return false;
+    };
+    if fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    prune_old_markers(dir);
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(marker)
+        .is_ok()
+}
+
+fn code_hint(payload: &HookPayload) {
+    // Antigravity replaces the tool's output with what the hook returns.
+    if payload.event() != "PostToolUse" || payload.dialect() == Dialect::Antigravity {
         return;
     }
-    let Some(haystack) = haystack(&payload) else {
+    let (Some(command), Some(session)) = (shell_command(payload), payload.session()) else {
         return;
     };
-    // Without a session the once-per-session guard cannot work.
-    let Some(session) = payload.session() else {
+    let has_database = default_db_path().is_ok_and(|path| path.exists());
+    let Some(marker) = session_marker_path_in(HINTED_DIR, session) else {
         return;
     };
-    let Some((db, scope)) = open_project_scope(&payload).await else {
-        return;
-    };
-    let hosts = detect_hosts(|key| std::env::var(key).ok());
-    let Ok(found) = db.triggered_memories(scope, &haystack, &hosts, false).await else {
-        return;
-    };
-    let marker = session_marker_path_in("recalled", session);
-    let already = marker.as_ref().map_or_else(Vec::new, shown_ids);
-    let (again, hits): (Vec<_>, Vec<_>) = found
-        .into_iter()
-        // Output that names the memory's id or quotes its title is a listing
-        // of the lesson itself (`sai memory list`, a seed script), not the
-        // error happening again.
-        .filter(|m| !haystack.contains(&saispace_core::short_id(m.id)))
-        .filter(|m| !quotes_title(&haystack, &m.title))
-        .partition(|m| already.contains(&m.id));
-    if !again.is_empty() {
-        log_lesson_event("repeat", session, &payload, again.iter().map(|m| m.id));
+    if has_database && !marker.exists() && reads_code(command) && claim(&marker) {
+        print_context(payload, CODE_HINT);
     }
-    let hits: Vec<_> = hits.into_iter().take(MAX_RECALL_HITS).collect();
-    if hits.is_empty() {
-        return;
-    }
-    let context = render_recall(&hits, &records());
+}
+
+/// Hands `context` to the agent in the shape its hook reads.
+fn print_context(payload: &HookPayload, context: &str) {
     let output = match payload.dialect() {
         Dialect::Cursor => serde_json::json!({ "additional_context": context }),
         Dialect::Claude | Dialect::Gemini => serde_json::json!({
@@ -387,14 +419,81 @@ pub async fn run(payload: HookPayload) {
         }),
         Dialect::Copilot => serde_json::json!({ "additionalContext": context }),
     };
-    let Ok(line) = serde_json::to_string(&output) else {
-        return;
+    crate::out!("{output}");
+}
+
+/// Whether a lesson was printed.
+async fn recall(payload: &HookPayload) -> bool {
+    // Antigravity sends one text for output and error: a call that worked
+    // printed it on purpose, so only a failed call recalls a lesson.
+    if payload.dialect() == Dialect::Antigravity && payload.event() == "PostToolUse" {
+        return false;
+    }
+    let Some(haystack) = haystack(payload) else {
+        return false;
     };
-    crate::out!("{line}");
+    // Without a session the once-per-session guard cannot work.
+    let Some(session) = payload.session() else {
+        return false;
+    };
+    let Some((db, scope)) = open_project_scope(payload).await else {
+        return false;
+    };
+    let hosts = detect_hosts(|key| std::env::var(key).ok());
+    let Ok(found) = db.triggered_memories(scope, &haystack, &hosts, false).await else {
+        return false;
+    };
+    let marker = session_marker_path_in("recalled", session);
+    let already = marker.as_ref().map_or_else(Vec::new, shown_ids);
+    let (again, hits): (Vec<_>, Vec<_>) = found
+        .into_iter()
+        // Output that names the memory's id or quotes its title is a listing
+        // of the lesson itself (`sai memory list`, a seed script), not the
+        // error happening again.
+        .filter(|m| !haystack.contains(&saispace_core::short_id(m.id)))
+        .filter(|m| !quotes_title(&haystack, &m.title))
+        .partition(|m| already.contains(&m.id));
+    if !again.is_empty() {
+        log_lesson_event("repeat", session, payload, again.iter().map(|m| m.id));
+    }
+    let hits: Vec<_> = hits.into_iter().take(MAX_RECALL_HITS).collect();
+    if hits.is_empty() {
+        return false;
+    }
+    let context = render_recall(&hits, &records());
+    print_context(payload, &context);
     let ids: Vec<Uuid> = hits.iter().map(|m| m.id).collect();
     if let Some(path) = &marker {
         remember_shown(path, &ids);
     }
     let _ = db.touch_memories(&ids).await;
-    log_lesson_event("recall", session, &payload, ids);
+    log_lesson_event("recall", session, payload, ids);
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reads_code;
+
+    #[test]
+    fn only_commands_that_read_source_files_get_the_code_hint() {
+        for command in [
+            "cat src/main.rs",
+            "cd app && sed -n '10,40p' src/api.ts 2>/dev/null",
+            "grep -rn save --include='*.py' .",
+            "rg -i 'fn open' \"crates/core/src/db.rs\" 2>&1 | head -5",
+        ] {
+            assert!(reads_code(command), "{command}");
+        }
+        for command in [
+            "cat README.md",
+            "sed -i 's/a/b/' src/main.rs",
+            "cat > src/new.rs",
+            "rustfmt src/main.rs",
+            "cargo test 2>&1 | tail -20",
+            "",
+        ] {
+            assert!(!reads_code(command), "{command}");
+        }
+    }
 }

@@ -1,12 +1,14 @@
 //! Settings → About: version, health checks and self-update.
 
 use crate::error::{CommandError, CommandResult};
+use crate::home::home_dir;
 use saispace_core::CoreError;
 use saispace_core::doctor::{self, Check};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use tauri::State;
 
 const REPO: &str = "saimaneim/saispace";
 pub const VERSION: &str = env!("SAI_VERSION");
@@ -24,10 +26,14 @@ pub struct About {
     checks: Vec<Check>,
 }
 
-fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|home| home.is_absolute())
+/// Why the database could not be opened, when it could not.
+pub struct StartupError(pub Option<String>);
+
+#[tauri::command]
+#[must_use]
+#[allow(clippy::needless_pass_by_value)]
+pub fn startup_error(error: State<'_, StartupError>) -> Option<String> {
+    error.0.clone()
 }
 
 /// # Errors
@@ -36,7 +42,7 @@ fn home() -> Option<PathBuf> {
 #[tauri::command]
 pub async fn app_about() -> CommandResult<About> {
     let db_path = saispace_core::default_db_path()?;
-    let home = home();
+    let home = home_dir();
     let cwd = home.clone().unwrap_or_else(|| PathBuf::from("/"));
     let report = doctor::run(&db_path, VERSION, &cwd, home.as_deref(), false).await?;
     Ok(About {

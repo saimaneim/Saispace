@@ -64,7 +64,7 @@ impl Lang {
         }
     }
 
-    fn grammar(self) -> Language {
+    pub(crate) fn grammar(self) -> Language {
         match self {
             Self::Rust => Language::new(tree_sitter_rust::LANGUAGE),
             Self::Python => Language::new(tree_sitter_python::LANGUAGE),

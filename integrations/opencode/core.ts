@@ -3,7 +3,7 @@
 // On a session's first execution the plugin stores the output of
 // `sai memory context` as a keyed session instruction entry, so the agent
 // sees the project's memory index without touching OpenCode's base prompt.
-// After a compaction it swaps in the `--source compact` variant (which asks
+// After a compaction it swaps in the compaction variant (which asks
 // the agent to save a session_summary) for one execution, then restores the
 // plain index. Every failure is silent: the plugin must never break OpenCode.
 //
@@ -248,9 +248,22 @@ export function createSaispacePlugin(
       const events = ctx.event?.subscribe;
 
       if (put && events) {
-        const fetchContext = async (source: Source): Promise<string | undefined> => {
+        // A compaction also drops the lessons already shown: the session id
+        // on stdin lets `sai` show them again.
+        const fetchContext = async (
+          sessionID: string,
+          source: Source,
+        ): Promise<string | undefined> => {
           try {
-            const res = await runner(["memory", "context", "--source", source], dir, timeoutMs);
+            const res =
+              source === "compact"
+                ? await runner(
+                    ["memory", "context"],
+                    dir,
+                    timeoutMs,
+                    JSON.stringify({ source, session_id: sessionID, cwd: dir }),
+                  )
+                : await runner(["memory", "context", "--source", source], dir, timeoutMs);
             return res.exitCode === 0 ? truncateUtf8(res.stdout ?? "", maxBytes) : undefined;
           } catch {
             return undefined;
@@ -267,7 +280,7 @@ export function createSaispacePlugin(
         };
 
         const inject = async (sessionID: string, source: Source): Promise<boolean> => {
-          const value = await fetchContext(source);
+          const value = await fetchContext(sessionID, source);
           if (!value) return false;
           try {
             await put.call(ctx.session?.instructions?.entry, { sessionID, key: ENTRY_KEY, value });

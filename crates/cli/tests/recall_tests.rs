@@ -763,3 +763,43 @@ fn a_lesson_that_does_not_hold_asks_for_its_cause_to_be_fixed() {
         serde_json::from_str(&sb.ok(&["kpi", "lessons", "--json"], &[])).expect("json");
     assert_eq!(json[0]["came_back"], 6);
 }
+
+#[test]
+fn reading_code_from_the_shell_suggests_sai_code_once_per_session() {
+    let sb = Sandbox::new("codehint");
+    let cwd = sb.project().display().to_string();
+    let read = |session: &str, command: &str| {
+        serde_json::json!({
+            "hook_event_name": "PostToolUse",
+            "session_id": session,
+            "cwd": cwd,
+            "tool_name": "Bash",
+            "tool_input": { "command": command },
+            "tool_response": { "stdout": "fn main() {}", "stderr": "" },
+        })
+    };
+    assert_eq!(sb.hook(&read("s1", "cat src/main.rs")), "", "no database");
+    sb.ok(
+        &["memory", "save", "--title", "Seed", "--content", "x"],
+        &[],
+    );
+
+    assert_eq!(sb.hook(&read("s1", "cat README.md")), "");
+    let hint = sb.hook(&read("s1", "cat src/main.rs"));
+    let value: serde_json::Value = serde_json::from_str(hint.trim()).expect("hint json");
+    let context = value["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .expect("context");
+    assert!(context.contains("sai code <name>"), "{context}");
+    assert!(context.len() < 260, "{}", context.len());
+    assert_eq!(sb.hook(&read("s1", "sed -n 1,20p src/main.rs")), "");
+    assert_ne!(sb.hook(&read("s2", "cat src/main.rs")), "");
+
+    let compact = serde_json::json!({ "source": "compact", "session_id": "s1", "cwd": cwd });
+    sb.sai(&["memory", "context"], Some(&compact.to_string()), &[]);
+    assert_ne!(
+        sb.hook(&read("s1", "cat src/main.rs")),
+        "",
+        "lost on compaction"
+    );
+}

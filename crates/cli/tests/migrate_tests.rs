@@ -163,7 +163,7 @@ fn the_upgraded_fixture_still_searches_with_sai() {
 }
 
 #[tokio::test]
-async fn a_newer_database_is_refused_with_an_actionable_error() {
+async fn a_newer_database_works_until_it_breaks_older_binaries() {
     let sandbox = Sandbox::new("newer");
     assert_ok(&sandbox.sai(&["migrate"]));
 
@@ -176,6 +176,14 @@ async fn a_newer_database_is_refused_with_an_actionable_error() {
     .execute(&pool)
     .await
     .expect("future row");
+
+    assert_ok(&sandbox.sai(&["migrate"]));
+    assert_ok(&sandbox.sai(&["memory", "save", "--title", "Seed", "--content", "x"]));
+
+    sqlx::raw_sql("PRAGMA user_version = 20991231")
+        .execute(&pool)
+        .await
+        .expect("breaking mark");
     pool.close().await;
 
     let out = sandbox.sai(&["migrate"]);

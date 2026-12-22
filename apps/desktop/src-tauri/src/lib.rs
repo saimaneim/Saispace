@@ -3,9 +3,11 @@ pub mod commands;
 mod desktop_entry;
 pub mod error;
 pub mod error_log;
+pub mod home;
 
+use commands::about::StartupError;
 use commands::{
-    about::{app_about, available_update, install_update},
+    about::{app_about, available_update, install_update, startup_error},
     activity::{list_activity, list_activity_by_project},
     context::{list_context_files, read_context_file, write_context_file},
     favicon::project_favicon,
@@ -26,7 +28,6 @@ use commands::{
     },
     timeline::project_timeline,
 };
-use error::CommandError;
 use error_log::log_error;
 use saispace_core::Db;
 use std::time::Duration;
@@ -58,13 +59,14 @@ fn spawn_activity_watcher(db: Db, handle: tauri::AppHandle) {
                 }
             };
             let current_id = events.first().map(|e| e.id);
-            if current_id != last_id {
-                if primed && let Err(err) = handle.emit("saispace:activity", ()) {
-                    log_error("watcher emit saispace:activity", &err);
-                }
-                last_id = current_id;
-                primed = true;
+            if primed
+                && current_id != last_id
+                && let Err(err) = handle.emit("saispace:activity", ())
+            {
+                log_error("watcher emit saispace:activity", &err);
             }
+            last_id = current_id;
+            primed = true;
         }
     });
 }
@@ -73,23 +75,25 @@ fn spawn_activity_watcher(db: Db, handle: tauri::AppHandle) {
 pub fn run() {
     let builder = tauri::Builder::default()
         .setup(|app| {
-            let db_path = saispace_core::default_db_path().map_err(CommandError::from)?;
-            let app_handle = app.handle().clone();
             register_launcher();
-
-            tauri::async_runtime::block_on(async {
-                let db = Db::open(&db_path).await?;
-                app.manage(db.clone());
-
-                spawn_activity_watcher(db, app_handle);
-
-                Ok::<(), CommandError>(())
-            })?;
-
+            // Failing here would close the app without a word: the window
+            // opens and says what is wrong.
+            let opened = tauri::async_runtime::block_on(async {
+                Db::open(&saispace_core::default_db_path()?).await
+            });
+            app.manage(StartupError(opened.as_ref().err().map(ToString::to_string)));
+            match opened {
+                Ok(db) => {
+                    app.manage(db.clone());
+                    spawn_activity_watcher(db, app.handle().clone());
+                }
+                Err(err) => log_error("open database", &err),
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             app_about,
+            startup_error,
             available_update,
             install_update,
             list_projects,
@@ -133,6 +137,6 @@ pub fn run() {
         ]);
 
     if let Err(err) = builder.run(tauri::generate_context!()) {
-        eprintln!("Failed to run tauri application: {err}");
+        log_error("run", &err);
     }
 }

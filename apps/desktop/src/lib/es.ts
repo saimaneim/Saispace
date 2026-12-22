@@ -301,6 +301,7 @@ export const ES: Record<string, string> = {
   "↑↓ navigate · Enter go in · Esc close": "↑↓ navegar · Enter entrar · Esc cerrar",
   "↑↓ navigate · Enter open · Esc close": "↑↓ navegar · Enter abrir · Esc cerrar",
   "Search context notes, rules and memories.": "Busca en notas de contexto, reglas y memorias.",
+  "The database could not be opened": "No se pudo abrir la base de datos",
   "The project is removed from saispace. The folder on disk is left alone.":
     "Se eliminará el proyecto de saispace. La carpeta en el disco no se toca.",
 };

@@ -326,6 +326,7 @@ impl App {
                 )));
                 effects
             }
+            KeyCode::Char(_) if key.modifiers.contains(KeyModifiers::CONTROL) => Vec::new(),
             KeyCode::Char(c) => {
                 self.query.push(c);
                 vec![self.query_effect()]
@@ -385,7 +386,7 @@ impl App {
             }
             KeyCode::Tab => return self.switch_view(self.view.next()),
             KeyCode::BackTab => return self.switch_view(self.view.previous()),
-            KeyCode::Char(digit @ '1'..='5') => {
+            KeyCode::Char(digit @ '1'..='4') => {
                 if let Some(view) = View::from_digit(digit) {
                     return self.switch_view(view);
                 }

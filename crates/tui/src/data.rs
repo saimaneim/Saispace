@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 const LIST_LIMIT: i64 = 200;
 const SEARCH_LIMIT: i64 = 50;
-const CONFLICT_LIMIT: usize = 20;
+pub const CONFLICT_LIMIT: usize = 20;
 const TIMELINE_DAYS: usize = 7;
 
 /// Inputs for the status view's doctor run.

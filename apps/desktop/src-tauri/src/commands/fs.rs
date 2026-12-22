@@ -18,7 +18,7 @@ pub struct DirectoryListing {
 }
 
 fn get_home_dir() -> PathBuf {
-    std::env::var("HOME").map_or_else(|_| PathBuf::from("/"), PathBuf::from)
+    crate::home::home_dir().unwrap_or_else(|| PathBuf::from("/"))
 }
 
 fn to_display_path(path: &Path, home: &Path) -> String {
