@@ -9,6 +9,7 @@ pub struct DoctorArgs {
     /// Full `integrity_check` instead of the quick one.
     #[arg(long)]
     deep: bool,
+    /// JSON output.
     #[arg(long)]
     json: bool,
 }

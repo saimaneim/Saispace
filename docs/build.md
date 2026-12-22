@@ -105,7 +105,8 @@ not collide with the `saispace` formula.
 `sai` by running the release's `install.sh`; `install.sh` also replaces the
 macOS app bundle. When `sai` is already current but `saispace-mcp` or, on
 macOS, `saispace.app` is missing, it reinstalls the same release to bring them
-back. `sai upgrade --check` only reports the version and anything missing;
+back. A build newer than the latest release is left alone: an older binary could
+not open its database. `sai upgrade --check` only reports the version and anything missing;
 `sai --version` prints the version and commit.
 
 ## macOS app

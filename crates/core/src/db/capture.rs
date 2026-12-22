@@ -23,7 +23,9 @@ impl Commit {
     #[must_use]
     pub fn kind(&self) -> MemoryKind {
         let prefix = self.subject.split(':').next().unwrap_or_default().trim();
-        match prefix.trim_end_matches('!').trim_end_matches("(scope)") {
+        // `fix(ui)!` is a fix: neither the scope nor the breaking mark counts.
+        let kind = prefix.trim_end_matches('!');
+        match kind.split_once('(').map_or(kind, |(kind, _)| kind) {
             "fix" | "hotfix" => MemoryKind::Bugfix,
             "feat" | "feature" | "refactor" | "perf" | "build" => MemoryKind::Decision,
             "docs" => MemoryKind::Discovery,
@@ -175,9 +177,12 @@ impl Db {
             let key =
                 crate::topic_key::normalize_topic_key(&topic, project_name.unwrap_or_default());
             let known: Option<(uuid::Uuid,)> = sqlx::query_as(
-                "SELECT id FROM memories WHERE topic_key = ?1 AND project_name = ?2",
+                "SELECT id FROM memories
+                 WHERE topic_key = ?1
+                   AND (project_id = ?2 OR (?2 IS NULL AND project_id IS NULL AND project_name = ?3))",
             )
             .bind(&key)
+            .bind(project_id)
             .bind(project_name.unwrap_or_default())
             .fetch_optional(self.pool())
             .await?;

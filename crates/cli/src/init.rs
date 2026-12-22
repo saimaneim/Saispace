@@ -3,7 +3,10 @@
 
 use crate::{CliError, CliResult};
 use saispace_core::models::{CreateProjectInput, UpdateProjectInput};
-use saispace_core::{Db, PROJECT_MARKER, default_db_path, detect_project_root};
+use saispace_core::{
+    Db, PROJECT_MARKER, canonical_project_path, default_db_path, detect_project_root,
+};
+use std::path::Path;
 
 /// # Errors
 ///
@@ -16,6 +19,7 @@ pub fn run(name: Option<&str>) -> CliResult<()> {
         .map(str::trim)
         .filter(|n| !n.is_empty())
         .map(String::from)
+        .or_else(|| declared_name(&root.join(PROJECT_MARKER)))
         .or_else(|| root.file_name().map(|n| n.to_string_lossy().into_owned()))
         .ok_or_else(|| CliError::Usage("pass a name: sai init <name>".to_string()))?;
     if name.contains('"') || name.contains('\n') {
@@ -24,9 +28,10 @@ pub fn run(name: Option<&str>) -> CliResult<()> {
         ));
     }
     let marker = root.join(PROJECT_MARKER);
-    std::fs::write(&marker, format!("project = \"{name}\"\n"))?;
+    let marker_text = with_project_name(&marker, &name)?;
 
-    let root_str = root.to_string_lossy().to_string();
+    // A linked worktree belongs to the project of its main checkout.
+    let root_str = canonical_project_path(&root).to_string_lossy().to_string();
     let project = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -54,10 +59,41 @@ pub fn run(name: Option<&str>) -> CliResult<()> {
             };
             CliResult::Ok(project)
         })?;
+    std::fs::write(&marker, marker_text)?;
     crate::out!(
         "{} → project «{}». Commit {PROJECT_MARKER} so every clone uses this name.",
         marker.display(),
         project.name
     );
     Ok(())
+}
+
+fn marker_table(marker: &Path) -> CliResult<toml::Table> {
+    match std::fs::read_to_string(marker) {
+        Ok(text) => text.parse().map_err(|err| {
+            CliError::Usage(format!("{} is not valid TOML: {err}", marker.display()))
+        }),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(toml::Table::new()),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// The name an existing marker declares, so `sai init` alone never renames a
+/// project back to its folder.
+fn declared_name(marker: &Path) -> Option<String> {
+    marker_table(marker)
+        .ok()?
+        .get("project")?
+        .as_str()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(String::from)
+}
+
+/// The marker with `project` set and any other key kept.
+fn with_project_name(marker: &Path, name: &str) -> CliResult<String> {
+    let mut table = marker_table(marker)?;
+    table.insert("project".to_string(), toml::Value::from(name));
+    toml::to_string(&table)
+        .map_err(|err| CliError::Usage(format!("cannot write {}: {err}", marker.display())))
 }

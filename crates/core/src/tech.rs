@@ -132,7 +132,7 @@ fn file_signals(name: &str, source: &str) -> Vec<(&'static str, &'static str)> {
         }
         "composer.json" => out.push(("php", "tool")),
         "gemfile" | "gemfile.lock" => out.push(("ruby", "tool")),
-        "pom.xml" | "build.gradle" | "build.gradle.kts" => out.push(("kotlin", "tool")),
+        "pom.xml" | "build.gradle" => out.push(("java", "tool")),
         "dockerfile"
         | "docker-compose.yml"
         | "docker-compose.yaml"
@@ -160,7 +160,7 @@ fn file_signals(name: &str, source: &str) -> Vec<(&'static str, &'static str)> {
         "rb" => out.push(("ruby", "tool")),
         "java" => out.push(("java", "tool")),
         "kt" | "kts" => out.push(("kotlin", "tool")),
-        "sql" => out.push(("sqlite", "tool")),
+        "sql" => out.push(("sql", "tool")),
         "swift" => out.push(("swift", "tool")),
         "html" => out.push(("html", "tool")),
         _ => {}
@@ -223,9 +223,19 @@ fn make(name: &str, version: &str, ecosystem: &str, source: &str) -> DetectedTec
     }
 }
 
+/// The first version a range names (`>=18 <21` gives `18`), or nothing for
+/// `*`, `latest`, a Git URL or a pnpm `catalog:` entry.
 fn clean_range(raw: &str) -> String {
-    raw.trim()
-        .trim_start_matches(['^', '~', '=', '>', '<', 'v', ' '])
+    let version = raw
+        .trim()
+        .trim_start_matches(['^', '~', '=', '>', '<', 'v', ' ']);
+    if !version.starts_with(|c: char| c.is_ascii_digit()) {
+        return String::new();
+    }
+    version
+        .split([' ', ',', '|'])
+        .next()
+        .unwrap_or_default()
         .to_string()
 }
 
@@ -249,9 +259,7 @@ fn parse_package_json(path: &Path, source: &str) -> Vec<DetectedTechnology> {
             }
             let installed = installed_npm_version(dir, name);
             let version = installed.unwrap_or_else(|| clean_range(range));
-            if !version.is_empty() {
-                out.push(make(name, &version, "npm", source));
-            }
+            out.push(make(name, &version, "npm", source));
         }
     }
     out.extend(runtimes(&json, dir, source));
@@ -319,8 +327,8 @@ fn installed_npm_version(dir: &Path, name: &str) -> Option<String> {
     None
 }
 
-fn cargo_lock_versions(root: &Path) -> HashMap<String, String> {
-    let mut map = HashMap::new();
+fn cargo_lock_versions(root: &Path) -> HashMap<String, Vec<String>> {
+    let mut map: HashMap<String, Vec<String>> = HashMap::new();
     let Ok(text) = fs::read_to_string(root.join("Cargo.lock")) else {
         return map;
     };
@@ -334,17 +342,36 @@ fn cargo_lock_versions(root: &Path) -> HashMap<String, String> {
                 pkg.get("version").and_then(|v| v.as_str()),
             ) {
                 map.entry(name.to_string())
-                    .or_insert_with(|| version.to_string());
+                    .or_default()
+                    .push(version.to_string());
             }
         }
     }
     map
 }
 
+/// The locked version a declared range resolves to. A lock file often holds
+/// several versions of a crate; the first one is the oldest, not the one used.
+fn locked_version<'a>(versions: &'a [String], declared: &str) -> Option<&'a String> {
+    let compatible = |version: &str| {
+        let major = declared.split('.').next().unwrap_or_default();
+        let prefix = match (major, declared.split('.').nth(1)) {
+            ("0", Some(minor)) => format!("0.{minor}"),
+            _ => major.to_string(),
+        };
+        version == prefix || version.starts_with(&format!("{prefix}."))
+    };
+    versions
+        .iter()
+        .rev()
+        .find(|version| !declared.is_empty() && compatible(version))
+        .or_else(|| versions.last())
+}
+
 fn parse_cargo_toml(
     path: &Path,
     source: &str,
-    lock: &HashMap<String, String>,
+    lock: &HashMap<String, Vec<String>>,
 ) -> Vec<DetectedTechnology> {
     let Ok(text) = fs::read_to_string(path) else {
         return Vec::new();
@@ -359,12 +386,13 @@ fn parse_cargo_toml(
             sections.push(t);
         }
     }
+    // First, so a member's `workspace = true` never hides the declared range.
     if let Some(t) = table
         .get("workspace")
         .and_then(|w| w.get("dependencies"))
         .and_then(|v| v.as_table())
     {
-        sections.push(t);
+        sections.insert(0, t);
     }
 
     let mut out = Vec::new();
@@ -384,10 +412,12 @@ fn parse_cargo_toml(
             if is_path {
                 continue;
             }
+            let declared = clean_range(&declared);
             let version = lock
                 .get(name)
+                .and_then(|versions| locked_version(versions, &declared))
                 .cloned()
-                .unwrap_or_else(|| clean_range(&declared));
+                .unwrap_or(declared);
             if !version.is_empty() {
                 out.push(make(name, &version, "cargo", source));
             }
@@ -401,13 +431,20 @@ fn split_requirement(line: &str) -> Option<(String, String)> {
     if line.is_empty() || line.starts_with('-') {
         return None;
     }
-    let idx = line.find(['=', '>', '<', '~', '!', ' ', '[', ';'])?;
+    let idx = line
+        .find(['=', '>', '<', '~', '!', ' ', '[', ';', '@'])
+        .unwrap_or(line.len());
     let name = line[..idx].trim();
-    let rest = line[idx..].trim_start_matches(['=', '>', '<', '~', '!', ' ']);
-    let version = rest.split([',', ';', ' ']).next().unwrap_or("").to_string();
-    if name.is_empty() || version.is_empty() {
+    if name.is_empty() || name.contains(['/', ':']) {
         return None;
     }
+    // `uvicorn[standard]>=0.1`: the extras are not part of the version.
+    let rest = match line[idx..].strip_prefix('[') {
+        Some(extras) => extras.split_once(']').map_or("", |(_, rest)| rest),
+        None => &line[idx..],
+    };
+    let range = rest.split(';').next().unwrap_or_default().trim();
+    let version = clean_range(range.trim_start_matches(['!', '~', '=', '>', '<', ' ']));
     Some((name.to_string(), version))
 }
 

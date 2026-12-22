@@ -698,7 +698,7 @@ fn memory_orphans_and_linking() {
     assert!(listed.contains("1 memory"));
 
     let linked = stdout(&sb.sai(&repo, &["memory", "link", "imported-repo"]));
-    assert!(linked.contains("1 memories linked to repo"));
+    assert!(linked.contains("1 memory linked to repo"));
 
     let after = stdout(&sb.sai(&repo, &["memory", "orphans"]));
     assert!(after.contains("no orphan memories"));

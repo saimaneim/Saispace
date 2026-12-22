@@ -3,7 +3,8 @@
 
 use crate::db::Db;
 use crate::db::memory::{MAX_MEMORY_CONTENT_CHARS, MAX_MEMORY_TITLE_CHARS};
-use crate::db::validation::text_with_limit;
+use crate::db::memory_edit::topic_taken;
+use crate::db::validation::{one_line, text_with_limit};
 use crate::error::{CoreError, CoreResult};
 use crate::models::{
     ConsolidateInput, LinkDirection, Memory, MemoryKind, MemoryLink, MemoryRelation, Visibility,
@@ -76,6 +77,15 @@ struct LinkRow {
 struct TopicRow {
     id: Uuid,
     topic_key: String,
+}
+
+/// Whose topics a memory shares: its project by id (a rename does not rewrite
+/// the name stored in each memory), else the unregistered project's name.
+pub(crate) fn topic_owner(m: &Memory) -> (Option<Uuid>, &str) {
+    match m.project_id {
+        Some(id) => (Some(id), ""),
+        None => (None, m.project_name.as_deref().unwrap_or_default()),
+    }
 }
 
 /// Personal text merged into a memory keeps it personal, so sync never
@@ -209,8 +219,8 @@ impl Db {
             .collect())
     }
 
-    /// Links `memory` to the memories its text mentions: by id (full or
-    /// short) or by `topic_key` in the same scope. Returns how many links
+    /// Links `memory` to the memories its text mentions, in its project or
+    /// global: by id (full or short) or by `topic_key`. Returns how many links
     /// were added. Agents already write "see opencode-plugin-api-v2"; this
     /// turns that into a link they can follow without searching.
     ///
@@ -223,9 +233,14 @@ impl Db {
 
         for mention in id_mentions(&text) {
             let ids: Vec<Uuid> = sqlx::query_scalar(
-                "SELECT id FROM memories WHERE lower(hex(id)) LIKE '%' || ?1 LIMIT 2",
+                "SELECT id FROM memories
+                 WHERE lower(hex(id)) LIKE '%' || ?1
+                   AND (?2 IS NULL OR project_id = ?2
+                        OR (project_id IS NULL AND project_name = ''))
+                 LIMIT 2",
             )
             .bind(&mention)
+            .bind(memory.project_id)
             .fetch_all(&self.pool)
             .await?;
             if let [id] = ids.as_slice() {
@@ -350,8 +365,9 @@ impl Db {
         Ok(archived)
     }
 
-    /// Points `others` at `target` inside an open transaction, freeing their
-    /// topic keys so the survivor can take one over.
+    /// Points `others` at `target` inside an open transaction. They keep their
+    /// topic key, which only live memories own: an import that meets that
+    /// topic again knows the memory was merged and leaves it alone.
     async fn archive_into(
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
         target: Uuid,
@@ -360,7 +376,7 @@ impl Db {
     ) -> CoreResult<()> {
         for other in others {
             sqlx::query(
-                "UPDATE memories SET superseded_by = ?1, superseded_at = ?2, topic_key = '' \
+                "UPDATE memories SET superseded_by = ?1, superseded_at = ?2 \
              WHERE id = ?3",
             )
             .bind(target)
@@ -394,7 +410,7 @@ impl Db {
                 "consolidate between 2 and {MAX_CONSOLIDATE} distinct memories"
             )));
         }
-        let title = text_with_limit("title", &input.title, MAX_MEMORY_TITLE_CHARS)?;
+        let title = text_with_limit("title", &one_line(&input.title), MAX_MEMORY_TITLE_CHARS)?;
         let content = text_with_limit("content", &input.content, MAX_MEMORY_CONTENT_CHARS)?;
         let title = scrub(&title).0;
         let content = scrub(&content).0;
@@ -414,7 +430,7 @@ impl Db {
         let first = &memories[0];
         if memories
             .iter()
-            .any(|m| m.project_id != first.project_id || m.project_name != first.project_name)
+            .any(|m| topic_owner(m) != topic_owner(first))
         {
             return Err(CoreError::Validation(
                 "only memories of the same project (or all global) can be consolidated".to_string(),
@@ -470,13 +486,73 @@ impl Db {
         .bind(target.id)
         .bind(scope)
         .execute(&mut *tx)
-        .await?;
+        .await
+        .map_err(|err| topic_taken(err, &topic_key))?;
         let other_ids: Vec<Uuid> = others.iter().map(|m| m.id).collect();
         move_links(&mut tx, target.id, &other_ids, now).await?;
         crate::db::memory_triggers::move_triggers(&mut tx, target.id, &other_ids).await?;
+        merge_expiry(&mut tx, target.id, &other_ids).await?;
+        move_anchors(&mut tx, target.id, &other_ids).await?;
         tx.commit().await?;
         self.get_memory(target.id).await
     }
+}
+
+/// The survivor stays checked against the files the absorbed ones were about.
+async fn move_anchors(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    target: Uuid,
+    others: &[Uuid],
+) -> CoreResult<()> {
+    for other in others {
+        sqlx::query(
+            "INSERT OR IGNORE INTO memory_anchors
+               (memory_id, repo_root, file_path, anchor_commit, blob_sha, baseline_kind,
+                origin, staleness_state, created_at)
+             SELECT ?1, repo_root, file_path, anchor_commit, blob_sha, baseline_kind,
+                    origin, staleness_state, created_at
+             FROM memory_anchors WHERE memory_id = ?2",
+        )
+        .bind(target)
+        .bind(other)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// One permanent memory makes the merge permanent; among temporary ones the
+/// latest deadline stays.
+async fn merge_expiry(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    target: Uuid,
+    others: &[Uuid],
+) -> CoreResult<()> {
+    let mut latest: Option<DateTime<Utc>> = None;
+    for id in std::iter::once(&target).chain(others) {
+        let at: Option<DateTime<Utc>> =
+            sqlx::query_scalar("SELECT expires_at FROM memory_expiry WHERE memory_id = ?1")
+                .bind(id)
+                .fetch_optional(&mut **tx)
+                .await?;
+        if at.is_none() {
+            latest = None;
+            break;
+        }
+        latest = latest.max(at);
+    }
+    sqlx::query("DELETE FROM memory_expiry WHERE memory_id = ?1")
+        .bind(target)
+        .execute(&mut **tx)
+        .await?;
+    if let Some(at) = latest {
+        sqlx::query("INSERT INTO memory_expiry (memory_id, expires_at) VALUES (?1, ?2)")
+            .bind(target)
+            .bind(at)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
 }
 
 /// Hands the absorbed memories' links to the survivor, records `supersedes`

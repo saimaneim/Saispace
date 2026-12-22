@@ -349,6 +349,43 @@ fn plan_hermes_plugin_switch(steps: &mut Vec<Step>, config: &Path, enable: bool)
     Ok(())
 }
 
+/// `enabled: [a, b]` with `item` added, or `None` when the line is not a
+/// one-line YAML list with entries. A `- item` row under such a list would
+/// leave the config unreadable.
+fn flow_list_with(line: &str, item: &str) -> Option<String> {
+    let (head, rest) = line.split_once('[')?;
+    let (items, tail) = rest.rsplit_once(']')?;
+    let items = items.trim().trim_end_matches(',');
+    if items.is_empty() {
+        return None;
+    }
+    if flow_items(items).any(|entry| entry == item) {
+        return Some(line.to_string());
+    }
+    Some(format!("{head}[{items}, {item}]{tail}"))
+}
+
+/// The same line without `item`, or `None` when it does not list it.
+fn flow_list_without(line: &str, item: &str) -> Option<String> {
+    let (head, rest) = line.split_once('[')?;
+    let (items, tail) = rest.rsplit_once(']')?;
+    if !flow_items(items).any(|entry| entry == item) {
+        return None;
+    }
+    let kept: Vec<&str> = items
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty() && entry.trim_matches(['"', '\'']) != item)
+        .collect();
+    Some(format!("{head}[{}]{tail}", kept.join(", ")))
+}
+
+fn flow_items(items: &str) -> impl Iterator<Item = &str> {
+    items
+        .split(',')
+        .map(|entry| entry.trim().trim_matches(['"', '\'']))
+}
+
 /// `text` with `saispace` listed (or not) under `plugins:` -> `enabled:`.
 /// Every other line keeps its bytes.
 fn with_hermes_plugin(text: &str, enable: bool) -> String {
@@ -393,9 +430,19 @@ fn with_hermes_plugin(text: &str, enable: bool) -> String {
                 lines.drain(p..=e);
             }
         }
+        (false, Some(_), Some(e), None) => match flow_list_without(&lines[e], "saispace") {
+            Some(flow) => lines[e] = flow,
+            None => return text.to_string(),
+        },
         (false, ..) | (true, _, _, Some(_)) => return text.to_string(),
         (true, Some(_), Some(e), None) => {
             let indent = lines[e].len() - lines[e].trim_start().len();
+            if let Some(flow) = flow_list_with(&lines[e], "saispace") {
+                lines[e] = flow;
+                let mut out = lines.join("\n");
+                out.push('\n');
+                return out;
+            }
             let inline_empty = lines[e].trim_end().ends_with("[]");
             if inline_empty {
                 lines[e] = format!("{}enabled:", " ".repeat(indent));
@@ -547,7 +594,7 @@ pub(crate) fn read_settings_object(path: &Path) -> CliResult<Value> {
     })?;
     if !parsed.is_object() {
         return Err(CliError::Usage(format!(
-            "{} debe ser un objeto JSON",
+            "{} must be a JSON object",
             path.display()
         )));
     }
@@ -2068,5 +2115,17 @@ mod tests {
         assert!(text.contains("\"theme\""));
         let mode = fs::metadata(&real).expect("meta").permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn hermes_plugin_joins_a_one_line_list() {
+        let text = "plugins:\n  enabled: [alpha, \"beta\"]\nmodel: x\n";
+        let on = super::with_hermes_plugin(text, true);
+        assert_eq!(
+            on,
+            "plugins:\n  enabled: [alpha, \"beta\", saispace]\nmodel: x\n"
+        );
+        assert_eq!(super::with_hermes_plugin(&on, true), on);
+        assert_eq!(super::with_hermes_plugin(&on, false), text);
     }
 }

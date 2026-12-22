@@ -1,0 +1,383 @@
+//! The merge behind `sai sync import` and `sai sync import-jsonl`: rows that
+//! come from a file in the repository join the project's memories.
+//!
+//! A file is written by someone else's machine, so its rows go through the
+//! same doors as a local save: secrets are redacted, texts are capped and
+//! triggers validated. A row never touches another project or a personal
+//! memory, and a local edit newer than the file is kept.
+
+use crate::db::Db;
+use crate::db::import::clean_text;
+use crate::db::memory::{MAX_MEMORY_CONTENT_CHARS, MAX_MEMORY_TITLE_CHARS};
+use crate::db::validation::one_line;
+use crate::error::CoreResult;
+use crate::models::{MemoryKind, Visibility};
+use crate::recall::{MAX_TRIGGERS, normalize_triggers};
+use chrono::{DateTime, Utc};
+use std::collections::{HashMap, HashSet};
+use uuid::Uuid;
+
+/// Replacement chains longer than this are treated as a loop.
+const MAX_CHAIN: usize = 64;
+const ID_BATCH: usize = 500;
+
+/// One memory as a shared file carries it.
+#[derive(Debug, Clone)]
+pub(crate) struct IncomingMemory {
+    pub id: Uuid,
+    pub kind: MemoryKind,
+    pub title: String,
+    pub content: String,
+    pub topic_key: String,
+    pub pinned: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub superseded_by: Option<Uuid>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub triggers: Vec<String>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Merged {
+    pub added: usize,
+    pub updated: usize,
+    pub unchanged: usize,
+    /// Rows left out: empty, repeated, or owned by another project or person.
+    pub skipped: usize,
+    pub triggers: u64,
+    /// Id in the file -> id here (they differ when matched by topic).
+    pub local_ids: HashMap<Uuid, Uuid>,
+}
+
+type Tx<'t> = sqlx::Transaction<'t, sqlx::Sqlite>;
+
+#[derive(sqlx::FromRow)]
+struct LocalRow {
+    id: Uuid,
+    project_id: Option<Uuid>,
+    scope: Visibility,
+    updated_at: DateTime<Utc>,
+}
+
+async fn row_by_id(tx: &mut Tx<'_>, id: Uuid) -> CoreResult<Option<LocalRow>> {
+    Ok(
+        sqlx::query_as("SELECT id, project_id, scope, updated_at FROM memories WHERE id = ?1")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?,
+    )
+}
+
+async fn topic_owner_row(
+    tx: &mut Tx<'_>,
+    project_id: Uuid,
+    topic: &str,
+) -> CoreResult<Option<LocalRow>> {
+    if topic.is_empty() {
+        return Ok(None);
+    }
+    Ok(sqlx::query_as(
+        "SELECT id, project_id, scope, updated_at FROM memories
+         WHERE project_id = ?1 AND topic_key = ?2 AND superseded_by IS NULL",
+    )
+    .bind(project_id)
+    .bind(topic)
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
+async fn insert(
+    tx: &mut Tx<'_>,
+    project_id: Uuid,
+    project_name: &str,
+    row: &IncomingMemory,
+    topic: &str,
+) -> CoreResult<()> {
+    sqlx::query(
+        "INSERT INTO memories (id, project_id, project_name, kind, title, content, topic_key,
+                pinned, created_at, updated_at, scope)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'project')",
+    )
+    .bind(row.id)
+    .bind(project_id)
+    .bind(project_name)
+    .bind(row.kind)
+    .bind(&row.title)
+    .bind(&row.content)
+    .bind(topic)
+    .bind(row.pinned)
+    .bind(row.created_at)
+    .bind(row.updated_at)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// `topic` `None` keeps the stored one: another memory owns the incoming one.
+async fn overwrite(
+    tx: &mut Tx<'_>,
+    id: Uuid,
+    row: &IncomingMemory,
+    topic: Option<&str>,
+) -> CoreResult<()> {
+    sqlx::query(
+        "UPDATE memories SET kind = ?2, title = ?3, content = ?4, pinned = ?5, updated_at = ?6,
+                topic_key = COALESCE(?7, topic_key)
+         WHERE id = ?1",
+    )
+    .bind(id)
+    .bind(row.kind)
+    .bind(&row.title)
+    .bind(&row.content)
+    .bind(row.pinned)
+    .bind(row.updated_at)
+    .bind(topic)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Triggers and expiry of a row that was just written.
+async fn write_details(tx: &mut Tx<'_>, id: Uuid, row: &IncomingMemory) -> CoreResult<u64> {
+    sqlx::query("DELETE FROM memory_expiry WHERE memory_id = ?1")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    if let Some(at) = row.expires_at {
+        sqlx::query("INSERT INTO memory_expiry (memory_id, expires_at) VALUES (?1, ?2)")
+            .bind(id)
+            .bind(at)
+            .execute(&mut **tx)
+            .await?;
+    }
+    let stored: Vec<String> =
+        sqlx::query_scalar("SELECT pattern FROM memory_triggers WHERE memory_id = ?1")
+            .bind(id)
+            .fetch_all(&mut **tx)
+            .await?;
+    let now = Utc::now();
+    let mut added = 0;
+    let mut room = MAX_TRIGGERS.saturating_sub(stored.len());
+    for raw in &row.triggers {
+        // One bad trigger never costs the memory or its other triggers.
+        let Ok(patterns) = normalize_triggers(std::slice::from_ref(raw)) else {
+            continue;
+        };
+        for pattern in patterns {
+            if room == 0 || stored.contains(&pattern) {
+                continue;
+            }
+            added += sqlx::query(
+                "INSERT OR IGNORE INTO memory_triggers (memory_id, pattern, created_at)
+                 VALUES (?1, ?2, ?3)",
+            )
+            .bind(id)
+            .bind(&pattern)
+            .bind(now)
+            .execute(&mut **tx)
+            .await?
+            .rows_affected();
+            room -= 1;
+        }
+    }
+    Ok(added)
+}
+
+/// Whether archiving `from` into `to` would leave a loop with no live memory.
+async fn closes_loop(tx: &mut Tx<'_>, from: Uuid, to: Uuid) -> CoreResult<bool> {
+    let mut current = to;
+    for _ in 0..MAX_CHAIN {
+        if current == from {
+            return Ok(true);
+        }
+        let next: Option<Option<Uuid>> =
+            sqlx::query_scalar("SELECT superseded_by FROM memories WHERE id = ?1")
+                .bind(current)
+                .fetch_optional(&mut **tx)
+                .await?;
+        match next.flatten() {
+            Some(id) => current = id,
+            None => return Ok(false),
+        }
+    }
+    Ok(true)
+}
+
+fn cleaned(row: &IncomingMemory) -> Option<IncomingMemory> {
+    let title = clean_text(&one_line(&row.title), MAX_MEMORY_TITLE_CHARS).0;
+    let content = clean_text(&row.content, MAX_MEMORY_CONTENT_CHARS).0;
+    (!title.is_empty() && !content.is_empty()).then(|| IncomingMemory {
+        title,
+        content,
+        ..row.clone()
+    })
+}
+
+/// Archives each replaced memory into its replacement and gives it back the
+/// topic it let go of.
+async fn archive_replaced(
+    tx: &mut Tx<'_>,
+    archived: &[(&IncomingMemory, Uuid)],
+    local_ids: &HashMap<Uuid, Uuid>,
+) -> CoreResult<()> {
+    for &(row, target) in archived {
+        let Some(&id) = local_ids.get(&row.id) else {
+            continue;
+        };
+        let target = local_ids.get(&target).copied().unwrap_or(target);
+        let present = row_by_id(tx, target).await?.is_some();
+        if present && !closes_loop(tx, id, target).await? {
+            sqlx::query(
+                "UPDATE memories SET superseded_by = ?2, superseded_at = ?3
+                 WHERE id = ?1 AND superseded_by IS NULL AND updated_at <= ?3",
+            )
+            .bind(id)
+            .bind(target)
+            .bind(row.updated_at)
+            .execute(&mut **tx)
+            .await?;
+        }
+        sqlx::query(
+            "UPDATE OR IGNORE memories SET topic_key = ?2 WHERE id = ?1 AND topic_key = ''",
+        )
+        .bind(id)
+        .bind(&row.topic_key)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Merges `rows` into the project inside `tx`, newest `updated_at` wins.
+pub(crate) async fn merge_incoming(
+    tx: &mut Tx<'_>,
+    project_id: Uuid,
+    project_name: &str,
+    rows: &[IncomingMemory],
+) -> CoreResult<Merged> {
+    let mut merged = Merged::default();
+    let mut seen = HashSet::new();
+    let mut accepted = Vec::with_capacity(rows.len());
+    for row in rows {
+        match cleaned(row).filter(|_| seen.insert(row.id)) {
+            Some(row) => accepted.push(row),
+            None => merged.skipped += 1,
+        }
+    }
+
+    // A memory the file archives lets go of its topic first: its replacement
+    // usually holds the same one and must not be mistaken for it.
+    let mut archived = Vec::new();
+    let mut outdated = HashSet::new();
+    for row in &accepted {
+        let Some(target) = row.superseded_by.filter(|t| *t != row.id) else {
+            continue;
+        };
+        let known = seen.contains(&target)
+            || row_by_id(tx, target)
+                .await?
+                .is_some_and(|t| t.project_id == Some(project_id));
+        if known {
+            sqlx::query(
+                "UPDATE memories SET topic_key = ''
+                 WHERE id = ?1 AND project_id = ?2 AND scope = 'project'
+                   AND superseded_by IS NULL AND updated_at <= ?3",
+            )
+            .bind(row.id)
+            .bind(project_id)
+            .bind(row.updated_at)
+            .execute(&mut **tx)
+            .await?;
+            archived.push((row, target));
+        } else if row_by_id(tx, row.id).await?.is_none() {
+            // Its replacement was not shared: bringing it in would show
+            // outdated knowledge as current.
+            outdated.insert(row.id);
+        }
+    }
+    merged.skipped += outdated.len();
+    let is_archived = |id: Uuid| archived.iter().any(|(row, _)| row.id == id);
+
+    for row in accepted.iter().filter(|row| !outdated.contains(&row.id)) {
+        let topic = if is_archived(row.id) {
+            ""
+        } else {
+            row.topic_key.as_str()
+        };
+        let by_id = row_by_id(tx, row.id).await?;
+        let owner = topic_owner_row(tx, project_id, topic).await?;
+        let shared = |local: &LocalRow| {
+            local.project_id == Some(project_id) && local.scope == Visibility::Project
+        };
+        let (local, topic) = match (by_id, owner) {
+            (Some(local), owner) => {
+                let free = owner.is_none_or(|o| o.id == local.id);
+                (local, free.then_some(topic))
+            }
+            (None, Some(owner)) if shared(&owner) => (owner, None),
+            (None, owner) => {
+                let topic = if owner.is_some() { "" } else { topic };
+                insert(tx, project_id, project_name, row, topic).await?;
+                merged.triggers += write_details(tx, row.id, row).await?;
+                merged.local_ids.insert(row.id, row.id);
+                merged.added += 1;
+                continue;
+            }
+        };
+        if !shared(&local) {
+            merged.skipped += 1;
+            continue;
+        }
+        merged.local_ids.insert(row.id, local.id);
+        if local.updated_at >= row.updated_at {
+            merged.unchanged += 1;
+            continue;
+        }
+        overwrite(tx, local.id, row, topic).await?;
+        merged.triggers += write_details(tx, local.id, row).await?;
+        merged.updated += 1;
+    }
+
+    archive_replaced(tx, &archived, &merged.local_ids).await?;
+    Ok(merged)
+}
+
+impl Db {
+    /// Ids this database has never seen: neither stored nor deleted here. A
+    /// shared file that holds some was not imported yet, so writing over it
+    /// would lose what somebody else saved.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the ids cannot be read.
+    pub async fn unseen_memory_ids(&self, ids: &[Uuid]) -> CoreResult<Vec<Uuid>> {
+        let mut known: HashSet<Uuid> = HashSet::new();
+        for batch in ids.chunks(ID_BATCH) {
+            for (prefix, suffix) in [
+                ("SELECT id FROM memories WHERE id IN (", ")"),
+                (
+                    "SELECT entity_id FROM activity_events WHERE entity_id IN (",
+                    ") AND entity = 'memory' AND action = 'delete'",
+                ),
+            ] {
+                let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(prefix);
+                let mut separated = query.separated(", ");
+                for id in batch {
+                    separated.push_bind(*id);
+                }
+                separated.push_unseparated(suffix);
+                known.extend(
+                    query
+                        .build_query_scalar::<Uuid>()
+                        .fetch_all(self.pool())
+                        .await?,
+                );
+            }
+        }
+        Ok(ids
+            .iter()
+            .copied()
+            .filter(|id| !known.contains(id))
+            .collect())
+    }
+}

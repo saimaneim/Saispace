@@ -3,11 +3,12 @@
 //! exactly what changed. Project memories only; personal ones never leave.
 
 use crate::db::Db;
+use crate::db::memory_merge::{IncomingMemory, merge_incoming};
 use crate::error::{CoreError, CoreResult};
 use crate::models::{MemoryKind, Project};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::Path;
 use uuid::Uuid;
 
@@ -25,6 +26,7 @@ type JsonlRow = (
     String,
     bool,
     Option<Uuid>,
+    Option<DateTime<Utc>>,
 );
 
 /// One line. Field order is the declaration order, which is the diff order.
@@ -43,6 +45,12 @@ pub struct JsonlMemory {
     /// Tombstone: the memory this row was replaced by.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub superseded_by: Option<Uuid>,
+    /// Temporary facts keep their deadline on every machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+    /// What brings the lesson back (see `sai memory save --trigger`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triggers: Vec<String>,
 }
 
 impl JsonlMemory {
@@ -58,6 +66,8 @@ pub struct JsonlReport {
     pub written: usize,
     pub added: usize,
     pub updated: usize,
+    pub unchanged: usize,
+    /// Left out: empty, repeated, or owned by another project or person.
     pub skipped: usize,
 }
 
@@ -70,7 +80,8 @@ impl Db {
     pub async fn memory_jsonl(&self, project_id: Uuid, include_notes: bool) -> CoreResult<String> {
         let rows: Vec<JsonlRow> = sqlx::query_as(
             "SELECT id, kind, title, content, created_at, updated_at,
-                        COALESCE(topic_key, ''), pinned, superseded_by
+                        COALESCE(topic_key, ''), pinned, superseded_by,
+                        (SELECT e.expires_at FROM memory_expiry e WHERE e.memory_id = memories.id)
                  FROM memories
                  WHERE project_id = ?1 AND scope = 'project'
                    AND id NOT IN (SELECT memory_id FROM memory_expiry WHERE expires_at <= ?2)
@@ -80,9 +91,17 @@ impl Db {
         .bind(Utc::now())
         .fetch_all(self.pool())
         .await?;
+        let mut triggers: HashMap<Uuid, Vec<String>> = HashMap::new();
+        let stored: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT memory_id, pattern FROM memory_triggers ORDER BY pattern")
+                .fetch_all(self.pool())
+                .await?;
+        for (id, pattern) in stored {
+            triggers.entry(id).or_default().push(pattern);
+        }
         let mut out = String::new();
-        let mut count = 0;
-        for (id, kind, title, content, created, updated, topic, pinned, superseded) in rows {
+        for (id, kind, title, content, created, updated, topic, pinned, superseded, expires) in rows
+        {
             if !include_notes && !JsonlMemory::is_curated(kind) {
                 continue;
             }
@@ -96,15 +115,13 @@ impl Db {
                 topic_key: (!topic.is_empty()).then_some(topic),
                 pinned,
                 superseded_by: superseded,
+                expires_at: expires,
+                triggers: triggers.remove(&id).unwrap_or_default(),
             };
             // Compact JSON keeps one memory on one line; serde writes fields
             // in declaration order, so two exports of the same data match.
             out.push_str(&serde_json::to_string(&line)?);
             out.push('\n');
-            count += 1;
-        }
-        if count == 0 {
-            return Ok(String::new());
         }
         Ok(out)
     }
@@ -117,7 +134,6 @@ impl Db {
     /// # Errors
     ///
     /// Returns an error if the text is not valid JSONL or cannot be written.
-    #[allow(clippy::too_many_lines)] // one pass: parse, compare, upsert, tombstones
     pub async fn import_memory_jsonl(
         &self,
         project_id: Uuid,
@@ -125,153 +141,60 @@ impl Db {
         text: &str,
         dry_run: bool,
     ) -> CoreResult<JsonlReport> {
-        let mut entries = Vec::new();
-        for (index, line) in text.lines().enumerate() {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            let entry: JsonlMemory = serde_json::from_str(line).map_err(|err| {
-                CoreError::Validation(format!("line {}: invalid JSON: {err}", index + 1))
-            })?;
-            entries.push(entry);
-        }
-        let mut report = JsonlReport::default();
-        let mut seen: HashSet<Uuid> = HashSet::new();
-        let mut tombstones: Vec<(Uuid, Uuid, DateTime<Utc>)> = Vec::new();
+        let rows: Vec<IncomingMemory> = parse_jsonl(text)?
+            .into_iter()
+            .map(|entry| IncomingMemory {
+                id: entry.id,
+                kind: entry.kind,
+                title: entry.title,
+                content: entry.content,
+                topic_key: entry.topic_key.unwrap_or_default(),
+                pinned: entry.pinned,
+                created_at: entry.created_at,
+                updated_at: entry.updated_at,
+                superseded_by: entry.superseded_by,
+                expires_at: entry.expires_at,
+                triggers: entry.triggers,
+            })
+            .collect();
         let mut tx = self.pool.begin().await?;
-        for entry in entries {
-            if !seen.insert(entry.id) {
-                report.skipped += 1;
-                continue;
-            }
-            let existing: Option<(Option<Uuid>, DateTime<Utc>)> =
-                sqlx::query_as("SELECT project_id, updated_at FROM memories WHERE id = ?1")
-                    .bind(entry.id)
-                    .fetch_optional(&mut *tx)
-                    .await?;
-            match existing {
-                Some((owner, _local)) if owner != Some(project_id) => {
-                    report.skipped += 1;
-                    continue;
-                }
-                Some((_, local)) if local >= entry.updated_at => {
-                    report.skipped += 1;
-                    if let Some(target) = entry.superseded_by {
-                        tombstones.push((entry.id, target, entry.updated_at));
-                    }
-                    continue;
-                }
-                Some(_) => {
-                    sqlx::query(
-                        "UPDATE memories SET kind = ?2, title = ?3, content = ?4,
-                               topic_key = ?5, pinned = ?6, updated_at = ?7
-                         WHERE id = ?1",
-                    )
-                    .bind(entry.id)
-                    .bind(entry.kind)
-                    .bind(&entry.title)
-                    .bind(&entry.content)
-                    .bind(entry.topic_key.as_deref().unwrap_or(""))
-                    .bind(entry.pinned)
-                    .bind(entry.updated_at)
-                    .execute(&mut *tx)
-                    .await?;
-                    report.updated += 1;
-                }
-                None => {
-                    // A row another id already owns cannot be inserted: the
-                    // topic key is unique per project.
-                    if let Some(topic) = entry.topic_key.as_deref().filter(|t| !t.is_empty()) {
-                        let taken: Option<(i64,)> = sqlx::query_as(
-                            "SELECT 1 FROM memories
-                             WHERE project_id = ?1 AND topic_key = ?2 AND id <> ?3",
-                        )
-                        .bind(project_id)
-                        .bind(topic)
-                        .bind(entry.id)
-                        .fetch_optional(&mut *tx)
-                        .await?;
-                        if taken.is_some() {
-                            report.skipped += 1;
-                            continue;
-                        }
-                    }
-                    sqlx::query(
-                        "INSERT INTO memories
-                           (id, project_id, project_name, kind, title, content, topic_key,
-                            pinned, created_at, updated_at)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                    )
-                    .bind(entry.id)
-                    .bind(project_id)
-                    .bind(project_name)
-                    .bind(entry.kind)
-                    .bind(&entry.title)
-                    .bind(&entry.content)
-                    .bind(entry.topic_key.as_deref().unwrap_or(""))
-                    .bind(entry.pinned)
-                    .bind(entry.created_at)
-                    .bind(entry.updated_at)
-                    .execute(&mut *tx)
-                    .await?;
-                    report.added += 1;
-                }
-            }
-            if let Some(target) = entry.superseded_by {
-                tombstones.push((entry.id, target, entry.updated_at));
-            }
-            report.written += 1;
-        }
-        for (id, target, updated_at) in tombstones {
-            // A local row newer than the file keeps its own state.
-            sqlx::query(
-                "UPDATE memories SET superseded_by = ?2
-                 WHERE id = ?1 AND updated_at <= ?3
-                   AND EXISTS (SELECT 1 FROM memories WHERE id = ?2)",
-            )
-            .bind(id)
-            .bind(target)
-            .bind(updated_at)
-            .execute(&mut *tx)
-            .await?;
-        }
+        let merged = merge_incoming(&mut tx, project_id, project_name, &rows).await?;
         if dry_run {
             tx.rollback().await?;
         } else {
             tx.commit().await?;
         }
-        Ok(report)
+        Ok(JsonlReport {
+            written: merged.added + merged.updated,
+            added: merged.added,
+            updated: merged.updated,
+            unchanged: merged.unchanged,
+            skipped: merged.skipped,
+        })
     }
 
-    /// Ids in `text` that this database does not have yet, so an export never
-    /// replaces a file the local database cannot fully reproduce.
+    /// Ids in `text` that this database has never seen, so an export never
+    /// replaces a file it cannot fully reproduce.
     ///
     /// # Errors
     ///
     /// Returns an error if the text is invalid or the ids cannot be read.
     pub async fn jsonl_unknown_ids(&self, text: &str) -> CoreResult<Vec<Uuid>> {
-        let mut ids = Vec::new();
-        for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
-            let entry: JsonlMemory = serde_json::from_str(line)?;
-            ids.push(entry.id);
-        }
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut query =
-            sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT id FROM memories WHERE id IN (");
-        for (index, id) in ids.iter().enumerate() {
-            if index > 0 {
-                query.push(", ");
-            }
-            query.push_bind(*id);
-        }
-        query.push(")");
-        let known: Vec<(Uuid,)> = query.build_query_as().fetch_all(self.pool()).await?;
-        let known: HashSet<Uuid> = known.into_iter().map(|(id,)| id).collect();
-        Ok(ids.into_iter().filter(|id| !known.contains(id)).collect())
+        let ids: Vec<Uuid> = parse_jsonl(text)?.iter().map(|entry| entry.id).collect();
+        self.unseen_memory_ids(&ids).await
     }
+}
+
+fn parse_jsonl(text: &str) -> CoreResult<Vec<JsonlMemory>> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| !line.trim().is_empty())
+        .map(|(index, line)| {
+            serde_json::from_str(line.trim()).map_err(|err| {
+                CoreError::Validation(format!("line {}: invalid JSON: {err}", index + 1))
+            })
+        })
+        .collect()
 }
 
 /// Writes `text` to `path` only when it changes, and never partially.

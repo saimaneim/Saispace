@@ -8,7 +8,7 @@ use crate::models::{Memory, MemoryContext};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use uuid::Uuid;
 
-/// Parses `--until`: RFC 3339, `YYYY-MM-DD` (end of that day, UTC) or a
+/// Parses `--until`: RFC 3339, `YYYY-MM-DD` (end of that day, local time) or a
 /// duration from `now` like `30m`, `6h`, `3d`.
 ///
 /// # Errors
@@ -24,7 +24,10 @@ pub fn parse_until(raw: &str, now: DateTime<Utc>) -> CoreResult<DateTime<Utc>> {
     let at = if let Ok(at) = DateTime::parse_from_rfc3339(raw) {
         at.with_timezone(&Utc)
     } else if let Ok(day) = NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
-        day.and_hms_opt(23, 59, 59).ok_or_else(invalid)?.and_utc()
+        day.and_hms_opt(23, 59, 59)
+            .and_then(|end| end.and_local_timezone(chrono::Local).latest())
+            .ok_or_else(invalid)?
+            .with_timezone(&Utc)
     } else {
         // Split before the last character, not byte: `3ñ` must not panic.
         let (split, _) = raw.char_indices().last().ok_or_else(invalid)?;
@@ -142,6 +145,7 @@ impl Db {
         sort(&mut context.environment);
         sort(&mut context.pinned);
         sort(&mut context.memories);
+        sort(&mut context.recurring);
         if let Some(last) = context.last_session.take() {
             let mut one = vec![last];
             sort(&mut one);
@@ -175,9 +179,10 @@ mod tests {
         );
         assert_eq!(
             parse_until("2026-12-01", now).expect("day"),
-            Utc.with_ymd_and_hms(2026, 12, 1, 23, 59, 59)
+            chrono::Local
+                .with_ymd_and_hms(2026, 12, 1, 23, 59, 59)
                 .single()
-                .expect("t")
+                .expect("the end of the user's day")
         );
         assert!(parse_until("2026-12-04T21:59:10Z", now).is_ok());
         assert!(parse_until("2026-11-01", now).is_err(), "past");

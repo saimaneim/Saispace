@@ -2,5 +2,5 @@ id = "rules-docs-drift"
 kind = "drift"
 description = "Rule engine changes may leave docs/checks.md behind"
 watch = ["crates/rules/src/**"]
-target = "docs/checks.md# Static checks"
+target = "docs/checks.md##Static checks"
 prompt = "Verify the check kinds and authoring guide still match the engine."

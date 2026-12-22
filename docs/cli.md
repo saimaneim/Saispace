@@ -110,7 +110,9 @@ The file is deterministic (fixed key order, LF, sorted by `created_at` then
 bugfixes and other curated kinds with their tombstones (`superseded_by`);
 session summaries and notes stay local unless `--all` is passed. Import is an
 idempotent upsert by id, never overwrites a newer local edit and never deletes
-a memory the file does not mention.
+a memory the file does not mention. An export refuses to overwrite a file that
+holds memories this database never imported: import them first, or pass
+`--replace` to drop them (`sai sync export` does the same).
 
 ### Failing checks leave a trace
 
@@ -262,14 +264,15 @@ Shipped in `.agents/skills`, kept in step by `.agents/links/skills-docs.toml`.
   inside one heading (`docs/checks.md##Installed checks`). Command sources run
   only with `SAISPACE_ALLOW_LINK_COMMANDS=1`: a cloned repository must not be
   able to execute shell commands through `sai check`.
-- `drift`: watched inputs changed and the target may need a review.
+- `drift`: watched inputs changed and the target may need a review. `sai link check`
+  reports a drift link whose target or watched files no longer exist.
 
 ```sh
 sai link list                 # every declared link
 sai link check [--strict]     # read-only; non-zero on a mismatch
 sai link sync                 # apply autofix targets
 sai check --fix               # run checks and sync links
-sai check --changed           # only files changed since HEAD
+sai check --changed           # only files changed since HEAD; nothing changed, nothing checked
 sai drift list [--all]        # open reviews
 sai drift check [--changed] [--strict]
 sai drift ack <link> --reason "target is still accurate"
@@ -283,6 +286,8 @@ adopting the current state blindly. The `Stop` hook runs `sai drift check --chan
 
 ## Learning from reviews
 
+Replies in a thread and the walkthrough a review bot posts are skipped.
+
 ```sh
 sai learn pr 52 --dry-run     # fetch review comments and classify them
 sai learn pr 52 --save        # drafts in .agents/learn/pr-52 + KPI event
@@ -290,7 +295,7 @@ sai learn pr 52 --save        # drafts in .agents/learn/pr-52 + KPI event
 
 Each finding is mapped to the lowest durable rung: a static link, a static
 check, a regression test or an active memory. `--save` writes rung 1/2 drafts,
-persists rung 4 as active memories (`review/<category>`), and records the KPI
+persists rung 4 as active memories (`review/<category>/<hash of the comment>`), and records the KPI
 event. `sai kpi` reports
 `pr_reviews_ingested_7d`, `promoted_to_rule_or_link_7d` and
 `repeated_review_categories_7d`.

@@ -1,6 +1,6 @@
 use crate::db::Db;
 use crate::db::memory::{MAX_MEMORY_CONTENT_CHARS, MAX_MEMORY_TITLE_CHARS, MEMORY_COLUMNS};
-use crate::db::validation::text_with_limit;
+use crate::db::validation::{one_line, text_with_limit};
 use crate::error::{CoreError, CoreResult};
 use crate::models::{Memory, UpdateMemoryInput};
 use crate::secret_scrub::scrub;
@@ -21,6 +21,17 @@ pub(crate) fn is_unique_constraint_violation(err: &sqlx::Error) -> bool {
     false
 }
 
+/// Says which topic is taken instead of quoting the database's constraint.
+pub(crate) fn topic_taken(err: sqlx::Error, topic: &str) -> CoreError {
+    if is_unique_constraint_violation(&err) {
+        CoreError::Validation(format!(
+            "a memory with topic '{topic}' already exists in this project"
+        ))
+    } else {
+        CoreError::Database(err)
+    }
+}
+
 impl Db {
     /// # Errors
     ///
@@ -29,7 +40,7 @@ impl Db {
         let title = input
             .title
             .as_deref()
-            .map(|value| text_with_limit("title", value, MAX_MEMORY_TITLE_CHARS))
+            .map(|value| text_with_limit("title", &one_line(value), MAX_MEMORY_TITLE_CHARS))
             .transpose()?;
 
         let content = input
@@ -78,24 +89,23 @@ impl Db {
             .await;
 
         match query_result {
-            Ok(Some(memory)) => Ok(memory),
+            Ok(Some(memory)) => {
+                if input.title.is_some() || input.content.is_some() {
+                    self.link_references(&memory).await?;
+                }
+                Ok(memory)
+            }
             Ok(None) => Err(CoreError::NotFound {
                 entity: "memory",
                 id,
             }),
-            Err(err) => {
-                if is_unique_constraint_violation(&err) {
-                    let key_str = topic_key
-                        .as_deref()
-                        .filter(|k| !k.is_empty())
-                        .unwrap_or("given");
-                    Err(CoreError::Validation(format!(
-                        "a memory with topic '{key_str}' already exists in this project"
-                    )))
-                } else {
-                    Err(CoreError::Database(err))
-                }
-            }
+            Err(err) => Err(topic_taken(
+                err,
+                topic_key
+                    .as_deref()
+                    .filter(|k| !k.is_empty())
+                    .unwrap_or("given"),
+            )),
         }
     }
 }

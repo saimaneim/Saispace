@@ -36,7 +36,9 @@ SQL without touching the file; `sai migrate` applies everything, and
   never dropped or rewritten. The one exception so far is 0.4.0, which removed
   two retired features with their tables: the plan (goals and tasks) and the
   secrets vault. Keep a copy of the database file before upgrading if you
-  still need them: only an older binary can read those tables.
+  still need them: only an older binary can read those tables. When a project
+  held two memories with one topic (possible after a rename), the older one
+  keeps its text and loses the topic.
 - If the database schema is **newer** than the binary, the binary aborts
   before applying anything, with the version it found and the action to take:
   update saispace (`sai upgrade`).

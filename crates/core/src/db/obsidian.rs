@@ -95,7 +95,8 @@ impl Db {
         let sql = format!(
             "SELECT {MEMORY_COLUMNS} FROM memories
              WHERE superseded_by IS NULL
-               AND (?1 = 0 OR project_id IS NULL OR (?1 = 2 AND project_id = ?2))
+               AND (?1 = 0 OR (project_id IS NULL AND project_name = '')
+                    OR (?1 = 2 AND project_id = ?2))
              ORDER BY id"
         );
         let memories: Vec<Memory> = sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
@@ -118,7 +119,7 @@ impl Db {
                 .or_default()
                 .push((e.relation.replace('_', " "), to.clone()));
             links.entry(e.to_id).or_default().push((
-                format!("{} (entrante)", e.relation.replace('_', " ")),
+                format!("{} (incoming)", e.relation.replace('_', " ")),
                 from.clone(),
             ));
         }
@@ -173,6 +174,6 @@ mod tests {
         let b_note =
             std::fs::read_to_string(out.path().join(format!("{}.md", super::note_name(&b))))
                 .expect("note b");
-        assert!(b_note.contains("(entrante)"), "{b_note}");
+        assert!(b_note.contains("(incoming)"), "{b_note}");
     }
 }

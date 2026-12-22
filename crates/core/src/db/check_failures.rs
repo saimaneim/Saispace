@@ -71,6 +71,9 @@ impl Db {
                               AND s.repo_root = ?2) AS symbol_match
              FROM memories m
              WHERE m.superseded_by IS NULL
+               AND NOT EXISTS (SELECT 1 FROM memory_expiry e
+                               WHERE e.memory_id = m.id
+                                 AND julianday(e.expires_at) <= julianday('now'))
                AND (
                  EXISTS (SELECT 1 FROM memory_anchors a
                          WHERE a.memory_id = m.id AND a.file_path = ?1

@@ -1,30 +1,28 @@
 [
   {
     "link_id": "cli-docs-drift",
-    "source_hash": "db3f7d27ae06463b",
+    "source_hash": "22aa07d5d6ef394b",
     "target_ref": "docs/cli.md##CLI reference",
-    "status": "acked",
-    "ack_reason": "docs/cli.md lists kpi lessons and setup shell with its uninstall flag"
+    "status": "updated"
   },
   {
     "link_id": "mcp-docs-drift",
-    "source_hash": "b05d0b23460596f3",
+    "source_hash": "9858cd6897614884",
     "target_ref": "docs/mcp.md##Tools",
     "status": "acked",
-    "ack_reason": "the MCP crate and its tool snapshot are identical to main"
+    "ack_reason": "tool list and arguments are unchanged; docs/mcp-contract.md lists the recurring section and expires_at"
   },
   {
     "link_id": "release-docs-drift",
     "source_hash": "7e79f7b7733ba7db",
     "target_ref": "docs/build.md##Releases",
-    "status": "acked",
-    "ack_reason": "baseline"
+    "status": "updated"
   },
   {
     "link_id": "rules-docs-drift",
-    "source_hash": "b830c1af85c74ee1",
-    "target_ref": "docs/checks.md# Static checks",
+    "source_hash": "b623851fa2235e91",
+    "target_ref": "docs/checks.md##Static checks",
     "status": "acked",
-    "ack_reason": "baseline"
+    "ack_reason": "only links.rs changed; docs/checks.md describes the check kinds, which are the same"
   }
 ]

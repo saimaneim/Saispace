@@ -52,7 +52,7 @@ impl Db {
         let rows = sqlx::query_as::<_, AgentSaveRow>(
             r"
             SELECT
-                COALESCE(NULLIF(TRIM(actor_name), ''), 'agente') AS actor_name,
+                COALESCE(NULLIF(TRIM(actor_name), ''), 'agent') AS actor_name,
                 created_at
             FROM activity_events
             WHERE entity = 'memory'

@@ -69,7 +69,7 @@ async fn a_chain_keeps_every_version_and_shows_only_the_latest() {
     assert_eq!(ids, [third.id]);
 
     let history = db
-        .recent_memories_with(MemoryScope::Project(project), 10, true)
+        .recent_memories_with(MemoryScope::Project(project), None, 10, true)
         .await
         .expect("history");
     assert_eq!(history.len(), 3);

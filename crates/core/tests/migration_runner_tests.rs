@@ -2,7 +2,7 @@
 //! checksums, target versions and the newer-schema guard.
 
 use saispace_core::db::migrations;
-use saispace_core::{CoreError, Db, SaveMemoryInput};
+use saispace_core::{CoreError, Db};
 use std::path::Path;
 
 async fn migrator() -> sqlx::migrate::Migrator {
@@ -26,7 +26,7 @@ fn versions_are_sorted_unique_and_end_at_schema_version() {
     );
     assert_eq!(versions.last().copied(), Some(migrations::SCHEMA_VERSION));
     assert!(versions.windows(2).all(|pair| pair[0] < pair[1]));
-    assert_eq!(versions.len(), 30);
+    assert_eq!(versions.len(), 31);
 }
 
 #[tokio::test]
@@ -35,13 +35,13 @@ async fn fresh_database_applies_everything_once() {
 
     let first = db.migrate_to(None).await.expect("first migrate");
     assert_eq!(first.current, migrations::SCHEMA_VERSION);
-    assert_eq!(first.applied.len(), 30);
+    assert_eq!(first.applied.len(), 31);
     assert_eq!(first.adopted, 0);
 
     let state = db.migration_state().await.expect("state");
     assert_eq!(state.current(), migrations::SCHEMA_VERSION);
-    assert_eq!(state.applied.len(), 30);
-    assert_eq!(state.legacy.len(), 30);
+    assert_eq!(state.applied.len(), 31);
+    assert_eq!(state.legacy.len(), 31);
     assert_eq!(db.pending_migrations(None).await.expect("pending").len(), 0);
 
     let second = db.migrate_to(None).await.expect("second migrate");
@@ -59,11 +59,11 @@ async fn target_version_stops_there_and_the_rest_stays_pending() {
     assert_eq!(report.applied, vec![first]);
 
     let pending = db.pending_migrations(None).await.expect("pending");
-    assert_eq!(pending.len(), 29);
+    assert_eq!(pending.len(), 30);
     assert_eq!(pending[0].version, migrations::versions()[1]);
 
     let report = db.migrate_to(None).await.expect("migrate rest");
-    assert_eq!(report.applied.len(), 29);
+    assert_eq!(report.applied.len(), 30);
     assert_eq!(report.current, migrations::SCHEMA_VERSION);
 }
 
@@ -76,7 +76,7 @@ async fn pending_is_read_only() {
     let before = db.migration_state().await.expect("before");
 
     let pending = migrations::dry_run(db.pool(), None).await.expect("dry run");
-    assert_eq!(pending.len(), 29);
+    assert_eq!(pending.len(), 30);
 
     let after = db.migration_state().await.expect("after");
     assert_eq!(before, after);
@@ -93,15 +93,15 @@ async fn a_legacy_sqlx_database_is_adopted_without_replaying_ddl() {
 
     let legacy = db.migration_state().await.expect("legacy state");
     assert_eq!(legacy.applied.len(), 0);
-    assert_eq!(legacy.legacy.len(), 30);
+    assert_eq!(legacy.legacy.len(), 31);
 
     let report = db.migrate_to(None).await.expect("adopt");
-    assert_eq!(report.adopted, 30);
+    assert_eq!(report.adopted, 31);
     assert_eq!(report.applied.len(), 0);
     assert_eq!(report.current, migrations::SCHEMA_VERSION);
 
     let state = db.migration_state().await.expect("state");
-    assert_eq!(state.applied.len(), 30);
+    assert_eq!(state.applied.len(), 31);
     assert_eq!(state.current(), migrations::SCHEMA_VERSION);
 }
 
@@ -120,7 +120,7 @@ async fn a_missing_schema_row_is_re_adopted_from_the_legacy_table() {
     assert_eq!(report.adopted, 1);
     assert_eq!(report.applied.len(), 0);
     let state = db.migration_state().await.expect("state");
-    assert_eq!(state.applied.len(), 30);
+    assert_eq!(state.applied.len(), 31);
 }
 
 #[tokio::test]
@@ -221,18 +221,22 @@ async fn a_dirty_legacy_row_blocks_the_runner() {
     assert!(matches!(&err, CoreError::Schema(m) if m.contains("recorded as failed")));
 }
 
+/// Plain SQL: these databases stop at an older schema than `Db::save_memory`
+/// writes to.
 async fn save_memory(db: &Db, title: &str) -> uuid::Uuid {
-    db.save_memory(SaveMemoryInput {
-        project_id: None,
-        project_name: None,
-        kind: saispace_core::MemoryKind::Note,
-        title: title.to_string(),
-        content: format!("{title} content"),
-        topic_key: None,
-    })
+    let id = uuid::Uuid::now_v7();
+    let now = chrono::Utc::now();
+    sqlx::query(
+        "INSERT INTO memories (id, kind, title, content, created_at, updated_at)
+         VALUES (?1, 'note', ?2, 'content', ?3, ?3)",
+    )
+    .bind(id)
+    .bind(title)
+    .bind(now)
+    .execute(db.pool())
     .await
-    .expect("memory")
-    .id
+    .expect("memory");
+    id
 }
 
 #[tokio::test]
@@ -436,17 +440,7 @@ async fn root_key_migration_merges_duplicate_spellings() {
     db.migrate_to(Some(20_261_217_000_000))
         .await
         .expect("before root dedupe");
-    let memory = db
-        .save_memory(SaveMemoryInput {
-            project_id: None,
-            project_name: None,
-            kind: saispace_core::MemoryKind::Note,
-            title: "root".to_string(),
-            content: "same checkout".to_string(),
-            topic_key: None,
-        })
-        .await
-        .expect("memory");
+    let memory = save_memory(&db, "root").await;
     for root in [
         "C:\\repo",
         "C:/repo",
@@ -463,7 +457,7 @@ async fn root_key_migration_merges_duplicate_spellings() {
                 origin, staleness_state, created_at)
              VALUES (?1, ?2, 'src/lib.rs', 'abc', NULL, 'commit', 'explicit', 'fresh', 'now')",
         )
-        .bind(memory.id)
+        .bind(memory)
         .bind(root)
         .execute(db.pool())
         .await
@@ -538,17 +532,7 @@ async fn root_key_migration_keeps_provenance_from_the_merged_anchor() {
     db.migrate_to(Some(20_261_217_000_000))
         .await
         .expect("before root dedupe");
-    let memory = db
-        .save_memory(SaveMemoryInput {
-            project_id: None,
-            project_name: None,
-            kind: saispace_core::MemoryKind::Note,
-            title: "provenance".to_string(),
-            content: "same anchor".to_string(),
-            topic_key: None,
-        })
-        .await
-        .expect("memory");
+    let memory = save_memory(&db, "provenance").await;
     for (id, root) in [(1, "C:\\repo"), (2, "C:/repo")] {
         sqlx::query(
             "INSERT INTO symbols
@@ -573,7 +557,7 @@ async fn root_key_migration_keeps_provenance_from_the_merged_anchor() {
              VALUES (?1, ?2, ?3, 'body', 'body', 'p1', ?4, 'now')",
         )
         .bind(id)
-        .bind(memory.id)
+        .bind(memory)
         .bind(symbol)
         .bind(blob)
         .execute(db.pool())
@@ -584,7 +568,7 @@ async fn root_key_migration_keeps_provenance_from_the_merged_anchor() {
     db.migrate_to(None).await.expect("dedupe");
     let (blob, version): (String, String) =
         sqlx::query_as("SELECT file_blob, parser_version FROM symbol_anchors WHERE memory_id = ?1")
-            .bind(memory.id)
+            .bind(memory)
             .fetch_one(db.pool())
             .await
             .expect("anchor");
@@ -642,17 +626,7 @@ async fn root_key_migration_keeps_a_selected_anchor_over_inferred() {
     db.migrate_to(Some(20_261_217_000_000))
         .await
         .expect("before root dedupe");
-    let memory = db
-        .save_memory(SaveMemoryInput {
-            project_id: None,
-            project_name: None,
-            kind: saispace_core::MemoryKind::Note,
-            title: "root".to_string(),
-            content: "same checkout".to_string(),
-            topic_key: None,
-        })
-        .await
-        .expect("memory");
+    let memory = save_memory(&db, "root").await;
     for (root, origin, blob) in [
         ("C:\\repo", "inferred", "older"),
         ("C:/repo", "selected", "chosen"),
@@ -663,7 +637,7 @@ async fn root_key_migration_keeps_a_selected_anchor_over_inferred() {
                 origin, staleness_state, created_at)
              VALUES (?1, ?2, 'src/lib.rs', 'abc', ?3, 'commit', ?4, 'fresh', 'now')",
         )
-        .bind(memory.id)
+        .bind(memory)
         .bind(root)
         .bind(blob)
         .bind(origin)
@@ -689,17 +663,7 @@ async fn root_key_migration_keeps_the_latest_explicit_anchor() {
     db.migrate_to(Some(20_261_217_000_000))
         .await
         .expect("before root dedupe");
-    let memory = db
-        .save_memory(SaveMemoryInput {
-            project_id: None,
-            project_name: None,
-            kind: saispace_core::MemoryKind::Note,
-            title: "latest".to_string(),
-            content: "two writes".to_string(),
-            topic_key: None,
-        })
-        .await
-        .expect("memory");
+    let memory = save_memory(&db, "latest").await;
     // The newer write is inserted second, so keeping the lowest rowid would
     // keep the older baseline.
     for (root, blob, created) in [
@@ -712,7 +676,7 @@ async fn root_key_migration_keeps_the_latest_explicit_anchor() {
                 origin, staleness_state, created_at)
              VALUES (?1, ?2, 'src/lib.rs', 'abc', ?3, 'commit', 'explicit', 'fresh', ?4)",
         )
-        .bind(memory.id)
+        .bind(memory)
         .bind(root)
         .bind(blob)
         .bind(created)
@@ -737,17 +701,7 @@ async fn root_key_migration_keeps_conflicting_symbol_anchor_policies() {
     db.migrate_to(Some(20_261_217_000_000))
         .await
         .expect("before root dedupe");
-    let memory = db
-        .save_memory(SaveMemoryInput {
-            project_id: None,
-            project_name: None,
-            kind: saispace_core::MemoryKind::Note,
-            title: "conflict".to_string(),
-            content: "two policies".to_string(),
-            topic_key: None,
-        })
-        .await
-        .expect("memory");
+    let memory = save_memory(&db, "conflict").await;
     for (id, root) in [(1, "C:\\repo"), (2, "C:/repo")] {
         sqlx::query(
             "INSERT INTO symbols
@@ -770,7 +724,7 @@ async fn root_key_migration_keeps_conflicting_symbol_anchor_policies() {
              VALUES (?1, ?2, ?3, ?4, ?5, 'now')",
         )
         .bind(id)
-        .bind(memory.id)
+        .bind(memory)
         .bind(symbol)
         .bind(kind)
         .bind(hash)

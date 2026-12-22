@@ -22,6 +22,7 @@ pub mod memory_edit;
 pub mod memory_expiry;
 pub mod memory_graph;
 pub mod memory_jsonl;
+mod memory_merge;
 pub mod memory_orphans;
 pub mod memory_pin;
 pub mod memory_privacy;

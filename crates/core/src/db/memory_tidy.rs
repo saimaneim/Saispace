@@ -5,6 +5,7 @@
 //! reported: which side is right is a human call. Nothing is deleted.
 
 use crate::db::Db;
+use crate::db::memory::MAX_MEMORY_CONTENT_CHARS;
 use crate::db::memory_conflicts::{MemoryConflict, memories_conflict};
 use crate::db::memory_dupes::DuplicatePair;
 use crate::db::memory_orphans::OrphanGroup;
@@ -13,6 +14,8 @@ use crate::models::{ConsolidateInput, Memory, MemoryScope, Project};
 use crate::paths::project_key;
 use chrono::Utc;
 use serde::Serialize;
+use std::collections::HashSet;
+use uuid::Uuid;
 
 /// Pairs considered per pass: enough to make progress, small enough to review.
 const MAX_PAIRS: usize = 20;
@@ -58,6 +61,14 @@ fn merged_content(newer: &Memory, older: &Memory) -> String {
     }
 }
 
+fn newer_first(pair: &DuplicatePair) -> (&Memory, &Memory) {
+    if pair.a.updated_at >= pair.b.updated_at {
+        (&pair.a, &pair.b)
+    } else {
+        (&pair.b, &pair.a)
+    }
+}
+
 impl Db {
     /// # Errors
     ///
@@ -89,12 +100,25 @@ impl Db {
         // A personal note is never merged into a shared one (or the reverse):
         // the merged text would change who can see it. Look-alikes that
         // contradict each other ("Usar X" / "No usar X") are never merged.
+        let temporary: HashSet<Uuid> = sqlx::query_scalar("SELECT memory_id FROM memory_expiry")
+            .fetch_all(self.pool())
+            .await?
+            .into_iter()
+            .collect();
         let duplicates = self
             .duplicate_pairs(scope, MAX_PAIRS * 2)
             .await?
             .into_iter()
             .filter(|pair| pair.a.scope == pair.b.scope)
             .filter(|pair| !memories_conflict(&pair.a, &pair.b))
+            // Merging a temporary fact into a lasting one would keep it for good.
+            .filter(|pair| !temporary.contains(&pair.a.id) && !temporary.contains(&pair.b.id))
+            // Two long texts together can exceed what one memory holds: that
+            // merge needs a summary, not a concatenation.
+            .filter(|pair| {
+                let (newer, older) = newer_first(pair);
+                merged_content(newer, older).chars().count() <= MAX_MEMORY_CONTENT_CHARS
+            })
             .take(MAX_PAIRS)
             .collect();
         Ok(TidyPlan {
@@ -114,17 +138,13 @@ impl Db {
     /// Returns an error if a change fails; earlier changes stay applied.
     pub async fn apply_tidy(&self, plan: &TidyPlan) -> CoreResult<TidyResult> {
         let mut result = TidyResult::default();
-        let mut touched = std::collections::HashSet::new();
+        let mut touched = HashSet::new();
         for pair in &plan.duplicates {
             // A memory merged earlier in this pass is already archived.
             if !touched.insert(pair.a.id) | !touched.insert(pair.b.id) {
                 continue;
             }
-            let (newer, older) = if pair.a.updated_at >= pair.b.updated_at {
-                (&pair.a, &pair.b)
-            } else {
-                (&pair.b, &pair.a)
-            };
+            let (newer, older) = newer_first(pair);
             self.consolidate_memories(ConsolidateInput {
                 ids: vec![newer.id, older.id],
                 title: newer.title.clone(),

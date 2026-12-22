@@ -145,9 +145,10 @@ impl McpClient {
             return false;
         };
         match self.format() {
-            ConfigFormat::Toml => text
-                .lines()
-                .any(|line| line.trim() == "[mcp_servers.saispace]"),
+            ConfigFormat::Toml => text.parse::<toml::Table>().is_ok_and(|root| {
+                root.get("mcp_servers")
+                    .is_some_and(|servers| servers.get(SERVER_NAME).is_some())
+            }),
             ConfigFormat::YamlMap => yaml_map_has_server(&text, SERVER_NAME),
             ConfigFormat::Json => {
                 let root = serde_json::from_str::<serde_json::Value>(&text)

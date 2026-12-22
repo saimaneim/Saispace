@@ -1,10 +1,10 @@
 use crate::db::Db;
 use crate::db::search::STOPWORDS;
-use crate::db::validation::text_with_limit;
+use crate::db::validation::{one_line, text_with_limit};
 use crate::error::{CoreError, CoreResult};
 use crate::models::{
     ConsolidateHint, Memory, MemoryContext, MemoryKind, MemoryScope, SaveMemoryInput, SearchKind,
-    SimilarMemory,
+    SimilarMemory, Visibility,
 };
 use crate::secret_scrub::scrub;
 use crate::topic_key::normalize_topic_key;
@@ -33,6 +33,10 @@ struct ContextRows {
 pub(crate) const RECURRING_MIN_USES: i64 = 3;
 /// Recurring lessons listed at session start.
 pub(crate) const MAX_RECURRING: usize = 5;
+
+/// Keeps expired temporary facts out of a query over `memories`.
+pub(crate) const NOT_EXPIRED: &str = "NOT EXISTS (SELECT 1 FROM memory_expiry e \
+     WHERE e.memory_id = memories.id AND julianday(e.expires_at) <= julianday('now'))";
 
 pub(crate) const MEMORY_COLUMNS: &str = "id, project_id, NULLIF(project_name, '') AS project_name, kind, title, content, NULLIF(topic_key, '') AS topic_key, pinned, created_at, updated_at, last_used_at, use_count, superseded_by, superseded_at, scope";
 
@@ -341,20 +345,41 @@ impl Db {
     /// Saving over the same topic updates that very row, and then there is
     /// nothing to supersede.
     ///
+    /// Replacing a personal memory makes the new one personal too, so `sai
+    /// sync` never exports what was private.
+    ///
     /// # Errors
     ///
     /// Returns a validation error when the id is unknown, is already
-    /// superseded, or belongs to another project or visibility.
+    /// superseded, or belongs to another project: nothing is saved then. Also
+    /// when the topic it reuses is personal and the old memory is not.
     pub async fn save_memory_superseding(
         &self,
         input: SaveMemoryInput,
         supersedes: Uuid,
     ) -> CoreResult<Memory> {
-        let memory = self.save_memory(input).await?;
-        if memory.id != supersedes {
-            self.supersede_memory(supersedes, memory.id).await?;
+        let previous = self.get_memory(supersedes).await?;
+        if previous.superseded_by.is_some() {
+            return Err(CoreError::Validation(format!(
+                "memory {} was already superseded",
+                crate::db::memory_graph::short_id(supersedes)
+            )));
         }
-        Ok(memory)
+        if previous.project_id != input.project_id {
+            return Err(CoreError::Validation(
+                "superseded and replacement must share project and visibility".to_string(),
+            ));
+        }
+        let memory = self.save_memory(input).await?;
+        if memory.id == supersedes {
+            return Ok(memory);
+        }
+        if previous.scope == Visibility::Personal {
+            self.set_memory_scope(memory.id, Visibility::Personal)
+                .await?;
+        }
+        self.supersede_memory(supersedes, memory.id).await?;
+        self.get_memory(memory.id).await
     }
 
     /// Marks `old` as replaced by `new`, in one transaction.
@@ -384,9 +409,8 @@ impl Db {
         }
         let now = Utc::now();
         let mut tx = self.pool.begin().await?;
-        // Clearing the topic frees it, so the replacement can own it.
         let archived = sqlx::query(
-            "UPDATE memories SET superseded_by = ?1, superseded_at = ?2, topic_key = '' \
+            "UPDATE memories SET superseded_by = ?1, superseded_at = ?2 \
              WHERE id = ?3 AND superseded_by IS NULL",
         )
         .bind(new)
@@ -399,6 +423,12 @@ impl Db {
             return Err(CoreError::Validation(format!(
                 "memory {old} was already superseded"
             )));
+        }
+        if previous.pinned {
+            sqlx::query("UPDATE memories SET pinned = 1 WHERE id = ?1")
+                .bind(new)
+                .execute(&mut *tx)
+                .await?;
         }
         let inherited: Vec<(String,)> = sqlx::query_as(
             "SELECT pattern FROM memory_triggers WHERE memory_id = ?1 ORDER BY created_at, pattern",
@@ -508,7 +538,7 @@ impl Db {
         updated_at: DateTime<Utc>,
         created_at: Option<DateTime<Utc>>,
     ) -> CoreResult<PreparedMemory> {
-        let title = text_with_limit("title", &input.title, MAX_MEMORY_TITLE_CHARS)?;
+        let title = text_with_limit("title", &one_line(&input.title), MAX_MEMORY_TITLE_CHARS)?;
         let content = text_with_limit("content", &input.content, MAX_MEMORY_CONTENT_CHARS)?;
         let title = scrub(&title).0;
         let content = scrub(&content).0;
@@ -562,11 +592,11 @@ impl Db {
     ///
     /// Returns an error if the memories cannot be loaded.
     pub async fn recent_memories(&self, scope: MemoryScope, limit: i64) -> CoreResult<Vec<Memory>> {
-        self.recent_memories_with(scope, limit, false).await
+        self.recent_memories_with(scope, None, limit, false).await
     }
 
-    /// Like [`Self::recent_memories`], optionally listing superseded memories
-    /// too (audit and history views).
+    /// Like [`Self::recent_memories`], of one kind only and optionally with
+    /// superseded and expired memories too (audit and history views).
     ///
     /// # Errors
     ///
@@ -574,6 +604,7 @@ impl Db {
     pub async fn recent_memories_with(
         &self,
         scope: MemoryScope,
+        kind: Option<MemoryKind>,
         limit: i64,
         include_superseded: bool,
     ) -> CoreResult<Vec<Memory>> {
@@ -581,9 +612,9 @@ impl Db {
         // Bound flags in the WHERE made SQLite scan and sort every memory; a
         // scope per query keeps the active-memories index in play.
         let hidden = if include_superseded {
-            ""
+            String::new()
         } else {
-            "superseded_by IS NULL AND "
+            format!("superseded_by IS NULL AND {NOT_EXPIRED} AND ")
         };
         let arms: Vec<(Option<Uuid>, &str)> = match scope {
             MemoryScope::All => vec![(None, "")],
@@ -600,10 +631,12 @@ impl Db {
         for (project_id, arm) in arms {
             let sql = format!(
                 "SELECT {MEMORY_COLUMNS} FROM memories
-                 WHERE {hidden}1 = 1{arm}
+                 WHERE {hidden}(? IS NULL OR kind = ?){arm}
                  ORDER BY updated_at DESC LIMIT ?"
             );
-            let mut query = sqlx::query_as::<_, Memory>(sqlx::AssertSqlSafe(sql));
+            let mut query = sqlx::query_as::<_, Memory>(sqlx::AssertSqlSafe(sql))
+                .bind(kind)
+                .bind(kind);
             if let Some(id) = project_id {
                 query = query.bind(id);
             }
@@ -624,7 +657,7 @@ impl Db {
             r"
             SELECT {MEMORY_COLUMNS}
             FROM memories
-            WHERE superseded_by IS NULL AND project_id = ?1
+            WHERE superseded_by IS NULL AND {NOT_EXPIRED} AND project_id = ?1
             ORDER BY updated_at DESC
             LIMIT ?2
             "
@@ -750,7 +783,7 @@ impl Db {
         for (project_id, arm) in arms {
             let sql = format!(
                 "SELECT {MEMORY_COLUMNS} FROM memories
-                 WHERE superseded_by IS NULL AND ({filter}){arm}
+                 WHERE superseded_by IS NULL AND {NOT_EXPIRED} AND ({filter}){arm}
                  ORDER BY updated_at DESC LIMIT ?"
             );
             let mut query = sqlx::query_as::<_, Memory>(sqlx::AssertSqlSafe(sql));
@@ -792,7 +825,18 @@ impl Db {
                 _ => context.pinned.push(memory),
             }
         }
-        context.memories = recent.into_iter().take(limit).collect();
+        // Each memory shows once: pinned wins over recurring, and recurring
+        // over the plain list.
+        let pinned = &context.pinned;
+        context
+            .recurring
+            .retain(|m| !pinned.iter().any(|p| p.id == m.id));
+        let recurring = &context.recurring;
+        context.memories = recent
+            .into_iter()
+            .filter(|m| !recurring.iter().any(|r| r.id == m.id))
+            .take(limit)
+            .collect();
         context.consolidate = dupes
             .iter()
             .take(MAX_CONSOLIDATE_HINTS)
@@ -870,7 +914,7 @@ impl Db {
     /// Returns an error if the memories cannot be updated.
     pub async fn link_memories_by_name(&self, project_id: Uuid, name: &str) -> CoreResult<u64> {
         let result = sqlx::query(
-            "UPDATE memories SET project_id = ?1 WHERE project_id IS NULL AND project_name = ?2",
+            "UPDATE OR IGNORE memories SET project_id = ?1 WHERE project_id IS NULL AND project_name = ?2",
         )
         .bind(project_id)
         .bind(name)
@@ -1033,9 +1077,10 @@ async fn insert_memory(
         r"
         INSERT INTO memories (id, project_id, project_name, kind, title, content, topic_key, created_at, updated_at)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-        ON CONFLICT (project_name, topic_key) WHERE topic_key <> ''
+        ON CONFLICT (IIF(project_id IS NULL, 'name:' || project_name, hex(project_id)), topic_key)
+        WHERE topic_key <> '' AND superseded_by IS NULL
         DO UPDATE SET kind = excluded.kind, title = excluded.title, content = excluded.content,
-                      project_id = excluded.project_id, updated_at = excluded.updated_at
+                      project_name = excluded.project_name, updated_at = excluded.updated_at
         WHERE ?10 = 0 OR (?10 = 1 AND julianday(memories.updated_at) <= julianday(excluded.updated_at))
         RETURNING {MEMORY_COLUMNS}
         "

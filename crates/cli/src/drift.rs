@@ -13,7 +13,7 @@ use std::process::ExitCode;
 pub struct DriftArgs {
     #[command(subcommand)]
     pub command: Option<DriftCommand>,
-    #[arg(long, help = "JSON output for agents")]
+    #[arg(long, global = true, help = "JSON output for agents")]
     pub json: bool,
 }
 
@@ -23,8 +23,6 @@ pub enum DriftCommand {
     List {
         #[arg(long, help = "Include acknowledged and updated ones")]
         all: bool,
-        #[arg(long)]
-        json: bool,
     },
     #[command(about = "Compare watched inputs with the last verified state")]
     Check {
@@ -37,8 +35,6 @@ pub enum DriftCommand {
         strict: bool,
         #[arg(long, help = "Print nothing when there is nothing to review")]
         quiet: bool,
-        #[arg(long)]
-        json: bool,
     },
     #[command(about = "Close a review whose target is still accurate")]
     Ack {
@@ -64,14 +60,16 @@ async fn run_async(args: &DriftArgs) -> CliResult<ExitCode> {
         ));
     };
     let root = find_root(&std::env::current_dir()?);
-    match args.command.as_ref().unwrap_or(&DriftCommand::List {
-        all: false,
-        json: args.json,
-    }) {
-        DriftCommand::List { all, json } => {
+    let json = args.json;
+    match args
+        .command
+        .as_ref()
+        .unwrap_or(&DriftCommand::List { all: false })
+    {
+        DriftCommand::List { all } => {
             let status = if *all { None } else { Some("open") };
             let drifts = db.list_drifts(project.id, status).await?;
-            if *json {
+            if json {
                 crate::out!("{}", serde_json::to_string_pretty(&drifts)?);
             } else if drifts.is_empty() {
                 crate::out!("{}: no open reviews", crate::style::green("ok"));
@@ -95,12 +93,13 @@ async fn run_async(args: &DriftArgs) -> CliResult<ExitCode> {
             changed,
             strict,
             quiet,
-            json,
         } => {
             let links = load_links(&root)?;
             let inputs = drift_inputs(&root, &links);
             if inputs.is_empty() {
-                if !quiet && !json {
+                if json {
+                    crate::out!("[]");
+                } else if !quiet {
                     crate::out!(
                         "no drift links in {}",
                         saispace_rules::links_dir(&root).display()
@@ -108,15 +107,26 @@ async fn run_async(args: &DriftArgs) -> CliResult<ExitCode> {
                 }
                 return Ok(ExitCode::SUCCESS);
             }
-            let touched = changed_files(&root, *changed)?;
+            let watched = inputs.len();
+            // Without `--changed` everything `cargo fmt` touched would count as
+            // a target update.
+            let touched: HashSet<String> = if *changed {
+                crate::git::changed_files(&root)?
+                    .unwrap_or_default()
+                    .into_iter()
+                    .collect()
+            } else {
+                HashSet::new()
+            };
             // The committed state is the shared truth for a hash: it can close
-            // an `open` row left on another machine and seed a fresh database.
+            // an `open` row left on another machine. A fresh database takes it
+            // even when the hash moved, or the change would become the baseline.
             let states = import_state(&root);
             for input in &inputs {
-                if let Some(state) = states
-                    .iter()
-                    .find(|state| state.link_id == input.link_id && state.source_hash == input.hash)
-                {
+                let known = db.drift_for(project.id, &input.link_id).await?.is_some();
+                if let Some(state) = states.iter().find(|state| {
+                    state.link_id == input.link_id && (state.source_hash == input.hash || !known)
+                }) {
                     db.save_drift(
                         project.id,
                         &state.link_id,
@@ -173,16 +183,15 @@ async fn run_async(args: &DriftArgs) -> CliResult<ExitCode> {
                     }
                 }
             }
-            export_state(&root, &db, project.id).await?;
-            let active: std::collections::HashSet<String> =
-                links.iter().map(|link| link.id.clone()).collect();
+            let active: HashSet<String> = links.iter().map(|link| link.id.clone()).collect();
+            export_state(&root, &db, project.id, &active).await?;
             let open: Vec<_> = db
                 .list_drifts(project.id, Some("open"))
                 .await?
                 .into_iter()
                 .filter(|drift| active.contains(&drift.link_id))
                 .collect();
-            if *json {
+            if json {
                 crate::out!("{}", serde_json::to_string_pretty(&open)?);
             } else if !open.is_empty() {
                 for drift in &open {
@@ -202,9 +211,8 @@ async fn run_async(args: &DriftArgs) -> CliResult<ExitCode> {
                 );
             } else if !quiet {
                 crate::out!(
-                    "{}: {} drift link(s) in step",
-                    crate::style::green("ok"),
-                    links.len()
+                    "{}: {watched} drift link(s) in step",
+                    crate::style::green("ok")
                 );
             }
             Ok(if *strict && !open.is_empty() {
@@ -230,7 +238,8 @@ async fn run_async(args: &DriftArgs) -> CliResult<ExitCode> {
                 Some(reason),
             )
             .await?;
-            export_state(&root, &db, project.id).await?;
+            let active: HashSet<String> = links.iter().map(|link| link.id.clone()).collect();
+            export_state(&root, &db, project.id, &active).await?;
             crate::out!("acknowledged {link_id}");
             Ok(ExitCode::SUCCESS)
         }
@@ -270,11 +279,17 @@ fn import_state(root: &Path) -> Vec<DriftState> {
 }
 
 /// Writes the queue back in a deterministic order, so a change is reviewable
-/// in the diff. Never fails the command: the database is still the queue.
-async fn export_state(root: &Path, db: &Db, project_id: uuid::Uuid) -> CliResult<()> {
-    let mut drifts = db.list_drifts(project_id, None).await?;
-    drifts.sort_by(|a, b| a.link_id.cmp(&b.link_id));
-    let states: Vec<DriftState> = drifts
+/// in the diff. Entries this database has never seen are kept as committed and
+/// links that no longer exist are dropped.
+async fn export_state(
+    root: &Path,
+    db: &Db,
+    project_id: uuid::Uuid,
+    active: &HashSet<String>,
+) -> CliResult<()> {
+    let drifts = db.list_drifts(project_id, None).await?;
+    let stored: HashSet<String> = drifts.iter().map(|drift| drift.link_id.clone()).collect();
+    let mut states: Vec<DriftState> = drifts
         .into_iter()
         .map(|drift| DriftState {
             link_id: drift.link_id,
@@ -283,7 +298,14 @@ async fn export_state(root: &Path, db: &Db, project_id: uuid::Uuid) -> CliResult
             status: drift.status,
             ack_reason: drift.ack_reason,
         })
+        .chain(
+            import_state(root)
+                .into_iter()
+                .filter(|state| !stored.contains(&state.link_id)),
+        )
+        .filter(|state| active.contains(&state.link_id))
         .collect();
+    states.sort_by(|a, b| a.link_id.cmp(&b.link_id));
     let text = serde_json::to_string_pretty(&states)? + "\n";
     let path = state_path(root);
     if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
@@ -293,31 +315,4 @@ async fn export_state(root: &Path, db: &Db, project_id: uuid::Uuid) -> CliResult
         std::fs::rename(&tmp, &path)?;
     }
     Ok(())
-}
-
-/// Files changed since HEAD plus untracked ones (repository relative). With
-/// `changed` false the target-update check is skipped: everything touched by
-/// `cargo fmt` is not a target update.
-fn changed_files(root: &Path, changed: bool) -> CliResult<HashSet<String>> {
-    let mut files = HashSet::new();
-    if !changed {
-        return Ok(files);
-    }
-    for command in [
-        vec!["diff", "--name-only", "HEAD"],
-        vec!["ls-files", "--others", "--exclude-standard"],
-    ] {
-        let output = std::process::Command::new("git")
-            .args(&command)
-            .current_dir(root)
-            .output()?;
-        if output.status.success() {
-            for line in String::from_utf8_lossy(&output.stdout).lines() {
-                if !line.trim().is_empty() {
-                    files.insert(line.trim().to_string());
-                }
-            }
-        }
-    }
-    Ok(files)
 }
