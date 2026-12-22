@@ -1,10 +1,10 @@
 //! Contradicting memories: two live memories of one project about the same
-//! thing (topic key, file or rule subject) that say opposite things ("Usar
-//! biome" vs "No usar biome") or, under one topic key, unrelated things.
+//! thing (file or rule subject) that say opposite things ("Usar biome" vs "No
+//! usar biome"). One topic key never needs this: a project holds it once.
 //! They are only reported; `resolve_conflict` archives the loser.
 
 use crate::db::Db;
-use crate::db::memory::{fold_accents_lowercase, memory_tokens, title_words};
+use crate::db::memory::{fold_accents_lowercase, title_words};
 use crate::db::memory_graph::short_id;
 use crate::error::{CoreError, CoreResult};
 use crate::models::{Memory, MemoryKind, MemoryScope};
@@ -22,8 +22,6 @@ const POLARITY_CONTENT_WORDS: usize = 3;
 const MAX_BUCKET: usize = 40;
 /// Leading subject words that make up a rule's key.
 const RULE_SUBJECT_WORDS: usize = 2;
-/// Below this word overlap, two memories under one topic key talk past each other.
-const MAX_DIVERGENT_OVERLAP: f64 = 0.15;
 
 const NEGATIVE_MARKERS: &[&str] = &[
     "no",
@@ -70,8 +68,6 @@ const FILE_EXTENSIONS: &[&str] = &[
 pub enum ConflictReason {
     /// One says do it, the other says do not.
     OppositePolarity,
-    /// Same topic key, almost no words in common.
-    DivergentContent,
 }
 
 impl ConflictReason {
@@ -79,7 +75,6 @@ impl ConflictReason {
     pub fn label(self) -> &'static str {
         match self {
             Self::OppositePolarity => "say the opposite",
-            Self::DivergentContent => "same topic, different content",
         }
     }
 }
@@ -101,7 +96,6 @@ enum Polarity {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Basis {
-    Topic(String),
     File(String),
     Rule(String),
 }
@@ -112,7 +106,6 @@ struct ConflictRow {
     project_id: Option<Uuid>,
     project_name: String,
     title: String,
-    topic_key: String,
     snippet: String,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -125,7 +118,6 @@ impl ConflictRow {
             project_id: m.project_id,
             project_name: m.project_name.clone().unwrap_or_default(),
             title: m.title.clone(),
-            topic_key: m.topic_key.clone().unwrap_or_default(),
             snippet: m
                 .content
                 .chars()
@@ -232,9 +224,6 @@ fn file_references(text: &str) -> HashSet<String> {
 
 fn bases(row: &ConflictRow) -> Vec<Basis> {
     let mut out = Vec::new();
-    if !row.topic_key.is_empty() {
-        out.push(Basis::Topic(row.topic_key.clone()));
-    }
     if let Some(subject) = rule_subject(&row.title) {
         out.push(Basis::Rule(subject));
     }
@@ -247,42 +236,18 @@ fn bases(row: &ConflictRow) -> Vec<Basis> {
     out
 }
 
-fn word_overlap(a: &HashSet<String>, b: &HashSet<String>) -> f64 {
-    let shared = a.intersection(b).count();
-    let union = a.len() + b.len() - shared;
-    if union == 0 {
-        return 1.0;
-    }
-    #[allow(clippy::cast_precision_loss)]
-    let ratio = shared as f64 / union as f64;
-    ratio
-}
-
 struct Found {
     newer: usize,
     older: usize,
     reason: ConflictReason,
 }
 
-/// Why two memories sharing `basis` contradict each other, if they do.
-/// `overlap` is only computed when the polarity alone does not settle it.
-fn conflict_reason(
-    basis: &Basis,
-    a: Polarity,
-    b: Polarity,
-    overlap: impl FnOnce() -> f64,
-) -> Option<ConflictReason> {
-    let opposite = matches!(
+/// Whether one says do it and the other says do not.
+fn opposite(a: Polarity, b: Polarity) -> bool {
+    matches!(
         (a, b),
         (Polarity::Positive, Polarity::Negative) | (Polarity::Negative, Polarity::Positive)
-    );
-    if opposite {
-        Some(ConflictReason::OppositePolarity)
-    } else if matches!(basis, Basis::Topic(_)) && overlap() < MAX_DIVERGENT_OVERLAP {
-        Some(ConflictReason::DivergentContent)
-    } else {
-        None
-    }
+    )
 }
 
 /// Pairs of one bucket worth comparing. In an oversized bucket only a "do"
@@ -331,29 +296,17 @@ fn find_conflicts(rows: &[ConflictRow]) -> Vec<Found> {
         }
     }
 
-    let mut tokens: HashMap<usize, HashSet<String>> = HashMap::new();
     let mut seen = HashSet::new();
     let mut found = Vec::new();
-    for ((_, basis), members) in &buckets {
+    for members in buckets.values() {
         for (i, j) in candidate_pairs(members, &polarity) {
             let key = (i.min(j), i.max(j));
             if seen.contains(&key) {
                 continue;
             }
-            let overlap = || {
-                for k in [i, j] {
-                    tokens
-                        .entry(k)
-                        .or_insert_with(|| memory_tokens(&rows[k].title, &rows[k].snippet));
-                }
-                match (tokens.get(&i), tokens.get(&j)) {
-                    (Some(a), Some(b)) => word_overlap(a, b),
-                    _ => 1.0,
-                }
-            };
-            let Some(reason) = conflict_reason(basis, polarity[i], polarity[j], overlap) else {
+            if !opposite(polarity[i], polarity[j]) {
                 continue;
-            };
+            }
             seen.insert(key);
             let (newer, older) = if (rows[i].updated_at, rows[i].created_at, rows[i].id)
                 >= (rows[j].updated_at, rows[j].created_at, rows[j].id)
@@ -365,7 +318,7 @@ fn find_conflicts(rows: &[ConflictRow]) -> Vec<Found> {
             found.push(Found {
                 newer,
                 older,
-                reason,
+                reason: ConflictReason::OppositePolarity,
             });
         }
     }
@@ -390,19 +343,11 @@ pub(crate) fn memories_conflict(a: &Memory, b: &Memory) -> bool {
         memory_polarity(&ra.title, &ra.snippet),
         memory_polarity(&rb.title, &rb.snippet),
     );
+    if !opposite(pa, pb) {
+        return false;
+    }
     let shared_b = bases(&rb);
-    bases(&ra)
-        .iter()
-        .filter(|basis| shared_b.contains(basis))
-        .any(|basis| {
-            conflict_reason(basis, pa, pb, || {
-                word_overlap(
-                    &memory_tokens(&ra.title, &ra.snippet),
-                    &memory_tokens(&rb.title, &rb.snippet),
-                )
-            })
-            .is_some()
-        })
+    bases(&ra).iter().any(|basis| shared_b.contains(basis))
 }
 
 impl Db {
@@ -414,7 +359,7 @@ impl Db {
         };
         let rows = sqlx::query_as::<_, ConflictRow>(
             r"
-            SELECT id, project_id, project_name, title, topic_key,
+            SELECT id, project_id, project_name, title,
                    substr(content, 1, ?3) AS snippet, created_at, updated_at
             FROM memories
             WHERE superseded_by IS NULL
@@ -517,7 +462,7 @@ impl Db {
         // pair in opposite directions must not archive both.
         let archived = sqlx::query(
             r"
-            UPDATE memories SET superseded_by = ?1, superseded_at = ?3, topic_key = ''
+            UPDATE memories SET superseded_by = ?1, superseded_at = ?3
             WHERE id = ?2 AND superseded_by IS NULL
               AND EXISTS (SELECT 1 FROM memories k WHERE k.id = ?1 AND k.superseded_by IS NULL)
             ",

@@ -1,4 +1,5 @@
 use crate::db::Db;
+use crate::db::memory::NOT_EXPIRED;
 use crate::error::{CoreError, CoreResult};
 use crate::models::{AnchorState, MemoryScope, SearchHit, SearchKind};
 use chrono::{DateTime, Utc};
@@ -388,7 +389,10 @@ impl Db {
         } else {
             "AND NOT (kind = 'memory' AND EXISTS (
                  SELECT 1 FROM memories m
-                 WHERE m.id = search_index.ref_id AND m.superseded_by IS NOT NULL))"
+                 LEFT JOIN memory_expiry e ON e.memory_id = m.id
+                 WHERE m.id = search_index.ref_id
+                   AND (m.superseded_by IS NOT NULL
+                        OR julianday(e.expires_at) <= julianday('now'))))"
         };
         let sql = format!(
             r"
@@ -545,7 +549,7 @@ impl Db {
             .join(", ");
         let sql = format!(
             "SELECT id, project_id, title, content FROM memories
-             WHERE superseded_by IS NULL
+             WHERE superseded_by IS NULL AND {NOT_EXPIRED}
                AND (?1 = 0
                     OR (?1 = 1 AND project_id IS NULL AND project_name = '')
                     OR (?1 = 2 AND (project_id = ?2

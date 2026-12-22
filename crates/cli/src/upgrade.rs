@@ -198,6 +198,26 @@ fn is_current(tag: &str, version: &str) -> bool {
     tag.trim_start_matches('v') == installed_version_token(version)
 }
 
+/// `major.minor.patch` as numbers; a suffix such as `-rc.1` is ignored.
+fn version_numbers(version: &str) -> Option<Vec<u64>> {
+    installed_version_token(version)
+        .trim_start_matches('v')
+        .split(['-', '+'])
+        .next()?
+        .split('.')
+        .map(|part| part.parse().ok())
+        .collect()
+}
+
+/// Whether the installed build is ahead of the latest release: "upgrading"
+/// would install an older binary that cannot open a newer database.
+fn is_ahead(tag: &str, version: &str) -> bool {
+    match (version_numbers(version), version_numbers(tag)) {
+        (Some(installed), Some(latest)) => installed > latest,
+        _ => false,
+    }
+}
+
 fn installed_binaries(bin_dir: &Path) -> Vec<&'static str> {
     RELEASE_BINARIES
         .into_iter()
@@ -273,6 +293,10 @@ pub fn run(args: &UpgradeArgs) -> CliResult<ExitCode> {
     let bin_dir = install_dir()?;
     if is_current(&tag, crate::VERSION) {
         return repair(&tag, &bin_dir, args.check);
+    }
+    if is_ahead(&tag, crate::VERSION) {
+        crate::out!("{current} is newer than the latest release ({tag}): nothing to install.");
+        return Ok(ExitCode::SUCCESS);
     }
     if args.check {
         crate::out!("Update available: {current} -> {tag}");
@@ -356,8 +380,8 @@ fn install_release(tag: &str, bin_dir: &Path, label: &str) -> CliResult<bool> {
 #[cfg(test)]
 mod tests {
     use super::{
-        APP_BUNDLE, format_upgrade_summary, format_version_tag, installed_binaries, is_current,
-        missing_components, release_url_tag,
+        APP_BUNDLE, format_upgrade_summary, format_version_tag, installed_binaries, is_ahead,
+        is_current, missing_components, release_url_tag,
     };
     use std::fs;
 
@@ -394,6 +418,9 @@ mod tests {
     fn compares_tag_with_installed_version() {
         assert!(is_current("v0.1.7", "0.1.7 (abc12345)"));
         assert!(!is_current("v0.1.8", "0.1.7 (abc12345)"));
+        assert!(is_ahead("v0.9.0", "0.10.0 (abc12345)"));
+        assert!(!is_ahead("v0.10.0", "0.9.0 (abc12345)"));
+        assert!(!is_ahead("v0.1.7", "0.1.7 (abc12345)"));
         assert_eq!(format_version_tag("0.1.7 (abc12345)"), "v0.1.7");
     }
 

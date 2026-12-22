@@ -23,6 +23,7 @@ mod cli_contract;
 mod demo;
 mod doctor;
 mod drift;
+mod git;
 mod init;
 mod kpi;
 mod learn;

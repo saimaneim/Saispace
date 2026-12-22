@@ -1,20 +1,26 @@
 //! `sai sync export|import` (share project knowledge through git) and
 //! `sai export obsidian` (Markdown vault built from the memory graph).
 
-use crate::memory::current_project;
+use crate::memory::{current_project, memories};
 use crate::{CliError, CliResult};
 use clap::Subcommand;
 use saispace_core::db::sync::sync_dir;
 use saispace_core::models::{MemoryScope, Project};
 use saispace_core::{Db, default_db_path};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Subcommand)]
 pub enum SyncCommand {
     #[command(
         about = "Write project memories (not personal or global ones), links, triggers and rules to .saispace/sync/"
     )]
-    Export,
+    Export {
+        #[arg(
+            help = "Write even if the files hold memories this machine never imported (they are lost)",
+            long
+        )]
+        replace: bool,
+    },
     #[command(about = "Merge .saispace/sync/ into your database (idempotent; newest wins)")]
     Import,
     #[command(about = "Write the project's curated memories as deterministic JSONL (for git)")]
@@ -24,6 +30,11 @@ pub enum SyncCommand {
         out: Option<PathBuf>,
         #[arg(help = "Include notes and session summaries", long)]
         all: bool,
+        #[arg(
+            help = "Write even if the file holds memories this machine never imported (they are lost)",
+            long
+        )]
+        replace: bool,
     },
     #[command(about = "Merge a JSONL file into the project (idempotent; newest wins)")]
     #[command(name = "import-jsonl")]
@@ -44,6 +55,31 @@ pub enum ExportCommand {
         #[arg(help = "Every memory, not only project and global ones", long)]
         all: bool,
     },
+}
+
+fn count(n: u64, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
+/// Rows an import did not take: empty, repeated, or of another owner.
+fn left_out(n: usize) -> String {
+    if n == 0 {
+        String::new()
+    } else {
+        format!(", {n} left out")
+    }
+}
+
+/// Stops an export that would drop what somebody else saved in the file.
+fn refuse_unseen(unseen: usize, target: &Path, import: &str) -> CliResult<()> {
+    if unseen == 0 {
+        return Ok(());
+    }
+    Err(CliError::Usage(format!(
+        "{} holds {} this machine never imported: run `{import}` first, or pass --replace to drop them",
+        target.display(),
+        memories(unseen as u64)
+    )))
 }
 
 fn block_on<T>(fut: impl std::future::Future<Output = CliResult<T>>) -> CliResult<T> {
@@ -72,28 +108,35 @@ pub fn sync(cmd: &SyncCommand) -> CliResult<()> {
         let project = project(&db, !dry_run).await?;
         let dir = sync_dir(&project);
         match cmd {
-            SyncCommand::Export => {
+            SyncCommand::Export { replace } => {
+                if !replace {
+                    refuse_unseen(db.sync_unseen(&dir).await?, &dir, "sai sync import")?;
+                }
                 let c = db.sync_export(&project, &dir).await?;
                 crate::out!(
-                    "{}: {} memories, {} links, {} triggers, {} rules. Commit the folder.",
+                    "{}: {}, {}, {}, {}. Commit the folder.",
                     dir.display(),
-                    c.memories,
-                    c.links,
-                    c.triggers,
-                    c.tech_rules
+                    memories(c.memories as u64),
+                    count(c.links as u64, "link"),
+                    count(c.triggers as u64, "trigger"),
+                    count(c.tech_rules as u64, "rule")
                 );
             }
-            SyncCommand::Jsonl { out, all } => {
+            SyncCommand::Jsonl { out, all, replace } => {
                 let text = db.memory_jsonl(project.id, *all).await?;
                 let target = out
                     .clone()
                     .unwrap_or_else(|| saispace_core::db::memory_jsonl::jsonl_path(&project));
+                if !replace && let Ok(current) = std::fs::read_to_string(&target) {
+                    let unseen = db.jsonl_unknown_ids(&current).await?.len();
+                    refuse_unseen(unseen, &target, "sai sync import-jsonl")?;
+                }
                 let lines = text.lines().count();
                 let changed = saispace_core::db::memory_jsonl::write_if_changed(&target, &text)?;
                 crate::out!(
-                    "{} · {} memories{}",
+                    "{} · {}{}",
                     target.display(),
-                    lines,
+                    memories(lines as u64),
                     if changed { "" } else { " · unchanged" }
                 );
             }
@@ -109,19 +152,21 @@ pub fn sync(cmd: &SyncCommand) -> CliResult<()> {
                     .await?;
                 if *dry_run {
                     crate::out!(
-                        "would add {} and update {} ({} unchanged) from {}",
+                        "would add {} and update {} ({} unchanged{}) from {}",
                         report.added,
                         report.updated,
-                        report.skipped,
+                        report.unchanged,
+                        left_out(report.skipped),
                         source.display()
                     );
                     return Ok(());
                 }
                 crate::out!(
-                    "{} added, {} updated, {} unchanged",
+                    "{} added, {} updated, {} unchanged{}",
                     report.added,
                     report.updated,
-                    report.skipped
+                    report.unchanged,
+                    left_out(report.skipped)
                 );
             }
             SyncCommand::Import => {
@@ -133,13 +178,14 @@ pub fn sync(cmd: &SyncCommand) -> CliResult<()> {
                 }
                 let r = db.sync_import(&project, &dir).await?;
                 crate::out!(
-                    "{} new, {} updated, {} unchanged; {} links, {} triggers, {} rules",
+                    "{} new, {} updated, {} unchanged{}; {}, {}, {}",
                     r.added,
                     r.updated,
                     r.unchanged,
-                    r.links,
-                    r.triggers,
-                    r.tech_rules
+                    left_out(r.skipped),
+                    count(r.links, "link"),
+                    count(r.triggers, "trigger"),
+                    count(r.tech_rules as u64, "rule")
                 );
             }
         }
@@ -160,7 +206,7 @@ pub fn export(cmd: &ExportCommand) -> CliResult<()> {
             MemoryScope::for_project(current_project(&db, false).await?.map(|p| p.id))
         };
         let n = db.export_obsidian(scope, out).await?;
-        crate::out!("{n} notes in {}", out.display());
+        crate::out!("{} in {}", count(n as u64, "note"), out.display());
         Ok(())
     })
 }

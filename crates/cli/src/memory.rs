@@ -67,7 +67,7 @@ pub enum MemoryCommand {
         kind: Option<String>,
         #[arg(help = "Show memories of every project", long)]
         all: bool,
-        #[arg(help = "Maximum memories to show", long, default_value_t = 50)]
+        #[arg(help = "Maximum memories to show", long, default_value_t = 50, value_parser = clap::value_parser!(i64).range(1..))]
         limit: i64,
         #[arg(help = "Include memories replaced by a newer one", long)]
         include_superseded: bool,
@@ -129,7 +129,7 @@ pub enum MemoryCommand {
         query: String,
         #[arg(help = "Search every project", long)]
         all: bool,
-        #[arg(help = "Maximum results", long, default_value_t = 10)]
+        #[arg(help = "Maximum results", long, default_value_t = 10, value_parser = clap::value_parser!(i64).range(1..))]
         limit: i64,
         #[arg(help = "Include memories replaced by a newer one", long)]
         include_superseded: bool,
@@ -138,7 +138,7 @@ pub enum MemoryCommand {
     },
     #[command(about = "Memory index of the current project (for session start)")]
     Context {
-        #[arg(help = "Maximum memories in the index", long, default_value_t = 12)]
+        #[arg(help = "Maximum memories in the index", long, default_value_t = 12, value_parser = clap::value_parser!(i64).range(1..))]
         limit: i64,
         #[arg(help = "JSON output", long)]
         json: bool,
@@ -441,6 +441,17 @@ fn first_path<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a str> {
         .and_then(serde_json::Value::as_str)
 }
 
+fn local_time(at: chrono::DateTime<chrono::Utc>) -> String {
+    at.with_timezone(&chrono::Local)
+        .format("%Y-%m-%d %H:%M %:z")
+        .to_string()
+}
+
+/// `1 memory`, `2 memories`.
+pub(crate) fn memories(count: u64) -> String {
+    format!("{count} {}", if count == 1 { "memory" } else { "memories" })
+}
+
 fn print_memory_line(m: &Memory) {
     let scope = m.project_name.as_deref().unwrap_or("global");
     crate::out!(
@@ -487,6 +498,15 @@ async fn anchor_saved(
     );
     if let Err(err) = db.anchor_memory(saved.id, &root, files).await {
         eprintln!("anchors not saved: {err}");
+        return;
+    }
+    let anchored = db.memory_anchors(saved.id).await.map_or(0, |a| a.len());
+    if anchored < files.len() {
+        eprintln!(
+            "warning: {anchored} of {} files anchored: --file takes files inside the Git repository of {} with at least one commit",
+            files.len(),
+            root.display()
+        );
     }
 }
 
@@ -558,7 +578,7 @@ async fn save(db: &Db, request: SaveRequest) -> CliResult<Uuid> {
         let project = current_project(db, true).await?;
         if project.is_none() {
             return Err(CliError::Usage(
-                "this directory is not a project ($HOME or ~/Dev?): cd into the project folder or use --global for cross-project knowledge".to_string(),
+                "this directory cannot be a project (home, ~/Dev, temporary and cache folders never are): cd into the project folder or use --global for cross-project knowledge".to_string(),
             ));
         }
         project
@@ -671,15 +691,9 @@ async fn list(
     } else {
         MemoryScope::for_project(project.as_ref().map(|p| p.id))
     };
-    let fetch_limit = if target_kind.is_some() { 200 } else { limit };
-    let mut memories = db
-        .recent_memories_with(scope, fetch_limit, include_superseded)
+    let memories = db
+        .recent_memories_with(scope, target_kind, limit, include_superseded)
         .await?;
-    if let Some(target) = target_kind {
-        memories.retain(|m| m.kind == target);
-        let max = usize::try_from(limit.max(0)).unwrap_or(0);
-        memories.truncate(max);
-    }
     if json {
         crate::out!("{}", serde_json::to_string_pretty(&memories)?);
         return Ok(());
@@ -826,6 +840,72 @@ async fn merge(
     Ok(())
 }
 
+fn print_tidy_plan(plan: &saispace_core::db::memory_tidy::TidyPlan, days: i64, apply: bool) {
+    let done = |what: &'static str| if apply { what } else { "" };
+    if !plan.duplicates.is_empty() {
+        crate::out!(
+            "# Look-alikes{} · {}",
+            done(", merged"),
+            plan.duplicates.len()
+        );
+        for pair in &plan.duplicates {
+            crate::out!(
+                "- {} {} ≈ {} {}",
+                short_id(pair.a.id),
+                excerpt(&pair.a.title, 60),
+                short_id(pair.b.id),
+                excerpt(&pair.b.title, 60)
+            );
+        }
+    }
+    if !plan.conflicts.is_empty() {
+        crate::out!(
+            "# Contradictions, keep the valid one: `sai memory rm <wrong id>` or the MCP tool resolve_conflict · {}",
+            plan.conflicts.len()
+        );
+        for conflict in &plan.conflicts {
+            crate::out!(
+                "- {} {} ≠ {} {} ({})",
+                short_id(conflict.a.id),
+                excerpt(&conflict.a.title, 60),
+                short_id(conflict.b.id),
+                excerpt(&conflict.b.title, 60),
+                conflict.reason.label()
+            );
+        }
+    }
+    if !plan.surplus_sessions.is_empty() {
+        crate::out!(
+            "# Surplus session summaries{} · {}",
+            done(", archived"),
+            plan.surplus_sessions.len()
+        );
+        for m in &plan.surplus_sessions {
+            print_memory_line(m);
+        }
+    }
+    if !plan.orphans.is_empty() {
+        crate::out!("# Orphans with a project{}", done(", linked"));
+        for (group, project) in &plan.orphans {
+            crate::out!(
+                "- {} ({}) → {}",
+                group.project_name,
+                group.count,
+                project.name
+            );
+        }
+    }
+    if !plan.stale.is_empty() {
+        crate::out!(
+            "# Unused for {days} days, review only · {}",
+            plan.stale.len()
+        );
+        for m in &plan.stale {
+            print_memory_line(m);
+        }
+    }
+}
+
 async fn tidy(db: &Db, apply: bool, days: i64, all: bool, json: bool) -> CliResult<()> {
     let scope = if all {
         MemoryScope::All
@@ -855,63 +935,7 @@ async fn tidy(db: &Db, apply: bool, days: i64, all: bool, json: bool) -> CliResu
         crate::out!("all good");
         return Ok(());
     }
-    if !plan.duplicates.is_empty() {
-        crate::out!("# Look-alikes, merged · {}", plan.duplicates.len());
-        for pair in &plan.duplicates {
-            crate::out!(
-                "- {} {} ≈ {} {}",
-                short_id(pair.a.id),
-                excerpt(&pair.a.title, 60),
-                short_id(pair.b.id),
-                excerpt(&pair.b.title, 60)
-            );
-        }
-    }
-    if !plan.conflicts.is_empty() {
-        crate::out!(
-            "# Contradictions, pick the valid one with the MCP tool resolve_conflict · {}",
-            plan.conflicts.len()
-        );
-        for conflict in &plan.conflicts {
-            crate::out!(
-                "- {} {} ≠ {} {} ({})",
-                short_id(conflict.a.id),
-                excerpt(&conflict.a.title, 60),
-                short_id(conflict.b.id),
-                excerpt(&conflict.b.title, 60),
-                conflict.reason.label()
-            );
-        }
-    }
-    if !plan.surplus_sessions.is_empty() {
-        crate::out!(
-            "# Surplus session summaries, archived · {}",
-            plan.surplus_sessions.len()
-        );
-        for m in &plan.surplus_sessions {
-            print_memory_line(m);
-        }
-    }
-    if !plan.orphans.is_empty() {
-        crate::out!("# Orphans with a project, linked");
-        for (group, project) in &plan.orphans {
-            crate::out!(
-                "- {} ({}) → {}",
-                group.project_name,
-                group.count,
-                project.name
-            );
-        }
-    }
-    if !plan.stale.is_empty() {
-        crate::out!(
-            "# Unused for {days} days, review only · {}",
-            plan.stale.len()
-        );
-        for m in &plan.stale {
-            print_memory_line(m);
-        }
-    }
+    print_tidy_plan(&plan, days, apply);
     if let Some(r) = result {
         crate::out!(
             "\ndone: {} merged, {} sessions archived, {} orphans linked",
@@ -928,6 +952,15 @@ async fn tidy(db: &Db, apply: bool, days: i64, all: bool, json: bool) -> CliResu
 async fn rm(db: &Db, id: Uuid) -> CliResult<()> {
     let memory = db.get_memory(id).await?;
     db.delete_memory(id).await?;
+    db.record_activity(RecordActivityInput {
+        project_id: memory.project_id,
+        actor: actor(),
+        action: ActionKind::Delete,
+        entity: EntityKind::Memory,
+        entity_id: Some(id),
+        details: Some(serde_json::json!({ "title": memory.title })),
+    })
+    .await?;
     crate::out!("deleted {}  {}", short_id(memory.id), memory.title);
     Ok(())
 }
@@ -959,7 +992,7 @@ async fn stale(
             })
             .await?;
             if !json {
-                crate::out!("deleted {}  {}", m.id, m.title);
+                crate::out!("deleted {}  {}", short_id(m.id), m.title);
             }
         }
         report.surplus_sessions.clear();
@@ -1018,6 +1051,15 @@ async fn edit(
         let memory = db.get_memory(id).await?;
         if let Some(list) = triggers {
             let set = db.set_memory_triggers(id, list).await?;
+            db.record_activity(RecordActivityInput {
+                project_id: memory.project_id,
+                actor: actor(),
+                action: ActionKind::Update,
+                entity: EntityKind::Memory,
+                entity_id: Some(id),
+                details: Some(serde_json::json!({ "title": memory.title, "triggers": set.len() })),
+            })
+            .await?;
             print_memory_line(&memory);
             crate::out!(
                 "triggers: {}",
@@ -1119,7 +1161,7 @@ async fn link_orphans(db: &Db, project_name: &str, path: Option<PathBuf>) -> Cli
         })),
     })
     .await?;
-    crate::out!("{linked} memories linked to {}", project.name);
+    crate::out!("{} linked to {}", memories(linked), project.name);
     Ok(())
 }
 
@@ -1282,12 +1324,34 @@ async fn get(db: &Db, id: &str, json: bool) -> CliResult<()> {
     let links = db.memory_links(memory.id).await?;
     let triggers = db.memory_triggers(memory.id).await?;
     let anchors = db.memory_anchors(memory.id).await?;
+    let expires_at = db.memory_expiry(memory.id).await?;
     touch_memories_or_warn(db, &[memory.id]).await;
     if json {
-        let value = serde_json::json!({ "memory": memory, "links": links, "triggers": triggers });
+        let anchored: Vec<serde_json::Value> = anchors
+            .iter()
+            .map(|a| serde_json::json!({ "file": a.file_path, "state": a.state.as_str() }))
+            .collect();
+        let value = serde_json::json!({
+            "memory": memory,
+            "links": links,
+            "triggers": triggers,
+            "anchors": anchored,
+            "expires_at": expires_at,
+        });
         crate::out!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         crate::out!("{}", render_memory(&memory, &links).trim_end());
+        if let Some(at) = expires_at {
+            crate::out!(
+                "\n{} {}",
+                if at <= chrono::Utc::now() {
+                    "Expired:"
+                } else {
+                    "Expires:"
+                },
+                local_time(at)
+            );
+        }
         if !triggers.is_empty() {
             crate::out!("\nTriggers: {}", triggers.join(" · "));
         }
@@ -1560,10 +1624,7 @@ async fn set_until(db: &Db, id: Uuid, until: Option<&str>) -> CliResult<()> {
     db.set_memory_expiry(id, at).await?;
     crate::out!(
         "expires: {}",
-        at.map_or_else(
-            || "never".to_string(),
-            |at| at.format("%Y-%m-%d %H:%M UTC").to_string()
-        )
+        at.map_or_else(|| "never".to_string(), local_time,)
     );
     Ok(())
 }
@@ -1609,7 +1670,8 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
                             };
                             let project_name = project.as_ref().map_or("", |p| p.name.as_str());
                             let key = saispace_core::normalize_topic_key(raw, project_name);
-                            match db.memory_id_for_topic(project_name, &key).await? {
+                            let owner = project.as_ref().map(|p| p.id);
+                            match db.memory_id_for_topic(owner, &key).await? {
                                 Some(id) => db.get_memory(id).await?.scope,
                                 None => Visibility::Project,
                             }
@@ -1617,6 +1679,23 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
                         None => Visibility::Project,
                     }
                 };
+                if previous.superseded_by.is_some() {
+                    return Err(CliError::Usage(format!(
+                        "memory {} was already superseded",
+                        short_id(old)
+                    )));
+                }
+                let owner = if global {
+                    None
+                } else {
+                    current_project(&db, true).await?.map(|p| p.id)
+                };
+                if previous.project_id != owner {
+                    return Err(CliError::Usage(
+                        "--supersedes needs a memory of the same project (or both global)"
+                            .to_string(),
+                    ));
+                }
                 if previous.scope != wanted {
                     return Err(CliError::Usage(
                         "--supersedes needs the same visibility as the old memory".to_string(),
@@ -1639,7 +1718,9 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
             )
             .await?;
             // Saving again on a topic without --until makes the fact durable.
-            set_until(&db, id, until.as_deref()).await?;
+            if until.is_some() || db.memory_expiry(id).await?.is_some() {
+                set_until(&db, id, until.as_deref()).await?;
+            }
         }
         MemoryCommand::List {
             kind,
@@ -1726,7 +1807,11 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
                 )));
             }
             let report = db.purge_memory(id).await?;
-            crate::out!("purged {} ({} memories)", short_id(id), report.purged);
+            crate::out!(
+                "purged {} ({})",
+                short_id(id),
+                memories(report.purged as u64)
+            );
             if !report.wal_clean {
                 crate::out!(
                     "the app or another process has the database open: leftovers leave the WAL when it closes"

@@ -153,7 +153,7 @@ fn item(kind: TimelineKind, at: DateTime<Utc>, title: String) -> TimelineItem {
 }
 
 /// `Merge pull request #12 from owner/branch` keeps the PR title from the
-/// body; `Merge branch 'x' into y` and remote-tracking merges are syncs, not
+/// body; `Merge branch 'x' into y`, `Merge branch 'x' of <remote>` and remote-tracking merges are syncs, not
 /// changes, and are skipped.
 fn commit_item(commit: &GitCommit, web_url: Option<&str>) -> Option<TimelineItem> {
     let subject = commit.subject.as_str();
@@ -169,7 +169,8 @@ fn commit_item(commit: &GitCommit, web_url: Option<&str>) -> Option<TimelineItem
         };
         (parse_commit_title(title_source), number)
     } else if subject.starts_with("Merge remote-tracking branch")
-        || (subject.starts_with("Merge branch ") && subject.contains(" into "))
+        || (subject.starts_with("Merge branch ")
+            && (subject.contains(" into ") || subject.contains("' of ")))
     {
         return None;
     } else if let Some(branch) = subject.strip_prefix("Merge branch ") {

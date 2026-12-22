@@ -1,8 +1,8 @@
 use crate::{CliError, CliResult};
 use clap::{Args, Subcommand, ValueEnum};
 use saispace_rules::{
-    Check, Engine, Finding, RuleDef, Severity, evaluate, find_root, fix, load_links, load_rules,
-    remove_rule, watchers, write_rule,
+    Check, Engine, Finding, Report, RuleDef, Severity, evaluate, find_root, fix, load_links,
+    load_rules, remove_rule, watchers, write_rule,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -25,7 +25,7 @@ pub struct CheckArgs {
     #[arg(long)]
     pub fix: bool,
     #[arg(help = "Only files changed in the working tree")]
-    #[arg(long)]
+    #[arg(long, conflicts_with = "paths")]
     pub changed: bool,
 }
 
@@ -83,7 +83,7 @@ pub enum RuleCommand {
         #[arg(long)]
         json: bool,
     },
-    #[command(about = "Show a rule as TOML")]
+    #[command(about = "Show a rule as JSON")]
     Show { id: String },
     #[command(about = "Delete a rule")]
     Rm { id: String },
@@ -133,10 +133,7 @@ fn print_findings(findings: &[Finding]) {
     }
 }
 
-/// Records the failure and shows the memory anchored to the file, so a
-/// failing rule carries its reason. Never fails the check: a missing or
-/// broken database just means no context.
-/// Counts the findings, also when the output is JSON.
+/// Counts the findings, also when the output is JSON. Never fails the check.
 fn record_failures(findings: &[Finding]) {
     if findings.is_empty() {
         return;
@@ -160,6 +157,9 @@ fn record_failures(findings: &[Finding]) {
     let _ = runtime.block_on(db.record_check_failures(&pairs));
 }
 
+/// Shows the memory anchored to each failing file, so a rule carries its
+/// reason. Never fails the check: a missing or broken database just means no
+/// context.
 fn explain_findings(findings: &[Finding], root: &Path) {
     if findings.is_empty() {
         return;
@@ -251,12 +251,18 @@ pub fn check(args: &CheckArgs) -> CliResult<ExitCode> {
         defs.retain(|d| args.rules.contains(&d.id));
     }
     let engine = Engine::new(&defs)?;
-    let only: Vec<PathBuf> = if args.changed {
-        changed_paths(&root)?
-    } else {
-        args.paths.iter().map(|p| absolute(&root, p)).collect()
+    let selected = selected_paths(&root, args)?;
+    let report = match &selected {
+        // An empty list means "everything" to the engine; no changed file
+        // means there is nothing to check.
+        Some(paths) if paths.is_empty() => Report {
+            files_scanned: 0,
+            rules: defs.len(),
+            findings: Vec::new(),
+        },
+        Some(paths) => engine.check_tree(&root, paths),
+        None => engine.check_tree(&root, &[]),
     };
-    let report = engine.check_tree(&root, &only);
 
     let links = load_links(&root)?;
     if args.fix {
@@ -275,6 +281,10 @@ pub fn check(args: &CheckArgs) -> CliResult<ExitCode> {
     }
     let link_findings = evaluate(&root, &links);
 
+    let failed = report.errors() > 0
+        || crate::link::failed(&link_findings, args.strict)
+        || (args.strict && report.warnings() > 0);
+
     record_failures(&report.findings);
     if args.json {
         let mut value = serde_json::to_value(&report)?;
@@ -288,8 +298,10 @@ pub fn check(args: &CheckArgs) -> CliResult<ExitCode> {
         crate::link::print_findings(&link_findings);
         let status = if report.findings.is_empty() && link_findings.is_empty() {
             crate::style::green("ok")
-        } else {
+        } else if failed {
             crate::style::red("failures")
+        } else {
+            crate::style::yellow("warnings")
         };
         let link_errors = link_findings
             .iter()
@@ -304,9 +316,6 @@ pub fn check(args: &CheckArgs) -> CliResult<ExitCode> {
             report.files_scanned
         );
     }
-    let failed = report.errors() > 0
-        || crate::link::failed(&link_findings, args.strict)
-        || (args.strict && report.warnings() > 0);
     Ok(if failed {
         ExitCode::FAILURE
     } else {
@@ -314,26 +323,34 @@ pub fn check(args: &CheckArgs) -> CliResult<ExitCode> {
     })
 }
 
-/// Files touched since HEAD plus untracked ones, as absolute paths.
-fn changed_paths(root: &Path) -> CliResult<Vec<PathBuf>> {
-    let mut paths = Vec::new();
-    for command in [
-        vec!["diff", "--name-only", "HEAD"],
-        vec!["ls-files", "--others", "--exclude-standard"],
-    ] {
-        let output = std::process::Command::new("git")
-            .args(&command)
-            .current_dir(root)
-            .output()?;
-        if output.status.success() {
-            for line in String::from_utf8_lossy(&output.stdout).lines() {
-                if !line.trim().is_empty() {
-                    paths.push(root.join(line.trim()));
-                }
-            }
+/// The files to check, or `None` for the whole tree.
+fn selected_paths(root: &Path, args: &CheckArgs) -> CliResult<Option<Vec<PathBuf>>> {
+    if args.changed {
+        let changed = crate::git::changed_files(root)?
+            .ok_or_else(|| CliError::Usage("--changed needs a Git repository".to_string()))?;
+        return Ok(Some(changed.iter().map(|path| root.join(path)).collect()));
+    }
+    if args.paths.is_empty() {
+        return Ok(None);
+    }
+    let real_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let paths: Vec<PathBuf> = args.paths.iter().map(|p| absolute(root, p)).collect();
+    for (given, path) in args.paths.iter().zip(&paths) {
+        if !path.exists() {
+            return Err(CliError::Usage(format!(
+                "{} does not exist",
+                given.display()
+            )));
+        }
+        if !path.starts_with(&real_root) {
+            return Err(CliError::Usage(format!(
+                "{} is outside {}",
+                given.display(),
+                root.display()
+            )));
         }
     }
-    Ok(paths)
+    Ok(Some(paths))
 }
 
 pub fn rule(cmd: RuleCommand) -> CliResult<()> {

@@ -108,43 +108,6 @@ async fn opposite_rules_about_one_file_conflict() {
 }
 
 #[tokio::test]
-async fn same_topic_with_unrelated_content_conflicts() {
-    let (db, project) = setup().await;
-    save_with(
-        &db,
-        Some(&project),
-        "Despliegue",
-        "Desplegar con docker compose en el VPS",
-        Some("deploy"),
-    )
-    .await;
-    // A legacy row attached later keeps its own name, so the topic key repeats.
-    let legacy = save_with(
-        &db,
-        None,
-        "Despliegue",
-        "Netlify publica la web estática automáticamente",
-        None,
-    )
-    .await;
-    sqlx::query("UPDATE memories SET project_id = ?1, project_name = 'legacy', topic_key = 'deploy' WHERE id = ?2")
-        .bind(project.id)
-        .bind(legacy.id)
-        .execute(db.pool())
-        .await
-        .expect("attach");
-
-    let found = conflicts(&db, &project).await;
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].reason, ConflictReason::DivergentContent);
-    let kept = db
-        .resolve_conflict(found[0].a.id, found[0].b.id)
-        .await
-        .expect("same project id, different legacy name");
-    assert_eq!(kept.id, found[0].a.id);
-}
-
-#[tokio::test]
 async fn a_large_group_still_reports_opposite_rules() {
     let (db, project) = setup().await;
     for n in 0..41 {

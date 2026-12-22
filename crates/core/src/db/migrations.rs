@@ -18,7 +18,7 @@ pub const LEGACY_MIGRATIONS_TABLE: &str = "_sqlx_migrations";
 /// Highest schema version this binary knows. The prefix of every migration
 /// file is a timestamp, so the value fits in SQLite's INTEGER and gives a
 /// stable ordering without renaming files that sqlx already applied.
-pub const SCHEMA_VERSION: i64 = 20_261_221_000_000;
+pub const SCHEMA_VERSION: i64 = 20_261_222_000_000;
 
 pub struct Migration {
     pub version: i64,
@@ -88,6 +88,7 @@ embedded![
     (20_261_219_000_000, "20261219000000_drop_plan.sql"),
     (20_261_220_000_000, "20261220000000_drop_secrets.sql"),
     (20_261_221_000_000, "20261221000000_search_keys.sql"),
+    (20_261_222_000_000, "20261222000000_topic_per_project.sql"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +125,9 @@ pub struct MigrationReport {
     pub current: i64,
     pub applied: Vec<i64>,
     pub adopted: usize,
+    /// The schema moved while this run looked at it, also when another process
+    /// applied the migrations: connections opened before may hold the old one.
+    pub schema_changed: bool,
 }
 
 #[must_use]
@@ -540,6 +544,7 @@ pub async fn migrate(pool: &SqlitePool, target: Option<i64>) -> CoreResult<Migra
 
     Ok(MigrationReport {
         current: after.current(),
+        schema_changed: before.current() != after.current(),
         applied,
         adopted,
     })

@@ -14,7 +14,7 @@ use uuid::Uuid;
 pub struct KpiArgs {
     #[command(subcommand)]
     pub command: Option<KpiCommand>,
-    #[arg(help = "JSON output", long)]
+    #[arg(help = "JSON output", long, global = true)]
     pub json: bool,
     #[arg(help = "Name of the project to query", long, conflicts_with = "global")]
     pub project: Option<String>,
@@ -32,10 +32,7 @@ pub enum KpiCommand {
     #[command(
         about = "Whether each lesson works: sessions that saw it and where the error came back (30 days)"
     )]
-    Lessons {
-        #[arg(help = "JSON output", long)]
-        json: bool,
-    },
+    Lessons,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -284,7 +281,7 @@ async fn run_lessons(json: bool) -> CliResult<()> {
 async fn run_async(args: &KpiArgs) -> CliResult<()> {
     match args.command {
         Some(KpiCommand::Snapshot { existing_only }) => return run_snapshot(existing_only).await,
-        Some(KpiCommand::Lessons { json }) => return run_lessons(json).await,
+        Some(KpiCommand::Lessons) => return run_lessons(args.json).await,
         None => {}
     }
 

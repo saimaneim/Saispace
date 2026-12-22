@@ -126,6 +126,9 @@ struct MemoryView {
     links: Vec<LinkView>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     triggers: Vec<String>,
+    /// Temporary fact: past this moment it no longer holds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expires_at: Option<String>,
 }
 
 impl MemoryView {
@@ -142,6 +145,7 @@ impl MemoryView {
             archived_into: m.superseded_by.map(short_id),
             links: links.iter().map(LinkView::new).collect(),
             triggers: Vec::new(),
+            expires_at: None,
         }
     }
 }
@@ -225,6 +229,9 @@ struct ContextResponse {
     /// Lessons for the host the agent runs in (T3 Code, `OpenCode`…).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     environment: Vec<ContextItem>,
+    /// Lessons recalled again and again: avoid the mistake before it happens.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    recurring: Vec<ContextItem>,
     /// Temporary facts still valid (`expires_at`): respect them before acting.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     temporary: Vec<TemporaryItem>,
@@ -246,7 +253,7 @@ impl ContextResponse {
 
     /// Drops the least important items until the JSON fits in `max_bytes`:
     /// look-alike pairs, then recent titles, last session, pinned, temporary,
-    /// host lessons and finally preferences.
+    /// recurring mistakes, host lessons and finally preferences.
     fn fit(&mut self, max_bytes: usize) {
         while self.size() > max_bytes {
             self.truncated = true;
@@ -255,6 +262,7 @@ impl ContextResponse {
                 || self.last_session.take().is_some()
                 || self.pinned.pop().is_some()
                 || self.temporary.pop().is_some()
+                || self.recurring.pop().is_some()
                 || self.environment.pop().is_some()
                 || self.preferences.pop().is_some()
             {
@@ -410,6 +418,12 @@ impl SaiSpaceServer {
             Ok(memory) => memory,
             Err(err) => return format_error(&err),
         };
+        // Read before the rest of the call touches the row again.
+        let action = if saved.created_at == saved.updated_at {
+            ActionKind::Create
+        } else {
+            ActionKind::Update
+        };
         if let Some(pinned) = params.pinned {
             saved = match self.db.set_memory_pinned(saved.id, pinned).await {
                 Ok(memory) => memory,
@@ -427,7 +441,9 @@ impl SaiSpaceServer {
         if let Err(err) = self.db.set_memory_expiry(saved.id, expires_at).await {
             return format_error(&err);
         }
+        let mut unanchored = None;
         if let Some(files) = params.files.as_deref()
+            && !files.is_empty()
             && let Some(project_id) = saved.project_id
             && let Ok(Some(project)) = self.db.get_project(project_id).await
         {
@@ -435,6 +451,14 @@ impl SaiSpaceServer {
             // Anchoring is best effort: the memory is already saved and the
             // rest of the call (personal, expiry) must still apply.
             let _ = self.db.anchor_memory(saved.id, &root, files).await;
+            let anchored = self.db.memory_anchors(saved.id).await.unwrap_or_default();
+            if anchored.len() < files.len() {
+                unanchored = Some(format!(
+                    "{} of {} files anchored: pass paths of files that exist in the project's Git repository",
+                    anchored.len(),
+                    files.len()
+                ));
+            }
         }
         if params.personal == Some(true) {
             saved = match self
@@ -446,11 +470,6 @@ impl SaiSpaceServer {
                 Err(err) => return format_error(&err),
             };
         }
-        let action = if saved.created_at == saved.updated_at {
-            ActionKind::Create
-        } else {
-            ActionKind::Update
-        };
         self.record(RecordActivityInput {
             project_id,
             actor: self.actor(),
@@ -465,7 +484,7 @@ impl SaiSpaceServer {
             .similar_memories(&saved, 3)
             .await
             .unwrap_or_default();
-        let hint = save_hint(&saved, &similar);
+        let hint = unanchored.or_else(|| save_hint(&saved, &similar));
         let linked = self
             .db
             .memory_links(saved.id)
@@ -563,6 +582,11 @@ impl SaiSpaceServer {
                 .iter()
                 .map(|m| ContextItem::new(m, 400))
                 .collect(),
+            recurring: context
+                .recurring
+                .iter()
+                .map(|m| ContextItem::new(m, 400))
+                .collect(),
             temporary: context
                 .temporary
                 .iter()
@@ -609,6 +633,12 @@ impl SaiSpaceServer {
         self.touch_memories(&[memory.id]).await;
         let mut view = MemoryView::new(&memory, &links);
         view.triggers = self.db.memory_triggers(memory.id).await.unwrap_or_default();
+        view.expires_at = self
+            .db
+            .memory_expiry(memory.id)
+            .await
+            .unwrap_or_default()
+            .map(|at| at.to_rfc3339());
         format_success(&view)
     }
 

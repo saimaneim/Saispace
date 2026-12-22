@@ -161,6 +161,14 @@ impl LinkDef {
                 ));
             }
         };
+        if let Some(mode) = raw.mode.as_deref()
+            && !matches!(mode, "exact" | "subset")
+        {
+            return Err(RulesError::Invalid(
+                raw.id,
+                format!("mode must be exact or subset, found {mode}"),
+            ));
+        }
         let kind = raw.kind.to_ascii_lowercase();
         let link = Self {
             id: raw.id,
@@ -258,7 +266,7 @@ pub fn evaluate(root: &Path, links: &[LinkDef]) -> Vec<LinkFinding> {
         let result = match link.kind.as_str() {
             "value" => eval_value(root, link),
             "set" => eval_set(root, link),
-            _ => Ok(Vec::new()),
+            _ => Ok(eval_drift(root, link)),
         };
         match result {
             Ok(mut found) => findings.append(&mut found),
@@ -469,18 +477,18 @@ fn json_ws(bytes: &[u8], position: &mut usize) {
 
 fn json_string(bytes: &[u8], position: &mut usize) -> Result<String, String> {
     *position += 1;
-    let mut out = String::new();
+    let mut out = Vec::new();
     while let Some(byte) = bytes.get(*position) {
         *position += 1;
         match byte {
-            b'"' => return Ok(out),
+            b'"' => return Ok(String::from_utf8_lossy(&out).into_owned()),
             b'\\' => {
                 if let Some(next) = bytes.get(*position) {
                     *position += 1;
-                    out.push(*next as char);
+                    out.push(*next);
                 }
             }
-            other => out.push(*other as char),
+            other => out.push(*other),
         }
     }
     Err("unterminated string".to_string())
@@ -696,6 +704,32 @@ fn finding(link: &LinkDef, message: String, target: &str, at: usize, fixable: bo
     }
 }
 
+/// A drift link whose target was renamed, or that watches nothing, can never
+/// open a review: it looks in step forever.
+fn eval_drift(root: &Path, link: &LinkDef) -> Vec<LinkFinding> {
+    let target = link.target_path();
+    let mut found = Vec::new();
+    let missing = match fs::read_to_string(root.join(target)) {
+        Ok(text) => split_heading(&link.target)
+            .filter(|(_, heading)| section_range(&text, heading).is_none())
+            .map(|(_, heading)| format!("heading '{heading}' not found in {target}")),
+        Err(err) => Some(format!("cannot read target {target}: {err}")),
+    };
+    found.extend(missing.map(|message| finding(link, message, target, 1, false)));
+    for pattern in &link.watch {
+        if collect_files(root, pattern).is_empty() {
+            found.push(finding(
+                link,
+                format!("watch `{pattern}` matches no file"),
+                target,
+                1,
+                false,
+            ));
+        }
+    }
+    found
+}
+
 fn eval_value(root: &Path, link: &LinkDef) -> Result<Vec<LinkFinding>, String> {
     let source = read_ref(root, &link.source)?;
     if link.target.contains("::") {
@@ -710,7 +744,7 @@ fn eval_value(root: &Path, link: &LinkDef) -> Result<Vec<LinkFinding>, String> {
                 format!("{} is {left}, but {} is {right}", link.source, link.target),
                 link.target_path(),
                 1,
-                false,
+                link.autofix,
             )]
         });
     }
@@ -1119,10 +1153,13 @@ fn section_range(text: &str, heading: &str) -> Option<(usize, usize)> {
     let mut offset = 0;
     let mut level = 0;
     let mut start = None;
+    // `# install` inside a code block is a shell comment, not a heading.
+    let mut in_code = false;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim_start();
+        in_code ^= trimmed.starts_with("```");
         let hashes = trimmed.chars().take_while(|c| *c == '#').count();
-        if hashes > 0 && trimmed.chars().nth(hashes) == Some(' ') {
+        if !in_code && hashes > 0 && trimmed.chars().nth(hashes) == Some(' ') {
             let title = trimmed[hashes..].trim();
             if let Some(start) = start {
                 if hashes <= level {
@@ -1567,5 +1604,47 @@ mod tests {
             1
         );
         assert!(watchers(std::slice::from_ref(&def), "README.md").is_empty());
+    }
+
+    #[test]
+    fn a_shell_comment_does_not_end_a_section() {
+        let text = "## Commands\n\n```sh\n# install\nrun\n```\n\n- one\n\n## Next\n- two\n";
+        let (start, end) = section_range(text, "Commands").expect("section");
+        assert!(text[start..end].contains("- one"));
+        assert!(!text[start..end].contains("- two"));
+    }
+
+    #[test]
+    fn json_keys_with_accents_are_found() {
+        let text = "{\"descripción\": \"a\", \"versión\": \"1\"}";
+        let (start, end) = json_span(text, "versión").expect("valid").expect("found");
+        assert_eq!(&text[start..end], "\"1\"");
+    }
+
+    #[test]
+    fn a_drift_link_that_can_never_open_is_reported() {
+        let dir = tempfile::tempdir().expect("dir");
+        fs::create_dir_all(dir.path().join("src")).expect("dir");
+        fs::write(dir.path().join("src/a.rs"), "a").expect("write");
+        fs::write(dir.path().join("doc.md"), "# Guide\n").expect("write");
+        let link = |watch: &str, target: &str| LinkDef {
+            id: "l".to_string(),
+            kind: "drift".to_string(),
+            description: String::new(),
+            severity: Severity::Error,
+            source: String::new(),
+            target: target.to_string(),
+            autofix: false,
+            subset: false,
+            render: String::new(),
+            watch: vec![watch.to_string()],
+            prompt: "check".to_string(),
+        };
+        let count = |watch, target| evaluate(dir.path(), &[link(watch, target)]).len();
+        assert_eq!(count("src/**", "doc.md##Guide"), 0);
+        assert_eq!(count("src/a.rs", "doc.md"), 0);
+        assert_eq!(count("lib/**", "doc.md"), 1);
+        assert_eq!(count("src/**", "gone.md"), 1);
+        assert_eq!(count("src/**", "doc.md##Gone"), 1);
     }
 }

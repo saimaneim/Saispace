@@ -105,7 +105,7 @@ pub(crate) fn non_empty(value: Option<String>) -> Option<String> {
 }
 
 /// Scrubs, trims and caps `text` exactly as it will be stored.
-fn clean_text(text: &str, max_chars: usize) -> (String, usize) {
+pub(crate) fn clean_text(text: &str, max_chars: usize) -> (String, usize) {
     let (scrubbed, redactions) = scrub(text);
     let capped: String = scrubbed.trim().chars().take(max_chars).collect();
     (capped.trim().to_string(), redactions)
@@ -282,11 +282,11 @@ pub(crate) async fn open_read_only(path: &Path, tool: &str) -> CoreResult<Sqlite
 #[derive(sqlx::FromRow)]
 struct ExistingMemory {
     id: Uuid,
-    project_id: Option<Uuid>,
     kind: String,
     title: String,
     content: String,
     updated_at: DateTime<Utc>,
+    archived: bool,
 }
 
 /// Candidate triggers with the ones that carry a credential dropped: an
@@ -489,16 +489,25 @@ impl Db {
         }
 
         let existing: Option<ExistingMemory> = sqlx::query_as(
-            "SELECT id, project_id, kind, title, content, updated_at FROM memories
-             WHERE project_name = ?1 AND topic_key = ?2",
+            "SELECT id, kind, title, content, updated_at, superseded_by IS NOT NULL AS archived
+             FROM memories
+             WHERE topic_key = ?3
+               AND (project_id = ?1 OR (?1 IS NULL AND project_id IS NULL AND project_name = ?2))
+             ORDER BY archived LIMIT 1",
         )
+        .bind(project_id)
         .bind(&project_name)
         .bind(&topic_key)
         .fetch_optional(self.pool())
         .await?;
         if let Some(existing) = existing {
-            if existing.project_id == project_id
-                && existing.kind == kind_name(candidate.kind)
+            // Merged or replaced here since: importing it again would bring the
+            // duplicate back.
+            if existing.archived {
+                report.omitted += 1;
+                return Ok(());
+            }
+            if existing.kind == kind_name(candidate.kind)
                 && existing.title == title
                 && existing.content == content
             {

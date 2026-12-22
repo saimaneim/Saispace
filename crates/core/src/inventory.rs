@@ -60,7 +60,7 @@ fn display(path: &Path) -> String {
 
 fn read_json(path: &Path, warnings: &mut Vec<String>) -> Option<Value> {
     let text = std::fs::read_to_string(path).ok()?;
-    let cleaned = strip_json_comments(&text);
+    let cleaned = crate::mcp_clients::strip_jsonc(&text);
     match serde_json::from_str(&cleaned) {
         Ok(value) => Some(value),
         Err(e) => {
@@ -68,51 +68,6 @@ fn read_json(path: &Path, warnings: &mut Vec<String>) -> Option<Value> {
             None
         }
     }
-}
-
-fn strip_json_comments(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    let mut in_string = false;
-    while let Some(c) = chars.next() {
-        if in_string {
-            out.push(c);
-            if c == '\\' {
-                if let Some(next) = chars.next() {
-                    out.push(next);
-                }
-            } else if c == '"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match (c, chars.peek()) {
-            ('"', _) => {
-                in_string = true;
-                out.push(c);
-            }
-            ('/', Some('/')) => {
-                for skipped in chars.by_ref() {
-                    if skipped == '\n' {
-                        out.push('\n');
-                        break;
-                    }
-                }
-            }
-            ('/', Some('*')) => {
-                chars.next();
-                let mut prev = ' ';
-                for skipped in chars.by_ref() {
-                    if prev == '*' && skipped == '/' {
-                        break;
-                    }
-                    prev = skipped;
-                }
-            }
-            _ => out.push(c),
-        }
-    }
-    out
 }
 
 fn push_instruction(inv: &mut AiInventory, tool: &str, path: &Path) {
@@ -177,7 +132,13 @@ fn scan_skills(inv: &mut AiInventory, source: &str, dir: &Path) {
     inv.skills.extend(found);
 }
 
+/// What the server runs, without the credentials some configs pass as
+/// arguments or in the URL.
 fn server_target(config: &Value) -> String {
+    crate::secret_scrub::scrub(&raw_server_target(config)).0
+}
+
+fn raw_server_target(config: &Value) -> String {
     if let Some(url) = config.get("url").and_then(Value::as_str) {
         return match url.split_once('?') {
             Some((base, _)) => format!("{base}?…"),
@@ -324,7 +285,7 @@ fn scan_claude(inv: &mut AiInventory, home: &Path) {
                         inv.hooks.push(HookEntry {
                             tool: "Claude".to_string(),
                             event: event.clone(),
-                            command: command.to_string(),
+                            command: crate::secret_scrub::scrub(command).0,
                         });
                     }
                 }

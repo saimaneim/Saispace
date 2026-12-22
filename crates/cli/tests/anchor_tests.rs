@@ -911,7 +911,7 @@ fn anchor_add_replace_rejects_a_retargeted_symlink() {
 }
 
 #[test]
-fn a_rejected_supersede_keeps_the_committed_saves_anchors() {
+fn a_rejected_supersede_changes_nothing() {
     let sb = Sandbox::new("supersede-anchors");
     fs::write(sb.repo().join("a.rs"), "fn a() {}\n").expect("write");
     fs::write(sb.repo().join("b.rs"), "fn b() {}\n").expect("write");
@@ -933,7 +933,7 @@ fn a_rejected_supersede_keeps_the_committed_saves_anchors() {
     let old = runtime.block_on(latest_memory(&sb.db()));
 
     // A topic row anchored to a.rs, then an update anchored to b.rs whose
-    // supersede fails: the committed content keeps matching anchors.
+    // supersede is refused: neither the content nor its anchors change.
     assert_ok(&sb.sai(&[
         "memory",
         "save",
@@ -966,8 +966,8 @@ fn a_rejected_supersede_keeps_the_committed_saves_anchors() {
     let anchors = runtime.block_on(latest_memory_anchors(&sb.db()));
     assert_eq!(
         anchors,
-        vec!["b.rs".to_string()],
-        "the committed update keeps anchors for its content"
+        vec!["a.rs".to_string()],
+        "a refused save leaves the memory as it was"
     );
 }
 

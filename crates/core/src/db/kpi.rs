@@ -696,7 +696,7 @@ impl Db {
             r"
             SELECT
                 project_id,
-                COALESCE(NULLIF(TRIM(actor_name), ''), 'agente') AS actor_name,
+                COALESCE(NULLIF(TRIM(actor_name), ''), 'agent') AS actor_name,
                 action,
                 entity,
                 created_at

@@ -47,7 +47,7 @@ pub fn targets(home: &Path) -> Vec<Target> {
     let xdg = env_dir("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
     let codex = env_dir("CODEX_HOME").unwrap_or_else(|| home.join(".codex"));
     let hermes = env_dir("HERMES_HOME").unwrap_or_else(|| home.join(".hermes"));
-    let kiro = home.join(".kiro");
+    let kiro = env_dir("KIRO_HOME").unwrap_or_else(|| home.join(".kiro"));
     vec![
         Target {
             name: "Claude Code",

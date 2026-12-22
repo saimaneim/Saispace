@@ -14,6 +14,7 @@ name = "sai"
 path = "src/main.rs"
 
 [dependencies]
+toml = "1.2"
 saispace-core = { path = "../core", version = "0.5.0" } # x-release-please-version
 saispace-mcp = { path = "../mcp", version = "0.5.0" } # x-release-please-version
 saispace-rules = { path = "../rules", version = "0.5.0" } # x-release-please-version
@@ -30,7 +31,6 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 sqlx = { workspace = true }
-toml = "1.2"
 
 [lints]
 workspace = true

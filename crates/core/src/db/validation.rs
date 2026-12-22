@@ -20,6 +20,12 @@ pub fn limited_text(field: &str, value: &str) -> CoreResult<String> {
     Ok(trimmed)
 }
 
+/// A title takes one line in every listing and index: line breaks and runs of
+/// spaces become one space.
+pub fn one_line(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub fn text_with_limit(field: &str, value: &str, max_chars: usize) -> CoreResult<String> {
     let trimmed = required_text(field, value)?;
     if trimmed.chars().count() > max_chars {

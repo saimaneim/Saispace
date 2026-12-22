@@ -9,7 +9,8 @@ use chrono::Utc;
 use uuid::Uuid;
 
 impl Db {
-    /// Replaces a memory's triggers. An empty list clears them.
+    /// Replaces a memory's triggers. An empty list clears them. A different
+    /// list counts as an edit, so `sai sync` carries it to other machines.
     ///
     /// # Errors
     ///
@@ -23,7 +24,19 @@ impl Db {
         let patterns = normalize_triggers(triggers).map_err(CoreError::Validation)?;
         self.get_memory(memory_id).await?;
         let now = Utc::now();
+        let mut stored = self.memory_triggers(memory_id).await?;
+        let mut wanted = patterns.clone();
+        stored.sort_unstable();
+        wanted.sort_unstable();
+        if stored == wanted {
+            return Ok(patterns);
+        }
         let mut tx = self.pool.begin().await?;
+        sqlx::query("UPDATE memories SET updated_at = ?2 WHERE id = ?1")
+            .bind(memory_id)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM memory_triggers WHERE memory_id = ?1")
             .bind(memory_id)
             .execute(&mut *tx)
@@ -207,6 +220,7 @@ impl Db {
         context.preferences.retain(|m| !shown(m));
         context.pinned.retain(|m| !shown(m));
         context.memories.retain(|m| !shown(m));
+        context.recurring.retain(|m| !shown(m));
         context.environment = env;
         Ok(())
     }

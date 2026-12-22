@@ -124,10 +124,14 @@ pub async fn run(
         .iter()
         .filter(|m| !applied.contains(&m.version))
         .count();
+    let newest_known = crate::db::migrations::SCHEMA_VERSION;
+    let ahead = applied.iter().any(|version| *version > newest_known);
     checks.push(check(
         "migrations",
-        pending == 0,
-        if pending == 0 {
+        pending == 0 && !ahead,
+        if ahead {
+            "written by a newer saispace: run sai upgrade".to_string()
+        } else if pending == 0 {
             "up to date".to_string()
         } else {
             format!("{pending} pending: applied on next open by sai or the app")
@@ -200,10 +204,15 @@ async fn conflicts_check(db: &Db, project_id: Option<uuid::Uuid>) -> Check {
         Ok(found) => check(
             "memory conflicts",
             true,
-            format!(
-                "{} pairs contradict each other: review them with sai memory tidy",
-                found.len()
-            ),
+            match found.len() {
+                1 => "1 pair contradicts itself: review it with sai memory tidy".to_string(),
+                MAX_CONFLICTS_COUNTED => format!(
+                    "{MAX_CONFLICTS_COUNTED} or more pairs contradict each other: review them with sai memory tidy"
+                ),
+                pairs => {
+                    format!("{pairs} pairs contradict each other: review them with sai memory tidy")
+                }
+            },
         ),
         Err(err) => check("memory conflicts", false, err.to_string()),
     }
@@ -229,9 +238,11 @@ fn integration_checks(home: &Path) -> Vec<Check> {
             "Claude Code",
             "claude",
             claude.clone(),
-            contains(&claude.join("settings.json"), "sai memory context")
-                && (contains(&home.join(".claude.json"), mcp)
-                    || contains(&claude.join(".claude.json"), mcp)),
+            // The plugin brings its own hooks and MCP server.
+            contains(&claude.join("settings.json"), "\"saispace@")
+                || (contains(&claude.join("settings.json"), "sai memory context")
+                    && (contains(&home.join(".claude.json"), mcp)
+                        || contains(&claude.join(".claude.json"), mcp))),
         ),
         (
             "OpenCode",

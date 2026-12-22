@@ -7,20 +7,22 @@ use uuid::Uuid;
 
 struct TopicRow {
     id: Uuid,
-    project_name: String,
+    /// Project id or, for an unregistered project, its name: the topic scope.
+    owner: String,
     current: String,
     target: String,
 }
 
 impl Db {
-    /// Id of the memory that already owns `topic_key` in `project_name`.
+    /// Id of the live memory that owns `topic_key` in a project, or among the
+    /// global memories when `project_id` is `None`.
     ///
     /// # Errors
     ///
     /// Returns an error if the lookup fails.
     pub async fn memory_id_for_topic(
         &self,
-        project_name: &str,
+        project_id: Option<Uuid>,
         topic_key: &str,
     ) -> CoreResult<Option<Uuid>> {
         if topic_key.is_empty() {
@@ -28,9 +30,11 @@ impl Db {
         }
         Ok(
             sqlx::query_scalar(
-                "SELECT id FROM memories WHERE project_name = ?1 AND topic_key = ?2",
+                "SELECT id FROM memories
+                 WHERE topic_key = ?2 AND superseded_by IS NULL
+                   AND (project_id = ?1 OR (?1 IS NULL AND project_id IS NULL AND project_name = ''))",
             )
-            .bind(project_name)
+            .bind(project_id)
             .bind(topic_key)
             .fetch_optional(&self.pool)
             .await?,
@@ -50,19 +54,20 @@ impl Db {
     ///
     /// Returns an error if the memories cannot be read or rewritten.
     pub async fn normalize_existing_topic_keys(&self) -> CoreResult<usize> {
-        let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
-            "SELECT id, project_name, topic_key FROM memories WHERE topic_key <> ''",
+        let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(
+            "SELECT id, IIF(project_id IS NULL, 'name:' || project_name, hex(project_id)), project_name, topic_key
+             FROM memories WHERE topic_key <> '' AND superseded_by IS NULL",
         )
         .fetch_all(&self.pool)
         .await?;
 
         let entries: Vec<TopicRow> = rows
             .into_iter()
-            .map(|(id, project_name, current)| {
+            .map(|(id, owner, project_name, current)| {
                 let target = normalize_topic_key(&current, &project_name);
                 TopicRow {
                     id,
-                    project_name,
+                    owner,
                     current,
                     target,
                 }
@@ -76,7 +81,7 @@ impl Db {
         for entry in &entries {
             if !entry.target.is_empty() {
                 *claims
-                    .entry((entry.project_name.as_str(), entry.target.as_str()))
+                    .entry((entry.owner.as_str(), entry.target.as_str()))
                     .or_insert(0) += 1;
             }
         }
@@ -89,7 +94,7 @@ impl Db {
                 }
                 entry.target.is_empty()
                     || claims
-                        .get(&(entry.project_name.as_str(), entry.target.as_str()))
+                        .get(&(entry.owner.as_str(), entry.target.as_str()))
                         .is_some_and(|n| *n == 1)
             })
             .map(|entry| (entry.id, entry.target.as_str()))

@@ -63,6 +63,24 @@ pub struct Finding {
     pub file: String,
     pub line: Option<u64>,
     pub excerpt: String,
+    #[serde(skip)]
+    body: String,
+}
+
+impl Finding {
+    fn location(&self) -> Option<String> {
+        if self.file.is_empty() {
+            return None;
+        }
+        Some(match self.line {
+            Some(line) => format!("{}:{line}", self.file),
+            None => self.file.clone(),
+        })
+    }
+
+    fn has_draft(&self) -> bool {
+        self.rung.starts_with('1') || self.rung.starts_with('2')
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -73,6 +91,11 @@ struct Comment {
     path: Option<String>,
     #[serde(default)]
     line: Option<u64>,
+    /// Where the comment was written, kept when a later push outdated `line`.
+    #[serde(default)]
+    original_line: Option<u64>,
+    #[serde(default)]
+    in_reply_to_id: Option<u64>,
     #[serde(default)]
     user: User,
 }
@@ -92,21 +115,16 @@ pub fn run(command: &LearnCommand) -> CliResult<ExitCode> {
 fn pr(args: &PrArgs) -> CliResult<ExitCode> {
     let root = saispace_rules::find_root(&std::env::current_dir()?);
     let repo = repository(&root)?;
-    let mut comments = fetch(
-        &repo,
-        &format!("repos/{repo}/pulls/{}/comments", args.number),
-    )?;
-    comments.extend(fetch(
-        &repo,
-        &format!("repos/{repo}/issues/{}/comments", args.number),
-    )?);
-    comments.extend(fetch(
-        &repo,
-        &format!("repos/{repo}/pulls/{}/reviews", args.number),
-    )?);
-    comments.retain(|comment| !comment.body.trim().is_empty());
-
-    comments.retain(|comment| is_actionable(&comment.body));
+    let mut comments = fetch(&format!("repos/{repo}/pulls/{}/comments", args.number))?;
+    comments.extend(fetch(&format!(
+        "repos/{repo}/issues/{}/comments",
+        args.number
+    ))?);
+    comments.extend(fetch(&format!(
+        "repos/{repo}/pulls/{}/reviews",
+        args.number
+    ))?);
+    comments.retain(is_finding);
     let findings: Vec<Finding> = comments.iter().map(classify).collect();
     let mut by_rung: BTreeMap<&'static str, usize> = BTreeMap::new();
     let mut categories: BTreeMap<String, usize> = BTreeMap::new();
@@ -138,11 +156,7 @@ fn pr(args: &PrArgs) -> CliResult<ExitCode> {
                 .count()
         );
         for finding in &findings {
-            let location = if finding.file.is_empty() {
-                String::from("-")
-            } else {
-                format!("{}:{}", finding.file, finding.line.unwrap_or_default())
-            };
+            let location = finding.location().unwrap_or_else(|| "-".to_string());
             crate::out!(
                 "  {}  {:<18} {:<28} {}",
                 finding.rung,
@@ -171,14 +185,14 @@ fn repository(root: &Path) -> CliResult<String> {
         })?;
     if !output.status.success() {
         return Err(CliError::Usage(format!(
-            "gh is not authenticated: {}",
+            "gh cannot read this repository: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         )));
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-fn fetch(repo: &str, endpoint: &str) -> CliResult<Vec<Comment>> {
+fn fetch(endpoint: &str) -> CliResult<Vec<Comment>> {
     let output = Command::new("gh")
         .args(["api", "--paginate", endpoint])
         .output()
@@ -190,7 +204,6 @@ fn fetch(repo: &str, endpoint: &str) -> CliResult<Vec<Comment>> {
         )));
     }
     let text = String::from_utf8_lossy(&output.stdout);
-    let _ = repo;
     parse_pages(&text).map_err(CliError::Usage)
 }
 
@@ -255,7 +268,9 @@ fn classify(comment: &Comment) -> Finding {
             "style",
             "naming",
             "convention",
-            "any",
+            ": any",
+            "as any",
+            "`any`",
             "raw color",
             "regex",
             "duplicate",
@@ -290,17 +305,38 @@ fn classify(comment: &Comment) -> Finding {
             comment.user.login.clone()
         },
         file: comment.path.clone().unwrap_or_default(),
-        line: comment.line,
+        line: comment.line.or(comment.original_line),
         excerpt: excerpt(body),
+        body: detail(body),
     }
 }
 
 fn contains_any(text: &str, needles: &[&str]) -> bool {
-    needles.iter().any(|needle| text.contains(needle))
+    needles.iter().any(|needle| contains_word(text, needle))
 }
 
-/// Approval-only bodies and bot summaries are not findings: saving them would
-/// turn "LGTM" into an architecture convention.
+/// `needle` as a word of its own, also inflected ("tests", "duplicated"):
+/// "race" is not in "trace", nor "test" in "latest".
+fn contains_word(text: &str, needle: &str) -> bool {
+    let is_word = |c: char| c.is_alphanumeric();
+    text.match_indices(needle).any(|(at, _)| {
+        let starts = !needle.starts_with(is_word) || !text[..at].ends_with(is_word);
+        let rest = &text[at + needle.len()..];
+        let tail = &rest[..rest.find(|c| !is_word(c)).unwrap_or(rest.len())];
+        starts
+            && (!needle.ends_with(is_word) || matches!(tail, "" | "s" | "d" | "ed" | "es" | "ing"))
+    })
+}
+
+/// A review thread's opening comment. Replies ("Fixed in abc123") and a bot's
+/// walkthrough, which is not tied to a file, say nothing new.
+fn is_finding(comment: &Comment) -> bool {
+    comment.in_reply_to_id.is_none()
+        && (comment.path.is_some() || !is_bot(&comment.user.login))
+        && is_actionable(&comment.body)
+}
+
+/// Approval-only bodies are not findings: saving them would turn "LGTM" into an architecture convention.
 fn is_actionable(body: &str) -> bool {
     const APPROVAL: [&str; 8] = [
         "lgtm",
@@ -353,13 +389,56 @@ fn is_bot(login: &str) -> bool {
     login.contains("coderabbit") || login.ends_with("[bot]")
 }
 
+/// Lines of prose: no markup, no code blocks, no collapsed sections, and no
+/// severity row (`_⚠️ Potential issue_ | _🟠 Major_`, or the same with icons),
+/// which every comment of a review bot starts with.
+fn prose(body: &str) -> Vec<String> {
+    let text = strip_html_comments(body);
+    let mut lines = Vec::new();
+    let mut in_code = false;
+    let mut collapsed = 0_usize;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            continue;
+        }
+        let closes = line.matches("</details>").count();
+        collapsed += line.matches("<details").count();
+        let hidden = collapsed > 0;
+        collapsed = collapsed.saturating_sub(closes);
+        let badge = (line.starts_with('_') && line.ends_with('_'))
+            || line.contains("<picture")
+            || line.contains("<img");
+        if hidden || badge || line.is_empty() || line.starts_with(['#', '>', '<']) {
+            continue;
+        }
+        lines.push(line.to_string());
+    }
+    lines
+}
+
 fn excerpt(body: &str) -> String {
-    body.lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty() && !line.starts_with("<!--") && !line.starts_with('#'))
-        .unwrap_or_default()
+    let lines = prose(body);
+    // A bold sentence is the finding itself; labels (`**CWE:** …`) may precede it.
+    lines
+        .iter()
+        .find(|line| line.starts_with("**") && line.ends_with(".**"))
+        .or_else(|| lines.first())
+        .map_or_else(String::new, |line| {
+            line.replace("**", "").chars().take(80).collect()
+        })
+}
+
+/// Enough of the comment to act on it later without opening the PR.
+fn detail(body: &str) -> String {
+    prose(body)
+        .join("\n")
+        .replace("**", "")
         .chars()
-        .take(80)
+        .take(600)
         .collect()
 }
 
@@ -376,25 +455,27 @@ fn save(
         dir.join("report.json"),
         serde_json::to_string_pretty(findings)?,
     )?;
+    let mut drafts = 0;
     for (index, finding) in findings.iter().enumerate() {
         match finding.rung {
-            rung if rung.starts_with('1') || rung.starts_with('2') => {
+            rung if finding.has_draft() => {
                 let slug = format!("pr{}-{}-{index}", args.number, finding.category);
                 let path = dir.join(format!("{slug}.toml"));
                 let scaffold = if rung.starts_with('1') {
                     format!(
-                        "# draft from PR #{n}: link two files that drift\nid = \"{slug}\"\nkind = \"value\"\nsource = \"TODO::path\"\ntarget = \"TODO::path\"\ndescription = \"{excerpt}\"\n",
+                        "# draft from PR #{n}: link two files that drift\nid = \"{slug}\"\nkind = \"value\"\nsource = \"TODO::path\"\ntarget = \"TODO::path\"\ndescription = {excerpt}\n",
                         n = args.number,
-                        excerpt = finding.excerpt.replace('"', "'")
+                        excerpt = toml::Value::from(finding.excerpt.as_str())
                     )
                 } else {
                     format!(
-                        "# draft from PR #{n}: describe the repeated pattern\nid = \"{slug}\"\ndescription = \"{excerpt}\"\nseverity = \"warn\"\nfiles = [\"**/*\"]\n\n[check]\nkind = \"forbid\"\npattern = 'TODO'\n",
+                        "# draft from PR #{n}: describe the repeated pattern\nid = \"{slug}\"\ndescription = {excerpt}\nseverity = \"warn\"\nfiles = [\"**/*\"]\n\n[check]\nkind = \"forbid\"\npattern = 'TODO'\n",
                         n = args.number,
-                        excerpt = finding.excerpt.replace('"', "'")
+                        excerpt = toml::Value::from(finding.excerpt.as_str())
                     )
                 };
                 fs::write(&path, scaffold)?;
+                drafts += 1;
             }
             _ => {}
         }
@@ -426,8 +507,8 @@ fn save(
         return Ok(());
     }
     crate::out!(
-        "saved {} draft(s) in {} · {} memory(ies) · {} promoted · event recorded for `sai kpi`",
-        promoted,
+        "saved {} drafts in {} · {} memories · {} promoted · event recorded for `sai kpi`",
+        drafts,
         dir.strip_prefix(root).unwrap_or(&dir).display(),
         memories,
         promoted
@@ -435,26 +516,16 @@ fn save(
     Ok(())
 }
 
-/// A stable topic per finding, so two unrelated conventions in the same
-/// category do not overwrite each other.
+/// A stable topic per finding, from its text: the line is missing on outdated
+/// comments and moves with every push, and a long path would be cut off with
+/// whatever follows it.
 fn topic_key(finding: &Finding) -> String {
-    let mut slug = format!(
-        "{}-{}",
-        finding
-            .file
-            .trim_start_matches('/')
-            .replace(['/', '.'], "-"),
-        finding.line.unwrap_or(0)
-    );
-    if finding.file.is_empty() {
-        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-        for byte in finding.excerpt.as_bytes() {
-            hash ^= u64::from(*byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-        slug = format!("{hash:08x}");
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in finding.file.bytes().chain(finding.body.bytes()) {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    format!("review/{}/{}", finding.category, slug.trim_matches('-'))
+    format!("review/{}/{hash:016x}", finding.category)
 }
 
 /// Rung 4 findings are conventions no link, check or test can hold: they are
@@ -478,19 +549,21 @@ fn persist_memories(number: u64, findings: &[Finding]) -> CliResult<usize> {
         };
         let mut saved = 0;
         for finding in selected {
-            let location = if finding.file.is_empty() {
-                "a review comment".to_string()
-            } else {
-                format!("{}:{}", finding.file, finding.line.unwrap_or_default())
-            };
+            let location = finding
+                .location()
+                .unwrap_or_else(|| "a review comment".to_string());
             db.save_memory(SaveMemoryInput {
                 project_id: Some(project.id),
                 project_name: Some(project.name.clone()),
                 kind: MemoryKind::Pattern,
-                title: format!("PR #{number} review: {}", finding.category),
+                title: if finding.excerpt.is_empty() {
+                    format!("PR #{number} review: {}", finding.category)
+                } else {
+                    finding.excerpt.clone()
+                },
                 content: format!(
                     "{}\n\nFrom the review of PR #{number} by {} at {location}.",
-                    finding.excerpt, finding.author
+                    finding.body, finding.author
                 ),
                 topic_key: Some(topic_key(finding)),
             })
@@ -510,6 +583,8 @@ mod tests {
             body: body.to_string(),
             path: Some(path.to_string()),
             line: Some(10),
+            original_line: None,
+            in_reply_to_id: None,
             user: User {
                 login: "coderabbitai[bot]".to_string(),
             },
@@ -553,6 +628,62 @@ mod tests {
             "Thanks for the update. This panics on an empty list."
         ));
         assert!(!is_actionable("Thanks for the update."));
+    }
+
+    #[test]
+    fn classifies_on_whole_words() {
+        for body in [
+            "The latest conversion keeps many traces",
+            "This anyhow error bubbles up to the caller",
+        ] {
+            assert_eq!(
+                classify(&comment(body, "src/x.rs")).rung,
+                "4 memory",
+                "{body}"
+            );
+        }
+        assert_eq!(
+            classify(&comment("Duplicated branches", "src/x.rs")).rung,
+            "2 check"
+        );
+    }
+
+    #[test]
+    fn a_bot_comment_keeps_its_finding_not_its_badge() {
+        let body = "_⚠️ Potential issue_ | _🟠 Major_\n\n<details>\n<summary>Script</summary>\nrg foo\n</details>\n\n**Close the pool on `C:\\tmp`.**\n\nThe handle leaks.\n\n```diff\n-a\n+b\n```\n";
+        let finding = classify(&comment(body, "src/x.rs"));
+        assert_eq!(finding.excerpt, "Close the pool on `C:\\tmp`.");
+        assert_eq!(
+            finding.body,
+            "Close the pool on `C:\\tmp`.\nThe handle leaks."
+        );
+    }
+
+    #[test]
+    fn the_bold_sentence_wins_over_icons_and_labels() {
+        let body = "**<picture><img src=\"x.svg\"></picture> Major** · **Security**\n\n**Exposure**\n\n**CWE:** CWE-1\n\n**The save leaves the note public.**\n\nDetails.";
+        assert_eq!(excerpt(body), "The save leaves the note public.");
+    }
+
+    #[test]
+    fn replies_and_bot_walkthroughs_are_not_findings() {
+        let opening = comment("This leaks the handle", "src/x.rs");
+        assert!(is_finding(&opening));
+        let mut reply = comment("Fixed in abc1234, the handle is closed now", "src/x.rs");
+        reply.in_reply_to_id = Some(1);
+        assert!(!is_finding(&reply));
+        let mut walkthrough = comment("## Walkthrough\nThis PR changes many files", "");
+        walkthrough.path = None;
+        assert!(!is_finding(&walkthrough));
+    }
+
+    #[test]
+    fn outdated_comments_of_a_file_keep_their_own_topic() {
+        let mut first = comment("The module should own the retry policy", "src/x.rs");
+        let mut second = comment("The caller should own the timeout", "src/x.rs");
+        first.line = None;
+        second.line = None;
+        assert_ne!(topic_key(&classify(&first)), topic_key(&classify(&second)));
     }
 
     #[test]

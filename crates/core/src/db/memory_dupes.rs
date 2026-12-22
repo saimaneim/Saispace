@@ -1,7 +1,7 @@
 use crate::db::Db;
 use crate::db::memory::{
     BORDERLINE_TITLE_SIMILARITY, MEMORY_COLUMNS, MIN_CONTENT_OVERLAP, MIN_SHARED_CONTENT_WORDS,
-    MIN_SHARED_CONTENT_WORDS_WEAK_TITLE, MIN_TITLE_SIMILARITY, WEAK_TITLE_SIMILARITY,
+    MIN_SHARED_CONTENT_WORDS_WEAK_TITLE, MIN_TITLE_SIMILARITY, NOT_EXPIRED, WEAK_TITLE_SIMILARITY,
     memory_tokens, title_words,
 };
 use crate::error::CoreResult;
@@ -336,7 +336,7 @@ impl Db {
             MemoryScope::GlobalOnly => (1, None),
             MemoryScope::Project(id) => (2, Some(id)),
         };
-        let rows = sqlx::query_as::<_, DupeHeaderRow>(
+        let sql = format!(
             r"
             SELECT id,
                    project_id,
@@ -345,20 +345,21 @@ impl Db {
                    created_at,
                    updated_at
             FROM memories
-            WHERE superseded_by IS NULL
+            WHERE superseded_by IS NULL AND {NOT_EXPIRED}
               AND kind <> 'session_summary'
               AND (?1 = 0
                    OR (project_id IS NULL AND project_name = '')
                    OR (?1 = 2 AND project_id = ?2))
             ORDER BY updated_at DESC, created_at DESC, id DESC
             LIMIT ?3
-            ",
-        )
-        .bind(mode)
-        .bind(project_id)
-        .bind(i64::try_from(max_rows).unwrap_or(i64::MAX))
-        .fetch_all(&self.pool)
-        .await?;
+            "
+        );
+        let rows = sqlx::query_as::<_, DupeHeaderRow>(sqlx::AssertSqlSafe(sql))
+            .bind(mode)
+            .bind(project_id)
+            .bind(i64::try_from(max_rows).unwrap_or(i64::MAX))
+            .fetch_all(&self.pool)
+            .await?;
         Ok(rows)
     }
 

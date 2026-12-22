@@ -41,6 +41,94 @@ fn json_entry(client: Client, command: &str) -> Value {
     entry
 }
 
+/// `entry` on top of what the client's file already holds, so a setting the
+/// user or the client added (`disabled`, `alwaysAllow`, another variable)
+/// survives an update.
+fn merged_json_entry(current: Option<&Value>, entry: Value) -> Value {
+    let (Some(Value::Object(current)), Value::Object(ours)) = (current, &entry) else {
+        return entry;
+    };
+    let mut merged = current.clone();
+    for (key, value) in ours {
+        match (merged.get_mut(key), value) {
+            (Some(Value::Object(kept)), Value::Object(new)) => {
+                kept.extend(new.clone());
+            }
+            _ => {
+                merged.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    Value::Object(merged)
+}
+
+/// The saispace table of a Codex config, when there is one.
+fn toml_entry(path: &Path, text: &str) -> CliResult<Option<toml::Table>> {
+    let root: toml::Table = text
+        .parse()
+        .map_err(|err| CliError::Usage(format!("{} is not valid TOML: {err}", path.display())))?;
+    Ok(root
+        .get("mcp_servers")
+        .and_then(|servers| servers.get(SERVER))
+        .and_then(toml::Value::as_table)
+        .cloned())
+}
+
+fn toml_env(entry: &toml::Table) -> toml::Table {
+    entry
+        .get("env")
+        .and_then(toml::Value::as_table)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn toml_is_current(entry: &toml::Table, client: Client, command: &str) -> bool {
+    entry.get("command").and_then(toml::Value::as_str) == Some(command)
+        && toml_env(entry)
+            .get("SAISPACE_AGENT_NAME")
+            .and_then(toml::Value::as_str)
+            == Some(client.agent_name())
+}
+
+/// [`toml_block`] with everything else the current table holds: timeouts,
+/// extra variables and the per-tool approvals Codex writes itself.
+fn merged_toml_block(entry: &toml::Table, client: Client, command: &str) -> String {
+    let mut env = toml_env(entry);
+    env.insert(
+        "SAISPACE_AGENT_NAME".to_string(),
+        toml::Value::from(client.agent_name()),
+    );
+    let mut block = format!(
+        "[mcp_servers.{SERVER}]\ncommand = {}\nargs = []\nenv = {}\n",
+        toml::Value::from(command),
+        toml::Value::Table(env)
+    );
+    let mut tables = toml::Table::new();
+    for (key, value) in entry {
+        match value {
+            _ if ["command", "args", "env"].contains(&key.as_str()) => {}
+            toml::Value::Table(_) => {
+                tables.insert(key.clone(), value.clone());
+            }
+            _ => {
+                let mut line = toml::Table::new();
+                line.insert(key.clone(), value.clone());
+                block.push_str(&toml::to_string(&line).unwrap_or_default());
+            }
+        }
+    }
+    if !tables.is_empty() {
+        let nest = |key: &str, table: toml::Table| {
+            toml::Table::from_iter([(key.to_string(), toml::Value::Table(table))])
+        };
+        block.push('\n');
+        block.push_str(
+            &toml::to_string(&nest("mcp_servers", nest(SERVER, tables))).unwrap_or_default(),
+        );
+    }
+    block
+}
+
 fn toml_block(client: Client, command: &str) -> String {
     let quoted = |s: &str| serde_json::to_string(s).unwrap_or_default();
     format!(
@@ -191,16 +279,28 @@ fn servers_object<'a>(
         .ok_or_else(|| format!("«{last}» is not an object"))
 }
 
+/// `[mcp_servers.saispace]` or a subtable, also quoted or with a comment.
+fn is_our_toml_header(line: &str) -> bool {
+    let Some(path) = line
+        .strip_prefix('[')
+        .and_then(|rest| rest.split(']').next())
+    else {
+        return false;
+    };
+    let mut keys = path
+        .split('.')
+        .map(|key| key.trim().trim_matches(['"', '\'']));
+    keys.next() == Some("mcp_servers") && keys.next() == Some(SERVER)
+}
+
 /// `text` without the `[mcp_servers.saispace]` table (and its subtables).
 fn without_toml_block(text: &str) -> String {
-    let header = format!("[mcp_servers.{SERVER}]");
-    let sub = format!("[mcp_servers.{SERVER}.");
     let mut out = String::new();
     let mut skipping = false;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim();
         if trimmed.starts_with('[') {
-            skipping = trimmed == header || trimmed.starts_with(&sub);
+            skipping = is_our_toml_header(trimmed);
         }
         if !skipping {
             out.push_str(line);
@@ -248,15 +348,22 @@ pub(crate) fn plan_install(client: Client, path: &Path, command: &str) -> CliRes
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
                 Err(err) => return Err(err.into()),
             };
+            let entry = toml_entry(path, &current)?;
+            if entry
+                .as_ref()
+                .is_some_and(|entry| toml_is_current(entry, client, command))
+            {
+                return Ok(Vec::new());
+            }
             let stripped = without_toml_block(&current);
             let mut next = stripped.trim_end().to_string();
             if !next.is_empty() {
                 next.push_str("\n\n");
             }
-            next.push_str(&toml_block(client, command));
-            if next == current {
-                return Ok(Vec::new());
-            }
+            next.push_str(&entry.map_or_else(
+                || toml_block(client, command),
+                |entry| merged_toml_block(&entry, client, command),
+            ));
             let verb = if stripped == current {
                 "adds"
             } else {
@@ -298,11 +405,11 @@ pub(crate) fn plan_install(client: Client, path: &Path, command: &str) -> CliRes
         }
         ConfigFormat::Json => {
             let mut root = read_settings_object(path)?;
-            let entry = json_entry(client, command);
             let key = client.servers_key();
             let parts = [key];
             let servers = servers_object(&mut root, &parts)
                 .map_err(|err| CliError::Usage(format!("{}: {err}", path.display())))?;
+            let entry = merged_json_entry(servers.get(SERVER), json_entry(client, command));
             let verb = match servers.get(SERVER) {
                 Some(current) if current == &entry => return Ok(Vec::new()),
                 Some(_) => "updates",
@@ -608,5 +715,47 @@ mod tests {
                 .expect("read")
                 .contains("saispace")
         );
+    }
+
+    #[test]
+    fn an_update_keeps_what_the_user_or_codex_added() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("config.toml");
+        fs::write(
+            &path,
+            "model = \"x\"\n\n[mcp_servers.saispace] # mine\ncommand = \"old\"\nargs = []\nstartup_timeout_sec = 30\nenv = { SAISPACE_AGENT_NAME = \"codex\", EXTRA = \"1\" }\n\n[mcp_servers.saispace.tools.save_memory]\napproval_mode = \"approve\"\n\n[mcp_servers.other]\ncommand = \"other\"\n",
+        )
+        .expect("write");
+        assert!(install(Client::Codex, &path, "new").expect("install"));
+        let text = fs::read_to_string(&path).expect("read");
+        let root: toml::Table = text.parse().expect("valid TOML");
+        let ours = &root["mcp_servers"]["saispace"];
+        assert_eq!(ours["command"].as_str(), Some("new"));
+        assert_eq!(ours["startup_timeout_sec"].as_integer(), Some(30));
+        assert_eq!(ours["env"]["EXTRA"].as_str(), Some("1"));
+        assert_eq!(
+            ours["tools"]["save_memory"]["approval_mode"].as_str(),
+            Some("approve")
+        );
+        assert_eq!(
+            root["mcp_servers"]["other"]["command"].as_str(),
+            Some("other")
+        );
+        assert!(!install(Client::Codex, &path, "new").expect("again"));
+
+        let json = dir.path().join("mcp.json");
+        fs::write(
+            &json,
+            r#"{"mcpServers":{"saispace":{"command":"old","alwaysAllow":["save_memory"],"env":{"EXTRA":"1"}}}}"#,
+        )
+        .expect("write");
+        assert!(install(Client::Cursor, &json, "new").expect("install"));
+        let root: Value =
+            serde_json::from_str(&fs::read_to_string(&json).expect("read")).expect("json");
+        let ours = &root["mcpServers"]["saispace"];
+        assert_eq!(ours["command"], "new");
+        assert_eq!(ours["alwaysAllow"][0], "save_memory");
+        assert_eq!(ours["env"]["EXTRA"], "1");
+        assert_eq!(ours["env"]["SAISPACE_AGENT_NAME"], "cursor");
     }
 }

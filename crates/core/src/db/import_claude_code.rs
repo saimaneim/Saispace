@@ -12,6 +12,7 @@ use crate::learning::{
     failed_result_text, is_correction, is_failed_result, is_synthetic_text, strip_ignored_tags,
 };
 use crate::models::MemoryKind;
+use crate::paths::{canonical_project_path, find_project_marker};
 use crate::recall::error_signature;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -130,10 +131,15 @@ fn snippet(text: &str, max: usize) -> String {
     format!("{cut}…")
 }
 
-/// The repo folder name of a session's `cwd`: the nearest ancestor with a
-/// `.git` when it still exists on disk, else the folder itself.
+/// The project name of a session's `cwd`: the one its marker declares, else
+/// the folder of the nearest ancestor with a `.git` when it still exists on
+/// disk, else the folder itself. A linked worktree counts as its repository.
 fn project_of(cwd: &str) -> Option<String> {
-    let path = Path::new(cwd);
+    let path = canonical_project_path(Path::new(cwd));
+    let path = path.as_path();
+    if let Some((_, name)) = find_project_marker(path) {
+        return Some(name);
+    }
     let root = path
         .ancestors()
         .find(|dir| dir.join(".git").exists())
@@ -180,13 +186,30 @@ fn flag(entry: &Value, name: &str) -> bool {
     entry.get(name).and_then(Value::as_bool).unwrap_or(false)
 }
 
+/// The program a command line is about: `cd app && FOO=1 cargo test` is
+/// `cargo`. Pairing on `cd` would call any later `cd` the fix.
+fn main_program(command: &str) -> &str {
+    let programs = command.split(['\n', ';', '&', '|']).filter_map(|step| {
+        step.split_whitespace()
+            .find(|word| !word.contains('=') && *word != "env" && *word != "sudo")
+    });
+    let mut first = None;
+    for program in programs {
+        first = first.or(Some(program));
+        if !matches!(program, "cd" | "export" | "source" | "set" | ".") {
+            return program;
+        }
+    }
+    first.unwrap_or_default()
+}
+
 /// What a tool call did, in one line, and the key that pairs a failure with
 /// its fix: the command's first word for Bash, the tool name otherwise.
 fn call_summary(name: &str, input: &Value) -> (String, String) {
     let field = |key: &str| input.get(key).and_then(Value::as_str).unwrap_or_default();
     if name.eq_ignore_ascii_case("bash") {
         let command = snippet(field("command"), 160);
-        let program = command.split_whitespace().next().unwrap_or_default();
+        let program = main_program(field("command"));
         return (format!("Bash: {command}"), format!("bash:{program}"));
     }
     let target = ["file_path", "path", "pattern", "url"]
