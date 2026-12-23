@@ -80,6 +80,46 @@ fn change(value: f64, share: bool) -> String {
     }
 }
 
+fn section(out: &mut String, records: &[Record], seed: u64, expected: Expected, title: &str) {
+    if tasks(expected).all(|task| pairs(records, task.id).is_empty()) {
+        return;
+    }
+    let _ = writeln!(out, "\n## {title}\n");
+    out.push_str("| Metric | Without | With | Difference (95 % interval) |\n");
+    out.push_str("| --- | ---: | ---: | ---: |\n");
+    for (name, metric, share) in METRICS {
+        let arm = |with: bool| {
+            let by_task: Vec<f64> = tasks(expected)
+                .map(|task| pairs(records, task.id))
+                .filter(|pairs| !pairs.is_empty())
+                .map(|pairs| {
+                    let runs: Vec<f64> = pairs
+                        .iter()
+                        .map(|(without, remembers)| metric(if with { remembers } else { without }))
+                        .collect();
+                    mean(&runs)
+                })
+                .collect();
+            show(mean(&by_task), share)
+        };
+        let found = bootstrap(&differences(records, expected, metric), seed);
+        let _ = writeln!(
+            out,
+            "| {name} | {} | {} | {} ({} to {}){} |",
+            arm(false),
+            arm(true),
+            change(found.mean, share),
+            change(found.low, share),
+            change(found.high, share),
+            if found.excludes_zero() {
+                ""
+            } else {
+                ", may be none"
+            },
+        );
+    }
+}
+
 pub fn markdown(records: &[Record], seed: u64) -> String {
     let mut out = String::new();
     let agent = records.first().map_or("nobody", |run| run.agent.as_str());
@@ -101,42 +141,7 @@ pub fn markdown(records: &[Record], seed: u64) -> String {
         (Expected::Helps, "Tasks with a mistake made before"),
         (Expected::DoesNotHelp, "Tasks where it should not help"),
     ] {
-        let _ = writeln!(out, "\n## {title}\n");
-        out.push_str("| Metric | Without | With | Difference (95 % interval) |\n");
-        out.push_str("| --- | ---: | ---: | ---: |\n");
-        for (name, metric, share) in METRICS {
-            let arm = |with: bool| {
-                let by_task: Vec<f64> = tasks(expected)
-                    .map(|task| pairs(records, task.id))
-                    .filter(|pairs| !pairs.is_empty())
-                    .map(|pairs| {
-                        let runs: Vec<f64> = pairs
-                            .iter()
-                            .map(|(without, remembers)| {
-                                metric(if with { remembers } else { without })
-                            })
-                            .collect();
-                        mean(&runs)
-                    })
-                    .collect();
-                show(mean(&by_task), share)
-            };
-            let found = bootstrap(&differences(records, expected, metric), seed);
-            let _ = writeln!(
-                out,
-                "| {name} | {} | {} | {} ({} to {}){} |",
-                arm(false),
-                arm(true),
-                change(found.mean, share),
-                change(found.low, share),
-                change(found.high, share),
-                if found.excludes_zero() {
-                    ""
-                } else {
-                    ", may be none"
-                },
-            );
-        }
+        section(&mut out, records, seed, expected, title);
     }
     out.push_str("\n## By task\n\n");
     out.push_str(

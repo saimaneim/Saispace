@@ -29,16 +29,19 @@ see it, not that it cannot be done.
 - **You want to look at your agents' work in a browser:** claude-mem and
   agentmemory have a richer viewer.
 - **You only use Claude Code and your notes fit in a page:** its own memory is
-  already there and costs nothing to set up. It works next to saispace.
+  already there, costs nothing to set up and works next to saispace. In our test
+  it was enough for Sonnet 5.6 whenever the user corrected it. It was not for
+  Haiku 5.5, nor for an error that nobody mentioned
+  ([numbers](impact.md#against-claudes-own-memory)).
 - **You want the most used one:** claude-mem has over 120,000 stars on GitHub
   and agentmemory over 30,000. saispace is young and has few users.
 
 ## What we did not compare
 
-We have not run these tools against each other. The [impact test](impact.md)
-compares saispace with no memory at all, and published retrieval scores use
-different questions, budgets and definitions of a hit, so putting them in one
-table would mislead.
+We have run saispace only against no memory and against Claude Code's own
+([impact test](impact.md)), not against claude-mem, Engram or agentmemory.
+Published retrieval scores use different questions, budgets and definitions of a
+hit, so putting them in one table would mislead.
 
 [cm]: https://github.com/thedotmack/claude-mem
 [en]: https://github.com/Gentleman-Programming/engram

@@ -189,6 +189,7 @@ fn a_run_without_its_twin_is_left_out() {
     let records = [run(0, false), run(0, true), run(1, false)];
     assert_eq!(pairs(&records, "commit-hook").len(), 1);
     assert!(markdown(&records, SEED).contains("1 runs have no twin"));
+    assert!(!markdown(&records, SEED).contains("Tasks where it should not help"));
 }
 
 /// The right guard for each banned command, written by hand: with it every

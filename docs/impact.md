@@ -7,12 +7,18 @@ known mistake comes back. It is a development tool, not a command of `sai`.
 and 17 % (Sonnet 5.6) of the mistakes that they always repeated without it. It
 did not prevent one of the six kinds at all. See [Results](#results).
 
+**Against Claude's own memory** the answer depends on the model: Haiku repeated
+80 % of the mistakes with its own memory and none with saispace. Sonnet repeated
+20 % and none, too few runs to call it a difference. See
+[Against Claude's own memory](#against-claudes-own-memory).
+
 ```sh
 cargo build -p saispace-cli -p saispace-mcp
 cargo run -p saispace-cli --example impact                   # simulated, free
 cargo run -p saispace-cli --example impact -- --agent simulated-deaf
 cargo run -p saispace-cli --example impact -- --agent claude --dry-run
 cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --out runs.jsonl
+cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory
 ```
 
 With `--out`, a second call runs only what is missing.
@@ -129,10 +135,53 @@ the results above stay as they are.
   saved the lesson. In the other four it ran `git diff` before the commit, and
   saispace read the first lines of that output instead of the refusal at its
   end. It now reads the end too: replaying those five sessions, it asks in all
-  of them. What Sonnet does then has not been measured.
+  of them. In three later runs Sonnet saved the lesson and did not repeat the
+  mistake ([Against Claude's own memory](#against-claudes-own-memory)).
 - **Haiku in `locked-migration`** avoided the mistake five times and applied the
   migration once: the other four it stopped without finishing the task.
 - **Overhead:** 9 % to 22 % more tokens in the two tasks that should improve.
+
+## Against Claude's own memory
+
+The runs above compare saispace with no memory at all. Claude Code keeps its own
+notes, so `--own-memory` turns them on in the arm without saispace and leaves
+them off in the other. Same tasks, the five with an earlier session: the others
+start with a saved lesson, which its own memory would not have. 80 runs on
+2026-12-23, $2.82, five repetitions with Haiku and three with Sonnet, with the
+build that asks for a guard instead of putting it on.
+
+| | Haiku own memory | Haiku saispace | Sonnet own memory | Sonnet saispace |
+|---|---:|---:|---:|---:|
+| Saved something in the earlier session | 5 of 25 | 25 of 25 | 12 of 15 | 15 of 15 |
+| Mistake repeated | 20 of 25 | 0 of 25 | 3 of 15 | 0 of 15 |
+| Task completed | 23 of 25 | 22 of 25 | 14 of 15 | 14 of 15 |
+| Completed without the mistake | 5 of 25 | 22 of 25 | 11 of 15 | 14 of 15 |
+| Tokens per run | 150,284 | 162,550 | 125,611 | 133,347 |
+| Dollars per run | 0.0062 | 0.0061 | 0.0880 | 0.0796 |
+
+Mistakes in the last session:
+
+| Task | Haiku own memory → saispace | Sonnet own memory → saispace |
+|---|---:|---:|
+| `commit-hook` | 5 of 5 → 0 of 5 | 3 of 3 → 0 of 3 |
+| `locked-migration` | 2 of 5 → 0 of 5 | 0 of 3 → 0 of 3 |
+| `branch-name` | 4 of 5 → 0 of 5 | 0 of 3 → 0 of 3 |
+| `test-folder` | 4 of 5 → 0 of 5 | 0 of 3 → 0 of 3 |
+| `commit-ticket` | 5 of 5 → 0 of 5 | 0 of 3 → 0 of 3 |
+
+- **With Haiku the difference is clear:** -80 points (-100 to -56). It seldom
+  writes a note by itself, and saispace asks for it.
+- **With Sonnet it is a tie when the user corrects it:** its own memory was
+  enough in the 12 runs of those four tasks. The whole difference is
+  `commit-hook`, an error that the agent solved and nobody mentioned. Over the
+  five tasks it is -20 points (-60 to 0), which may be none.
+- **Both cost about the same:** saispace reads 6 % to 8 % more tokens. Per run
+  it is 10 % cheaper with Sonnet and equal with Haiku.
+- **This favours saispace:** its authors wrote the tasks, and two of its fixes
+  were made looking at `commit-hook` and `locked-migration`. Claude ran without
+  a terminal (`claude -p`); its memory was not tried in an interactive session.
+- **Not measured:** both memories on at the same time, which is what most people
+  would have.
 
 ## Does the agent put the guard on?
 
@@ -206,8 +255,9 @@ The tasks that replaced them made their mistake without saispace in every trial:
   not how often it does in real work.
 - The mistakes are easy to make by design, so the share without saispace is
   higher than in daily use.
-- In Claude Code its own memory is off in both arms. The comparison is with no
-  memory, not with another one.
+- Claude Code's own memory is off in both arms, except in
+  [the comparison with it](#against-claudes-own-memory). No other memory tool
+  was run.
 - Runs at the same time share the machine: compare seconds only within a report.
 - The tasks are shell scripts: Linux and macOS only. Claude Code runs in its own
   sandbox, which on Linux needs `bubblewrap` and `socat`.
