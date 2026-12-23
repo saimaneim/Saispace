@@ -15,7 +15,9 @@ temporary database.
 
 Tell your agent:
 
-> Install saispace by following https://raw.githubusercontent.com/saimaneim/saispace/main/INSTALL_FOR_AGENTS.md
+```text
+Install saispace by following https://raw.githubusercontent.com/saimaneim/saispace/main/INSTALL_FOR_AGENTS.md
+```
 
 Or do it yourself, on Linux or macOS:
 
@@ -46,23 +48,25 @@ After that, work as always. The agent saves, recalls and guards on its own.
 
 ## Does it work?
 
-Two agents, ten small tasks, 200 runs. In the six tasks where a mistake had been
-made before:
+Claude Code already keeps its own memory, so that is what we compare with. Five
+small tasks where a mistake had been made in an earlier session, 80 runs:
 
-| | Without | With saispace |
+| | Claude's own memory | saispace |
 |---|---:|---:|
-| Haiku 5.5 repeats the mistake | 100 % | 20 % |
-| Sonnet 5.6 repeats the mistake | 100 % | 17 % |
-| Cost per run | | 12 % to 18 % more |
+| Haiku 5.5 repeats the mistake | 20 of 25 | 0 of 25 |
+| Sonnet 5.6 repeats the mistake | 3 of 15 | 0 of 15 |
+| Cost per run, Haiku | $0.0062 | $0.0061 |
+| Cost per run, Sonnet | $0.0880 | $0.0796 |
 
-Claude's own memory was off in both columns. In 80 later runs with it on, against
-saispace alone, Haiku repeated 80 % of the mistakes with its own memory and
-Sonnet 20 %, against none with saispace. When the user corrected Sonnet, its own
-memory was enough.
+- **With Haiku the difference is clear. With Sonnet it may be chance:** when the
+  user corrected it, its own memory was enough. Its three mistakes were one error
+  that it had solved and nobody mentioned.
+- **The tasks are ours** and make the mistake easy to repeat: they show that it
+  can help, not how often it will in your work.
+- **Not measured yet:** both memories on at once, which is what you would have.
 
-The tasks are ours and make the mistake easy to repeat: they show that it can
-help, not how often it will in your work. One of the six did not improve.
-[Method and every result](docs/impact.md).
+With no memory at all both agents repeated the mistake every time.
+[Method and every result](docs/impact.md), also what did not work.
 
 ## More
 

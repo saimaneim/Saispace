@@ -3,14 +3,14 @@
 `impact` runs the same tasks with and without saispace and compares how often a
 known mistake comes back. It is a development tool, not a command of `sai`.
 
-**Result (December 2026):** with saispace, real agents repeated 20 % (Haiku 5.5)
-and 17 % (Sonnet 5.6) of the mistakes that they always repeated without it. It
-did not prevent one of the six kinds at all. See [Results](#results).
-
-**Against Claude's own memory** the answer depends on the model: Haiku repeated
-80 % of the mistakes with its own memory and none with saispace. Sonnet repeated
+**Result (December 2026), against Claude's own memory:** Haiku 5.5 repeated 80 %
+of the mistakes with its own memory and none with saispace. Sonnet 5.6 repeated
 20 % and none, too few runs to call it a difference. See
 [Against Claude's own memory](#against-claudes-own-memory).
+
+**Against no memory at all**, both always repeated the mistake, and with saispace
+Haiku repeated 20 % and Sonnet 17 %. It did not prevent one of the six kinds at
+all. See [Results](#results).
 
 ```sh
 cargo build -p saispace-cli -p saispace-mcp
