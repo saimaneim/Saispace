@@ -4,6 +4,7 @@
 use saispace_core::Db;
 #[cfg(unix)]
 use saispace_core::db::memory_jsonl::write_project_jsonl;
+use saispace_core::db::memory_triggers::GuardedCall;
 use saispace_core::db::sync::SYNC_DIR;
 use saispace_core::models::{
     CreateProjectInput, DetectedTechnology, MemoryKind, MemoryScope, Project, SaveMemoryInput,
@@ -520,7 +521,10 @@ async fn a_shared_guard_warns_until_somebody_here_makes_it_stop_commands() {
         .expect("import");
     assert_eq!(report.guards, 1);
     let scope = MemoryScope::Project(project.id);
-    let hits = db.guarded_memories(scope, COMMAND).await.expect("guards");
+    let hits = db
+        .guarded_memories(scope, GuardedCall::Command(COMMAND))
+        .await
+        .expect("guards");
     assert_eq!((hits.stop.len(), hits.warn.len()), (0, 1));
 
     let first = std::fs::read(shared.dir().join("triggers.jsonl.gz")).expect("file");
@@ -533,11 +537,17 @@ async fn a_shared_guard_warns_until_somebody_here_makes_it_stop_commands() {
     db.set_memory_triggers(id, &[r"cmd:git\s+clean"])
         .await
         .expect("confirm");
-    let hits = db.guarded_memories(scope, COMMAND).await.expect("guards");
+    let hits = db
+        .guarded_memories(scope, GuardedCall::Command(COMMAND))
+        .await
+        .expect("guards");
     assert_eq!((hits.stop.len(), hits.warn.len()), (1, 0));
     db.sync_import(&project, &shared.dir())
         .await
         .expect("again");
-    let hits = db.guarded_memories(scope, COMMAND).await.expect("guards");
+    let hits = db
+        .guarded_memories(scope, GuardedCall::Command(COMMAND))
+        .await
+        .expect("guards");
     assert_eq!((hits.stop.len(), hits.warn.len()), (1, 0));
 }

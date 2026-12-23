@@ -1307,20 +1307,35 @@ async fn mem_anchor_status_rejects_an_unknown_memory() {
 }
 
 #[tokio::test]
-async fn saving_a_rule_against_a_command_blocks_it() {
+async fn what_a_saved_lesson_forbids_is_blocked() {
     let (client, server_task) = connect(setup_test_server().await).await;
-    let lesson = "Use `git push --force-with-lease`, never `git push --force`.";
-    let save = |kind: &'static str| json!({ "title": kind, "content": lesson, "kind": kind, "global": true });
-    let saved = text_json(&call(&client, "save_memory", save("preference")).await);
+    let tools = client.list_all_tools().await.expect("tools");
+    let save = tools
+        .iter()
+        .find(|t| t.name == "save_memory")
+        .expect("save");
+    let required = save.input_schema["required"].to_string();
+    assert!(
+        required.contains("never_run") && required.contains("never_edit"),
+        "the agent has to decide it in every save: {required}"
+    );
+    let lesson = |never_run: serde_json::Value| json!({ "title": "t", "content": "\u{4e0d}", "kind": "preference", "global": true, "topic_key": "force", "never_run": never_run, "never_edit": [] });
+    let saved = text_json(&call(&client, "save_memory", lesson(json!(["git push --force"]))).await);
     let told = saved["guard"].as_str().expect("guard");
     assert!(told.contains("is now blocked"), "{saved}");
+    let again = text_json(&call(&client, "save_memory", lesson(json!([]))).await);
+    assert!(again.get("guard").is_none(), "{again}");
     let id = saved["id"].as_str().expect("id");
     let kept = text_json(&call(&client, "get_memory", json!({ "id": id })).await);
     let guard = kept["triggers"][0].as_str().expect("trigger");
     assert!(guard.starts_with("cmd:"), "{kept}");
 
-    let decision = text_json(&call(&client, "save_memory", save("decision")).await);
-    assert!(decision.get("guard").is_none(), "{decision}");
+    let old_client = json!({ "title": "u", "content": "c", "global": true });
+    let saved = text_json(&call(&client, "save_memory", old_client).await);
+    assert!(
+        saved["id"].is_string(),
+        "both fields may be missing: {saved}"
+    );
     client.cancel().await.expect("cancel");
     server_task.await.expect("server task");
 }

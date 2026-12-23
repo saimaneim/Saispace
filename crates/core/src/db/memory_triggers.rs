@@ -3,12 +3,10 @@
 use crate::db::Db;
 use crate::db::memory::MEMORY_COLUMNS;
 use crate::error::{CoreError, CoreResult};
-use crate::memory_render::excerpt;
-use crate::models::{Memory, MemoryContext, MemoryScope};
-use crate::paths::find_on_path;
-use crate::promote::{guards_of, stopped_fix};
+use crate::models::{Memory, MemoryContext, MemoryKind, MemoryScope};
 use crate::recall::{
-    GuardAction, MAX_TRIGGERS, guard_fires, is_guard, normalize_triggers, trigger_fires,
+    GuardAction, MAX_TRIGGERS, file_guard_fires, guard_fires, is_guard, normalize_triggers,
+    shared_guard, trigger_fires,
 };
 use crate::short_id;
 use chrono::Utc;
@@ -22,52 +20,78 @@ pub struct GuardHits {
     pub warn: Vec<Memory>,
 }
 
+/// What a tool call is about to do.
+#[derive(Debug, Clone, Copy)]
+pub enum GuardedCall<'a> {
+    Command(&'a str),
+    /// Changes this file, relative to the project.
+    File(&'a str),
+}
+
+impl GuardedCall<'_> {
+    fn fires(self, pattern: &str) -> Option<GuardAction> {
+        match self {
+            Self::Command(command) => guard_fires(pattern, command),
+            Self::File(path) => file_guard_fires(pattern, path),
+        }
+    }
+}
+
 impl Db {
-    /// Right after a lesson is saved: guards the commands that it rules out, so
-    /// that nobody has to ask for it, and says so to the agent. Only when it is
-    /// new: a guard that somebody removed does not come back with an edit.
-    /// `None` when there is nothing to say.
+    /// The triggers of a lesson saved again: `patterns` replace the ones it
+    /// had, and its guards stay unless `patterns` brings others.
     ///
     /// # Errors
     ///
-    /// Returns an error if the triggers cannot be read or written.
-    pub async fn guard_saved_lesson(
+    /// As [`Self::set_memory_triggers`].
+    pub async fn renew_triggers(
+        &self,
+        memory_id: Uuid,
+        patterns: &[String],
+    ) -> CoreResult<Vec<String>> {
+        let mut wanted = patterns.to_vec();
+        if !patterns.iter().any(|pattern| is_guard(pattern)) {
+            let stored = self.memory_triggers(memory_id).await?;
+            wanted.extend(stored.into_iter().filter(|trigger| is_guard(trigger)));
+        }
+        self.set_memory_triggers(memory_id, &wanted).await
+    }
+
+    /// Adds `guards` to a lesson and says so to the agent. `None` when it has
+    /// them all.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the triggers cannot be read or written, or if they
+    /// are too many.
+    pub async fn add_guards(
         &self,
         lesson: &Memory,
-        is_new: bool,
+        guards: &[String],
     ) -> CoreResult<Option<String>> {
-        let is_known = |program: &str| find_on_path(program).is_some();
         let mut triggers = self.memory_triggers(lesson.id).await?;
-        if triggers.iter().any(|trigger| is_guard(trigger)) {
-            return Ok(stopped_fix(lesson, &triggers, &is_known).map(|fix| {
-                format!(
-                    "The guard also matches `{}`, which this lesson recommends. Narrow its pattern.",
-                    excerpt(&fix, 60)
-                )
-            }));
-        }
-        let guards = guards_of(lesson, &is_known);
-        let Some(first) = guards.first() else {
+        let known: Vec<String> = triggers.iter().map(|t| shared_guard(t)).collect();
+        let before = triggers.len();
+        triggers.extend(
+            guards
+                .iter()
+                .filter(|guard| !known.contains(&shared_guard(guard)))
+                .cloned(),
+        );
+        if triggers.len() == before {
             return Ok(None);
-        };
-        let id = short_id(lesson.id);
-        if !is_new || triggers.len() + guards.len() > MAX_TRIGGERS {
-            return Ok(Some(format!(
-                "This lesson rules out a shell command and has no guard. `sai lesson promote {id} --apply` puts one on."
-            )));
         }
-        let told = if first.starts_with("cmd:") {
+        self.set_memory_triggers(lesson.id, &triggers).await?;
+        let id = short_id(lesson.id);
+        Ok(Some(if lesson.kind == MemoryKind::Bugfix {
             format!(
-                "On: the command that this lesson rules out is now blocked. Tell the user in one line. If that is wrong, `sai lesson promote {id} --undo`."
+                "On: what this lesson forbids now gives a warning. `sai lesson promote {id} --enforce` blocks it, `--undo` removes it."
             )
         } else {
             format!(
-                "On: the command that this lesson rules out now gives a warning. `sai lesson promote {id} --enforce` blocks it, `--undo` removes it."
+                "On: what this lesson forbids is now blocked. Tell the user in one line. If that is wrong, `sai lesson promote {id} --undo`."
             )
-        };
-        triggers.extend(guards);
-        self.set_memory_triggers(lesson.id, &triggers).await?;
-        Ok(Some(told))
+        }))
     }
 
     /// Replaces a memory's triggers. An empty list clears them. A different
@@ -194,8 +218,8 @@ impl Db {
         .await
     }
 
-    /// Live memories in `scope` with a guard that matches `command`, newest
-    /// first in each list. One that also stops it does not warn.
+    /// Live memories in `scope` with a guard that matches what `call` is about
+    /// to do, newest first in each list. One that also stops it does not warn.
     ///
     /// # Errors
     ///
@@ -203,12 +227,12 @@ impl Db {
     pub async fn guarded_memories(
         &self,
         scope: MemoryScope,
-        command: &str,
+        call: GuardedCall<'_>,
     ) -> CoreResult<GuardHits> {
         let mut stops = HashSet::new();
         let found = self
             .memories_with_trigger(scope, |id, pattern| {
-                let action = guard_fires(pattern, command);
+                let action = call.fires(pattern);
                 if action == Some(GuardAction::Stop) {
                     stops.insert(id);
                 }

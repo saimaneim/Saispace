@@ -4,7 +4,8 @@
 //! given host (T3 Code, `OpenCode`…) it starts with that host's lessons. A
 //! `cmd:<regex>` trigger is checked against a shell command before it runs,
 //! so a known mistake is stopped instead of explained after it failed;
-//! `cmd-warn:<regex>` is the same guard while it only warns.
+//! `cmd-warn:<regex>` is the same guard while it only warns. `file:<glob>` and
+//! `file-warn:<glob>` do the same with a change to a file that exists.
 
 use crate::db::kpi_lessons::LessonRecord;
 use crate::memory_render::excerpt;
@@ -128,8 +129,12 @@ pub fn normalize_trigger(raw: &str) -> Result<String, String> {
                 .to_string(),
         );
     }
-    if let Some((action, regex)) = split_guard(raw.trim()) {
-        return normalize_guard(action, regex.trim());
+    match split_guard(raw.trim()) {
+        Some((GuardTarget::Command, action, regex)) => {
+            return normalize_guard(action, regex.trim());
+        }
+        Some((GuardTarget::File, action, glob)) => return normalize_file_guard(action, glob),
+        None => {}
     }
     let pattern = normalize_text(raw);
     if let Some(host) = pattern.strip_prefix("env:") {
@@ -162,40 +167,67 @@ pub fn normalize_trigger(raw: &str) -> Result<String, String> {
     Ok(pattern)
 }
 
-/// What a command guard does with a command that matches it.
+/// What a guard does with a call that matches it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuardAction {
-    /// The command does not run.
+    /// The call does not run.
     Stop,
-    /// The command runs and the agent gets the lesson.
+    /// The call runs and the agent gets the lesson.
     Warn,
 }
 
-impl GuardAction {
-    const fn prefix(self) -> &'static str {
-        match self {
-            Self::Stop => "cmd:",
-            Self::Warn => "cmd-warn:",
-        }
-    }
+/// What a guard looks at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GuardTarget {
+    /// A shell command, with a regex.
+    Command,
+    /// A file about to be changed, with a glob.
+    File,
+}
 
+const GUARDS: &[(&str, GuardTarget, GuardAction)] = &[
+    ("cmd:", GuardTarget::Command, GuardAction::Stop),
+    ("cmd-warn:", GuardTarget::Command, GuardAction::Warn),
+    ("file:", GuardTarget::File, GuardAction::Stop),
+    ("file-warn:", GuardTarget::File, GuardAction::Warn),
+];
+
+fn prefix_of(target: GuardTarget, action: GuardAction) -> &'static str {
+    GUARDS
+        .iter()
+        .find(|(_, t, a)| *t == target && *a == action)
+        .map_or("", |(prefix, ..)| prefix)
+}
+
+impl GuardAction {
     /// The trigger that does this with the commands matching `regex`.
     #[must_use]
     pub fn guard(self, regex: &str) -> String {
-        format!("{}{regex}", self.prefix())
+        format!("{}{regex}", prefix_of(GuardTarget::Command, self))
+    }
+
+    /// The trigger that does this with the files matching `glob`.
+    #[must_use]
+    pub fn file_guard(self, glob: &str) -> String {
+        format!("{}{glob}", prefix_of(GuardTarget::File, self))
     }
 }
 
-fn split_guard(pattern: &str) -> Option<(GuardAction, &str)> {
-    [GuardAction::Stop, GuardAction::Warn]
-        .into_iter()
-        .find_map(|action| Some((action, pattern.strip_prefix(action.prefix())?)))
+/// "file: not found" is an error's text: a glob comes right after the colon
+/// and has no spaces.
+fn split_guard(pattern: &str) -> Option<(GuardTarget, GuardAction, &str)> {
+    GUARDS.iter().find_map(|&(prefix, target, action)| {
+        let rest = pattern.strip_prefix(prefix)?;
+        let is_text =
+            target == GuardTarget::File && (rest.is_empty() || rest.contains(char::is_whitespace));
+        (!is_text).then_some((target, action, rest))
+    })
 }
 
 fn with_action(pattern: &str, action: GuardAction) -> String {
     split_guard(pattern).map_or_else(
         || pattern.to_string(),
-        |(_, regex)| format!("{}{regex}", action.prefix()),
+        |(target, _, rest)| format!("{}{rest}", prefix_of(target, action)),
     )
 }
 
@@ -219,7 +251,7 @@ pub fn shared_guard(pattern: &str) -> String {
 
 /// A command guard keeps its regex verbatim: case and spacing are part of it.
 fn normalize_guard(action: GuardAction, regex: &str) -> Result<String, String> {
-    let prefix = action.prefix();
+    let prefix = prefix_of(GuardTarget::Command, action);
     let chars = regex.chars().count();
     if !(MIN_GUARD_CHARS..=MAX_TRIGGER_CHARS).contains(&chars) {
         return Err(format!(
@@ -229,6 +261,58 @@ fn normalize_guard(action: GuardAction, regex: &str) -> Result<String, String> {
     regex::Regex::new(regex)
         .map_err(|e| format!("command guard '{prefix}{regex}' is not a valid regex: {e}"))?;
     Ok(format!("{prefix}{regex}"))
+}
+
+/// A glob that would match any file is refused: it stops all work.
+fn normalize_file_guard(action: GuardAction, glob: &str) -> Result<String, String> {
+    let prefix = prefix_of(GuardTarget::File, action);
+    let glob = glob.trim_start_matches("./");
+    if glob.starts_with(['/', '~']) || glob.split('/').any(|part| part == "..") {
+        return Err(format!(
+            "file guard '{prefix}{glob}' must be a path inside the project"
+        ));
+    }
+    if !glob.chars().any(char::is_alphanumeric) || glob.chars().count() > MAX_TRIGGER_CHARS {
+        return Err(format!(
+            "file guard '{prefix}{glob}' must name a file or a folder"
+        ));
+    }
+    Ok(format!("{prefix}{glob}"))
+}
+
+/// The glob as a regex: `*` stays inside a folder, `**` crosses them, a name
+/// without `/` matches at any depth and a folder covers what it holds.
+fn glob_regex(glob: &str) -> Option<regex::Regex> {
+    let glob = glob.trim_end_matches('/');
+    let mut out = String::from(if glob.contains('/') { "^" } else { "^(.*/)?" });
+    let mut rest = glob;
+    while let Some(c) = rest.chars().next() {
+        let (text, len) = if rest.starts_with("**/") {
+            ("(.*/)?".to_string(), 3)
+        } else if rest.starts_with("**") {
+            (".*".to_string(), 2)
+        } else {
+            match c {
+                '*' => ("[^/]*".to_string(), 1),
+                '?' => ("[^/]".to_string(), 1),
+                c => (regex::escape(&c.to_string()), c.len_utf8()),
+            }
+        };
+        out.push_str(&text);
+        rest = &rest[len..];
+    }
+    out.push_str("(/.*)?$");
+    regex::Regex::new(&out).ok()
+}
+
+/// What a file guard does with a change to `path`, relative to the project
+/// and with `/`.
+#[must_use]
+pub fn file_guard_fires(pattern: &str, path: &str) -> Option<GuardAction> {
+    let (GuardTarget::File, action, glob) = split_guard(pattern)? else {
+        return None;
+    };
+    glob_regex(glob)?.is_match(path).then_some(action)
 }
 
 /// A command guard ready to be tried on many commands.
@@ -241,7 +325,9 @@ impl Guard {
     /// `None` when `pattern` is not a command guard.
     #[must_use]
     pub fn parse(pattern: &str) -> Option<Self> {
-        let (action, regex) = split_guard(pattern)?;
+        let (GuardTarget::Command, action, regex) = split_guard(pattern)? else {
+            return None;
+        };
         let regex = regex::Regex::new(regex).ok()?;
         Some(Self { action, regex })
     }
@@ -375,8 +461,8 @@ pub fn render_promotion(lesson: &Memory) -> String {
     let id = crate::short_id(lesson.id);
     format!(
         "saispace: the lesson \"{}\" [{id}] was shown in this session and its error came back. \
-         Run `sai lesson promote {id}` yourself: it proposes a guard or check and what it would have caught. \
-         If that is right, add --apply (it only warns); if it finds none, pass your own with --guard '<regex>'. \
+         Run `sai lesson promote {id}` yourself: it proposes a guard and what it would have caught. \
+         If that is right, add --apply (it only warns); if it finds none, pass your own with --guard '<regex>', or --forbid '<regex>' --files '<glob>' for code. \
          Tell the user in one line, and add --enforce to block it only if they ruled it out for good or agree.",
         excerpt(&lesson.title, 90)
     )
@@ -416,12 +502,25 @@ pub fn render_guard(hits: &[Memory]) -> String {
     out
 }
 
+/// Reason handed to the agent when a file guard stops a change to `path`.
+#[must_use]
+pub fn render_file_guard(path: &str, hits: &[Memory]) -> String {
+    let mut out = format!(
+        "{GUARD_MARK} a saved lesson says not to change `{path}`. Do what it says instead:\n"
+    );
+    push_lessons(&mut out, hits);
+    out.push_str(
+        "If the user asked for this exact change to this file, send it again unchanged: it will go through.",
+    );
+    out
+}
+
 /// Context for a command that ran although it matches a guard: one that came
 /// with the repository or was saved to warn.
 #[must_use]
 pub fn render_warning(hits: &[Memory]) -> String {
     let mut out = String::from(
-        "saispace: this command matches a saved lesson whose guard only warns, so it was not stopped. Check that it did what you wanted:\n",
+        "saispace: this call matches a saved lesson whose guard only warns, so it was not stopped. Check that it did what you wanted:\n",
     );
     push_lessons(&mut out, hits);
     out
@@ -505,6 +604,51 @@ mod tests {
 
     fn stops(pattern: &str, command: &str) -> bool {
         guard_fires(pattern, command) == Some(GuardAction::Stop)
+    }
+
+    #[test]
+    fn a_file_guard_matches_the_paths_that_its_glob_says() {
+        for (glob, yes, no) in [
+            (
+                "migrations/*.sql",
+                "migrations/001.sql",
+                "migrations/old/001.sql",
+            ),
+            (
+                "migrations/**",
+                "migrations/old/001.sql",
+                "src/migrations.rs",
+            ),
+            ("api", "api/orders.js", "src/apis.js"),
+            ("api/", "api/v1/orders.js", "docs/api.md"),
+            ("bun.lock", "apps/web/bun.lock", "bun.lockb"),
+            ("**/gen/*.ts", "gen/a.ts", "gen/a.tsx"),
+            ("src/?.rs", "src/a.rs", "src/ab.rs"),
+        ] {
+            let guard = normalize_trigger(&format!("file:{glob}")).expect(glob);
+            assert_eq!(
+                file_guard_fires(&guard, yes),
+                Some(GuardAction::Stop),
+                "{glob}"
+            );
+            assert_eq!(file_guard_fires(&guard, no), None, "{glob}");
+            assert_eq!(guard_fires(&guard, &format!("rm {yes}")), None);
+            assert!(is_guard(&guard) && !trigger_fires(&guard, &guard, &[]));
+            let warns = warning_guard(&guard);
+            assert_eq!(warns, format!("file-warn:{glob}"));
+            assert_eq!(file_guard_fires(&warns, yes), Some(GuardAction::Warn));
+            assert_eq!(shared_guard(&warns), guard);
+        }
+        assert_eq!(
+            normalize_trigger("file:./src/a.rs").as_deref(),
+            Ok("file:src/a.rs")
+        );
+        for wrong in ["file:*", "file:**/*", "file:/etc/passwd", "file:../other"] {
+            assert!(normalize_trigger(wrong).is_err(), "{wrong}");
+        }
+        let text = normalize_trigger("file: No such file here").expect("text");
+        assert!(!is_guard(&text));
+        assert!(trigger_fires(&text, "file: no such file here", &[]));
     }
 
     #[test]

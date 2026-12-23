@@ -9,6 +9,7 @@ use saispace_core::models::{
     MemoryLink, MemoryRelation, MemoryScope, Project, RecordActivityInput, SaveMemoryInput,
     SimilarMemory, Visibility,
 };
+use saispace_core::promote::guards_for;
 use saispace_core::{CoreError, short_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -25,8 +26,14 @@ pub struct SaveMemoryParams {
     pub path: Option<String>,
     pub global: Option<bool>,
     pub pinned: Option<bool>,
-    /// Exact error lines, or `env:<host>`, that bring the lesson back; `cmd:<regex>` blocks a shell command, `cmd-warn:<regex>` warns. Replaces the list.
+    /// Exact error lines, or `env:<host>`, that bring the lesson back. Replaces the list.
     pub triggers: Option<Vec<String>>,
+    /// Shell commands this always forbids, as typed (`git add -A`): blocked. [] if none or it depends.
+    #[schemars(with = "Vec<String>", required)]
+    pub never_run: Option<Vec<String>>,
+    /// Same for editing files: `migrations/*.sql`.
+    #[schemars(with = "Vec<String>", required)]
+    pub never_edit: Option<Vec<String>>,
     /// Expires at: RFC 3339, `YYYY-MM-DD`, or `6h`/`3d` from now.
     pub expires_at: Option<String>,
     /// Not exported by `sai sync`.
@@ -377,6 +384,14 @@ impl SaiSpaceServer {
         {
             return format_error(&CoreError::Validation(msg));
         }
+        let guards = match guards_for(
+            kind,
+            params.never_run.as_deref().unwrap_or_default(),
+            params.never_edit.as_deref().unwrap_or_default(),
+        ) {
+            Ok(guards) => guards,
+            Err(msg) => return format_error(&CoreError::Validation(msg)),
+        };
         let project_id = if params.global == Some(true) {
             None
         } else {
@@ -434,7 +449,7 @@ impl SaiSpaceServer {
             };
         }
         let triggers = match &params.triggers {
-            Some(list) => match self.db.set_memory_triggers(saved.id, list).await {
+            Some(list) => match self.db.renew_triggers(saved.id, list).await {
                 Ok(set) => set,
                 Err(err) => return format_error(&err),
             },
@@ -488,11 +503,11 @@ impl SaiSpaceServer {
             .await
             .unwrap_or_default();
         let hint = unanchored.or_else(|| save_hint(&saved, &similar));
-        let guard = self
-            .db
-            .guard_saved_lesson(&saved, action == ActionKind::Create)
-            .await
-            .unwrap_or_default();
+        let guard = self.db.add_guards(&saved, &guards).await;
+        let guard = match guard {
+            Ok(told) => told,
+            Err(err) => return format_error(&err),
+        };
         let linked = self
             .db
             .memory_links(saved.id)

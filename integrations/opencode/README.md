@@ -18,7 +18,7 @@ On every user message (`session.inbox.enqueued` event), the plugin sends the tex
 
 When the CLI detects that the prompt may be a correction, it returns a short reminder (≤ 300 characters). The plugin stores it as the `saispace-nudge` instruction entry and removes it when that turn ends. Without a correction nothing is injected. Errors and timeouts (1.5 s) are ignored silently.
 
-Before a shell command runs (`tool.hook("execute.before")`), it goes through `sai memory nudge` as `PreToolUse`. When a lesson's `cmd:` guard stops it, the plugin throws the lesson and the agent reads it as the tool's error; sending the same command again goes through.
+Before a shell command or an edit runs (`tool.hook("execute.before")`), it goes through `sai memory nudge` as `PreToolUse`. When the `cmd:` or `file:` guard of a lesson stops it, the plugin throws the lesson and the agent reads it as the error of the tool; sending the same call again goes through. After an edit it asks for the rules of `.agents/checks` that the change broke.
 
 Every finished tool call (`tool.hook("execute.after")`, or the `session.tool.*` events where OpenCode has no tool hooks) is sent to `sai memory nudge` as `PostToolUse` / `PostToolUseFailure` (tool name and input, output and error). When its text matches the triggers of a saved lesson (`sai memory save --trigger "…"`), the plugin keeps it as the `saispace-recall` entry until the run ends. `sai` runs with `SAISPACE_HOST=opencode`, so lessons with `env:opencode` show up in the index at start.
 

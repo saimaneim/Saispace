@@ -37,8 +37,12 @@ sai memory merge 90f0ad12 55b298f2 --title "…" --content -   # archive, never 
 sai memory tidy [--apply]       # merge look-alikes, archive surplus sessions, attach orphans
 sai memory purge <id> --yes     # irreversible, trace-free delete
 sai memory save --personal …    # personal note: never exported
+sai memory edit 90f0ad12 --never-run "git clean -fdx" --never-edit "migrations/*.sql"
 sai memory edit 90f0ad12 --trigger "would remove .env" --trigger 'cmd:\bgit\s+clean\s+-\w*x'
 ```
+
+`--never-run` takes a command as you type it and `--never-edit` a glob of files,
+and both write the trigger for you.
 
 A trigger brings a lesson back on its own: error text recalls it after the
 tool fails, `env:<host>` loads it in that host, and `cmd:<regex>` stops a
@@ -56,6 +60,10 @@ per session. A guard that arrives with `sai sync import` starts that way,
 because it comes from whoever can push to the repository. To let it stop
 commands on this machine, set it again with
 `sai memory edit <id> --trigger 'cmd:<regex>'`; the choice is not shared.
+
+`file:<glob>` stops changes to the files that match and exist, relative to the
+project: `file:migrations/*.sql`, `file:bun.lock` (at any depth) or `file:vendor`
+(all it holds). `file-warn:<glob>` only warns.
 
 Saving again with the same `--topic` updates the memory instead of creating a
 duplicate. Mentioning another memory's id or `topic_key` in the content creates

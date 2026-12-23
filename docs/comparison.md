@@ -9,7 +9,7 @@ row is wrong or out of date.
 | Version read | 0.6.0 | 17.19.0 | 3.9.0 | 0.9.39 | [docs][cc], 2.1.356 |
 | Made for | Not repeating a mistake | Picking up where the last session ended | Decisions and fixes the agent saves on purpose | Shared history across agents, with search | Notes Claude keeps for itself |
 | What gets saved | Lessons the agent saves when it is corrected or finds the way out of an error | Everything the agent does, summarised by a second agent | What the agent saves with `mem_save` | Session events, recorded by hooks, and lessons the agent saves | What Claude decides, as Markdown |
-| Stops a shell command that repeats a mistake | Yes, with a guard made from the lesson | Not found. It can stop a whole-file read when it knows the file | Not found. It can refuse calls to its own tools | Not found: its `PreToolUse` hook adds context, and only if you turn it on | No: "They aren't enforced configuration" |
+| Stops a shell command or a file change that repeats a mistake | Yes, with a guard made from the lesson | Not found. It can stop a whole-file read when it knows the file | Not found. It can refuse calls to its own tools | Not found: its `PreToolUse` hook adds context, and only if you turn it on | No: "They aren't enforced configuration" |
 | Turns a lesson into a code check | Yes, `sai lesson promote` and `sai check` | Not found. It suggests rules, which you approve into a file | Not found | Not found | No |
 | Runs in the background | Nothing | A local worker (Bun) | A local server for session tracking | A local server and a viewer | Nothing |
 | Model calls of its own | None | Yes, to take the notes | None needed | Optional | Within Claude's session |

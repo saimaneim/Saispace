@@ -64,10 +64,15 @@ most agents only call what they see. For the same job:
 | `list_projects` (deprecated), `get_project_context` | The desktop app |
 | `upsert_tech_rule` | A `preference`, or `sai rule add` for what a check can hold. `search_memory` still finds the saved ones |
 
-`save_memory` takes `triggers`: the exact error line, `env:<host>`, or
-`cmd:<regex>` to block a shell command (`cmd-warn:<regex>` only warns). A
-new `preference` that rules out a command gets its guard at the save, and the
-`guard` field of the answer says so.
+`save_memory` asks in every call what the memory forbids in every situation:
+`never_run`, shell commands as typed (`git add -A`), and `never_edit`, globs of
+files (`migrations/*.sql`). A `preference` blocks them and a `bugfix` warns, and
+the `guard` field of the answer says so. Both are `[]` when it forbids nothing,
+or when it depends.
+
+It also takes `triggers`: the exact error line or `env:<host>` that brings the
+lesson back, or a guard with its own pattern: `cmd:<regex>`, `file:<glob>`
+(`cmd-warn:` and `file-warn:` only warn).
 
 `save_memory` also takes `supersedes` (the id of the memory this one replaces:
 it stays for audit but leaves search, and its triggers move here when the new

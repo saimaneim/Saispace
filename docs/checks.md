@@ -17,6 +17,13 @@ sai check                 # all rules
 sai check src/ --rule ui-no-raw-colors --json
 ```
 
+## While the agent works
+
+With the hooks of `sai setup`, the agent hears about a broken rule right after the
+change that broke it, by its edit tool or by the shell. Only rules that one file
+can break: those that compare files wait for `sai check`. What the last commit
+already had is left out, and each finding is said once per session.
+
 ## Authoring a rule
 
 ```sh

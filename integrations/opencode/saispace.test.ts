@@ -8,6 +8,7 @@ import {
   NUDGE_ENTRY_KEY,
   type OpenCodeEvent,
   RECALL_ENTRY_KEY,
+  guardPayload,
   toolHookPayload,
   type PluginContext,
   runNudge,
@@ -316,6 +317,17 @@ describe("tool recall", () => {
     expect(
       toolHookPayload({ type: "session.tool.failed", data: { sessionID: "s1", id: "c2", error: "x" } }, { name: "read" }, "/r"),
     ).toBeDefined();
+    // An edit is asked about before (guards on files) and after (checks).
+    const edit = { filePath: "/r/a.sql", oldString: "a", newString: "b" };
+    expect(
+      toolHookPayload({ type: "session.tool.success", data: { sessionID: "s1", id: "c2" } }, { name: "edit", input: edit }, "/r"),
+    ).toBeDefined();
+    expect(JSON.parse(guardPayload({ tool: "edit", sessionID: "s1", input: edit }, "/r") ?? "{}")).toMatchObject({
+      hook_event_name: "PreToolUse",
+      tool_name: "edit",
+      tool_input: edit,
+    });
+    expect(guardPayload({ tool: "read", sessionID: "s1", input: edit }, "/r")).toBeUndefined();
     const big = JSON.parse(
       toolHookPayload(
         { type: "session.tool.success", data: { sessionID: "s1", id: "c3", content: ["x".repeat(50_000)] } },

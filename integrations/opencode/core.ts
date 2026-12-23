@@ -16,7 +16,7 @@
 // Each finished tool call (`session.tool.success` / `session.tool.failed`) is
 // sent to `sai memory nudge` as a PostToolUse(Failure) payload: when its error
 // matches a saved lesson's trigger, the lesson is stored as a third entry until
-// the execution ends. A shell command goes through `sai` before it runs
+// the execution ends. A shell command or an edit goes through `sai` before it runs
 // (`tool.hook("execute.before")`): when a lesson's guard stops it, the hook
 // throws the lesson and the agent reads it as the tool's error.
 // `tool.hook("execute.after")` replaces the events above, which come too late
@@ -122,6 +122,7 @@ const CONTENT_TOOLS = new Set([
 ]);
 /** The only tools a guard reads. */
 const SHELL_TOOLS = new Set(["shell", "bash"]);
+const EDIT_TOOLS = new Set(["edit", "write", "multiedit", "patch", "apply_patch"]);
 const DEFAULT_TIMEOUT_MS = 3000;
 const DEFAULT_NUDGE_TIMEOUT_MS = 1500;
 const MAX_CONTEXT_BYTES = 8192;
@@ -217,7 +218,9 @@ export function toolHookPayload(
   const failed = event.type === "session.tool.failed";
   if (!failed && event.type !== "session.tool.success") return undefined;
   const name = call?.name ?? data.name ?? "tool";
-  if (!failed && CONTENT_TOOLS.has(name.toLowerCase())) return undefined;
+  // An edit that worked may have broken a check of the project.
+  const edits = EDIT_TOOLS.has(name.toLowerCase());
+  if (!failed && !edits && CONTENT_TOOLS.has(name.toLowerCase())) return undefined;
   const error = typeof data.error === "string" ? data.error : data.error?.message;
   const output = JSON.stringify({ content: data.content ?? [], metadata: data.metadata ?? {} });
   const clipped =
@@ -235,14 +238,15 @@ export function toolHookPayload(
   });
 }
 
-/** PreToolUse payload for a shell command, as Claude Code sends it. */
+/** PreToolUse payload for a shell command or an edit, as Claude Code sends it. */
 export function guardPayload(call: PendingCall, dir: string): string | undefined {
-  if (!call.sessionID || !SHELL_TOOLS.has(call.tool ?? "")) return undefined;
+  const tool = call.tool ?? "";
+  if (!call.sessionID || !(SHELL_TOOLS.has(tool) || EDIT_TOOLS.has(tool))) return undefined;
   return JSON.stringify({
     hook_event_name: "PreToolUse",
     session_id: call.sessionID,
     cwd: dir,
-    tool_name: "Bash",
+    tool_name: EDIT_TOOLS.has(tool) ? tool : "Bash",
     tool_input: call.input ?? {},
   });
 }
