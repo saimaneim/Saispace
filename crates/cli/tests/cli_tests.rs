@@ -1619,6 +1619,12 @@ fn demo_tells_one_short_story() {
         text.lines().all(|line| line.chars().count() <= 76),
         "{text}"
     );
+    let typed_by_you: Vec<_> = text.lines().filter(|l| l.starts_with("  you ")).collect();
+    assert_eq!(typed_by_you.len(), 1, "{text}");
+    assert!(
+        !typed_by_you[0].contains("sai "),
+        "the agent runs the commands, not the user: {text}"
+    );
     let order = ["Monday", "Lesson saved", "Tuesday", "BLOCKED", "OK"];
     let found: Vec<_> = order.iter().map(|word| text.find(word)).collect();
     assert!(

@@ -362,14 +362,16 @@ pub fn render_recall(hits: &[Memory], records: &BTreeMap<String, LessonRecord>) 
 }
 
 /// Context for an error that came back in the session that was shown its
-/// lesson: a stronger measure is the user's call.
+/// lesson. The agent puts the warning on by itself; stopping a command is the
+/// user's call.
 #[must_use]
 pub fn render_promotion(lesson: &Memory) -> String {
     let id = crate::short_id(lesson.id);
     format!(
         "saispace: the lesson \"{}\" [{id}] was shown in this session and its error came back. \
-         `sai lesson promote {id}` proposes a guard or check and what it would have caught; if it finds none, \
-         pass your own with --guard '<regex>'. Show the user the proposal and add --apply only if they agree.",
+         Run `sai lesson promote {id}` yourself: it proposes a guard or check and what it would have caught. \
+         If that is right, add --apply (it only warns); if it finds none, pass your own with --guard '<regex>'. \
+         Tell the user in one line, and add --enforce to block it only if they ruled it out for good or agree.",
         excerpt(&lesson.title, 90)
     )
 }

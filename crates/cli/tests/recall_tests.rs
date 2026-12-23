@@ -1164,6 +1164,30 @@ fn a_lesson_whose_error_comes_back_becomes_a_guard_that_stops_it() {
     );
 }
 
+/// The agent learns at the save itself how to guard the command, so nobody has
+/// to type it, and hears nothing more once the guard is on.
+#[test]
+fn saving_a_lesson_tells_the_agent_how_to_guard_its_command() {
+    let sb = Sandbox::new("offer");
+    let save = |title: &str, content: &str| {
+        let args = ["memory", "save", "--kind", "preference", "--topic", title];
+        let text = ["--title", title, "--content", content];
+        sb.ok(&[&args[..], &text[..]].concat(), &[])
+    };
+    let rule = "Use `git push --force-with-lease`, never `git push --force`.";
+    let saved = save("force", rule);
+    let id = saved.split_whitespace().next().unwrap_or_default();
+    let apply = format!("sai lesson promote {id} --apply");
+    assert!(saved.contains(&apply), "{saved}");
+
+    sb.ok(&["lesson", "promote", id, "--apply"], &[]);
+    let updated = save("force", rule);
+    assert!(!updated.contains("lesson promote"), "{updated}");
+
+    let other = save("language", "Answer in Spanish, never in English.");
+    assert!(!other.contains("lesson promote"), "{other}");
+}
+
 #[test]
 fn a_guarded_lesson_is_not_suggested_again() {
     let sb = Sandbox::new("guarded");

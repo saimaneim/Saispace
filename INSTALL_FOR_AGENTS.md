@@ -1,6 +1,7 @@
 # Install saispace (for coding agents)
 
-Run these steps in order. Each one is safe to repeat.
+Run these steps in order, yourself: do not hand them to the user. Each one is
+safe to repeat. At the end, tell the user in one or two lines what you connected.
 
 ## 1. Install
 

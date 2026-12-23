@@ -53,9 +53,16 @@ those fixes.
 
 ### From a lesson to a measure
 
-When the error comes back in a session that already read the lesson, saispace
-suggests `sai lesson promote <id>` once in that session. The command proposes
-the strongest measure that fits:
+The agent does this, not you. It can save the lesson with its guard
+(`cmd:<regex>`). When it saves a `preference` or a `bugfix` that names a command
+to avoid and has no guard, the answer to the save tells it to run
+`sai lesson promote <id> --apply`. When the error comes back in a session that
+already read the lesson, saispace suggests the same once in that session.
+
+A guard put on with `--apply` only warns. The agent blocks the command with
+`--enforce` when you ruled it out for good or agree, and tells you. You can run
+the same commands by hand. `sai lesson promote` proposes the strongest measure
+that fits:
 
 1. A command guard, from the command the lesson rejects ("use `pnpm`, not `npm
    install`", "never StrictHostKeyChecking=no"), from what the commands that hit
@@ -68,7 +75,7 @@ the strongest measure that fits:
    anchored to, a file of that kind.
 3. Memory only, with the reason.
 
-Before you decide, it tries the guard on the shell commands that Claude Code,
+It tries the guard on the shell commands that Claude Code,
 Codex and OpenCode ran on this machine in the last 30 days and shows how many that hit the error
 it covers and which ones that worked it would also match. A check is tried on
 the current files. When the fix starts like the mistake (`pkill -f "[p]attern"`)

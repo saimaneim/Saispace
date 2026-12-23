@@ -196,7 +196,13 @@ fn play(demo: &mut Demo) -> CliResult<()> {
         .next()
         .unwrap_or_default()
         .to_string();
-    let shown = [format!("Lesson saved: {lesson}")];
+    if !saved.contains(&format!("sai lesson promote {id} --apply")) {
+        return Err(unexpected("lesson", &saved));
+    }
+    let shown = [
+        format!("Lesson saved: {lesson}"),
+        "Tells the agent how to block that command.".to_string(),
+    ];
     demo.show(
         "agent",
         FIRST,
@@ -208,7 +214,7 @@ fn play(demo: &mut Demo) -> CliResult<()> {
     for (flag, shown) in [("--apply", &[][..]), ("--enforce", &guard)] {
         let answer = demo.sai(&["lesson", "promote", &id, flag], "")?;
         let call = format!("$ sai lesson promote {id} {flag}");
-        demo.show("you", FIRST, &call, Answer::new(&answer, shown));
+        demo.show("agent", FIRST, &call, Answer::new(&answer, shown));
     }
 
     let reason = demo
@@ -262,7 +268,7 @@ pub fn run(args: &DemoArgs) -> CliResult<()> {
         return Ok(());
     }
     crate::out!(
-        "\nTry it with your agents: {}",
+        "\nYou typed one sentence. The agent did the rest.\nTry it with your agents: {}",
         crate::style::command("sai setup")
     );
     Ok(())

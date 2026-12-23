@@ -57,6 +57,11 @@ answer a call but are no longer listed, because every listed tool costs each
 session tokens and the CLI covers them (`sai doctor`, `sai project list`,
 `sai anchor status`). They go in the next minor release.
 
+`save_memory` takes `triggers`: the exact error line, `env:<host>`, or
+`cmd:<regex>` to block a shell command (`cmd-warn:<regex>` only warns). When a
+lesson names a command to avoid and has no guard, the answer has a `guard` field
+that tells the agent how to put one on.
+
 `save_memory` also takes `supersedes` (the id of the memory this one replaces:
 it stays for audit but leaves search, and its triggers move here when the new
 memory has none), `files` (the files it is about, so a later read reports when

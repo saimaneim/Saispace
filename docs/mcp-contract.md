@@ -49,7 +49,7 @@ remains the source of truth for property types and defaults.
 | `memory_timeline` | Project history by day. | none | Array of day views with decisions, releases and merges. | Project resolution error. |
 | `register_project` | Register a directory and detect its stack. | `name`, `path` | `RegisterProjectResponse`: project fields plus `stack` and optional `stack_error`. | Invalid path, duplicate path, stack detection error (non-fatal). |
 | `resolve_conflict` | Settle two contradicting memories; the dropped one is archived into the kept one. | `keep`, `drop` | `{kept, archived}` (short ids). | Unknown id, same id, database error. |
-| `save_memory` | Save durable knowledge; same `topic_key` in the same scope updates. | `title`, `content` | `{id, action, topic_key?, pinned, triggers, linked?, similar?, hint?}`. | Invalid kind, unknown project, unknown `supersedes`, invalid expiry. |
+| `save_memory` | Save durable knowledge; same `topic_key` in the same scope updates. | `title`, `content` | `{id, action, topic_key?, pinned, triggers, linked?, similar?, hint?, guard?}`. | Invalid kind, unknown project, unknown `supersedes`, invalid expiry. |
 | `search_memory` | FTS5 search over memories, project names and rules; current project plus global by default. | `query` | Array of hits `{kind, id, title, snippet}`. | Empty query, database/FTS error. |
 | `tidy_memories` | Plan (or apply) duplicate merges, stale memories, surplus sessions and orphans. | none | `TidyView`: planned/applied summaries and item lists. | Project resolution error, apply failure. |
 | `upsert_tech_rule` | Create or replace a rule for a technology and optional version prefix. | `technology`, `rule` | `TechRule`. | Empty fields, database error. |

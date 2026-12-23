@@ -1,4 +1,21 @@
-# Build and release
+# Install, build and release
+
+## Install
+
+```sh
+# Linux and macOS: the CLI and the MCP server, plus the app on macOS
+curl -fsSL https://github.com/saimaneim/saispace/releases/latest/download/install.sh | sh
+
+# Homebrew: the formula brings the CLI and MCP, the cask the macOS app
+brew tap saimaneim/saispace https://github.com/saimaneim/saispace
+brew install saimaneim/saispace/saispace
+brew install --cask saimaneim/saispace/saispace-app
+```
+
+On Windows (x64), download the archive from the
+[latest release](https://github.com/saimaneim/saispace/releases/latest). It also
+has the desktop app for Linux. What each system needs is in
+[Platform support](#platform-support).
 
 ## Requirements
 
@@ -20,6 +37,18 @@ The Linux CLI and MCP are built on `ubuntu:20.04` (glibc 2.31) on purpose, so
 older distributions keep working. The desktop app cannot: Tauri 2 needs
 webkit2gtk-4.1 and a newer glibc, so it is built on `ubuntu-22.04` (glibc 2.35)
 and Debian 11 / Ubuntu 20.04 users get the CLI only.
+
+## Workspace
+
+```text
+crates/core     Database, migrations, models, FTS5 search
+crates/cli      `sai` binary
+crates/mcp      `saispace-mcp` binary (rmcp, stdio transport)
+crates/rules    Rule engine for `.agents/checks` (`sai check`)
+crates/tui      Terminal viewer (`sai tui`)
+apps/desktop    Tauri 2 desktop app (React + Vite frontend, Rust backend)
+integrations/   Agent integrations (OpenCode and Hermes plugins, Codex/Cursor docs)
+```
 
 ## Build from source
 
