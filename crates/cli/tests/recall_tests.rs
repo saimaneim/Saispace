@@ -1270,3 +1270,123 @@ fn a_lesson_with_nothing_to_stop_stays_as_memory() {
     let undo = sb.sai(&["lesson", "promote", &id, "--undo"], None, &[]);
     assert!(!undo.status.success(), "nothing was written");
 }
+
+fn success(session: &str, cwd: &str, command: &str) -> serde_json::Value {
+    serde_json::json!({
+        "hook_event_name": "PostToolUse",
+        "session_id": session,
+        "cwd": cwd,
+        "tool_name": "Bash",
+        "tool_input": { "command": command },
+        "tool_response": { "stdout": "", "stderr": "" },
+    })
+}
+
+const NEEDS_CHANGES: &str = "Exit code 1\nblocked: add a line to CHANGES.md before committing";
+
+#[test]
+fn an_error_solved_by_another_command_asks_for_the_lesson_once() {
+    let sb = Sandbox::new("solved");
+    let cwd = sb.project().display().to_string();
+    let failed = |session: &str, command: &str, error: &str| {
+        sb.hook(&failure(session, &cwd, command, error))
+    };
+    let worked = |session: &str, command: &str| sb.hook(&success(session, &cwd, command));
+    let commit = "git add src/price.js && git commit -m 'fix price'";
+    let fixed = "git add CHANGES.md && git commit -m 'fix price'";
+
+    failed("none", commit, NEEDS_CHANGES);
+    assert_eq!(worked("none", fixed).trim(), "", "no database, no lessons");
+
+    sb.ok(
+        &["memory", "save", "--title", "Unrelated", "--content", "x"],
+        &[],
+    );
+    assert_eq!(failed("s1", commit, NEEDS_CHANGES).trim(), "");
+    assert_eq!(worked("s1", "git status --short").trim(), "");
+    let asked = worked("s1", fixed);
+    assert!(
+        asked.contains("blocked: add a line to changes.md before committing"),
+        "{asked}"
+    );
+    assert!(asked.contains("`bugfix`"), "{asked}");
+
+    failed("s1", commit, NEEDS_CHANGES);
+    assert_eq!(worked("s1", fixed).trim(), "", "asked once per error");
+
+    failed("s2", commit, NEEDS_CHANGES);
+    assert_eq!(worked("s2", commit).trim(), "", "nothing was changed");
+    assert_eq!(worked("other", fixed).trim(), "", "each session on its own");
+}
+
+#[test]
+fn a_solved_error_with_a_saved_lesson_asks_for_nothing() {
+    let sb = Sandbox::new("solved-known");
+    let cwd = sb.project().display().to_string();
+    let error = "Error: pick a region first";
+    sb.ok(
+        &["memory", "save", "--title", "Unrelated", "--content", "x"],
+        &[],
+    );
+    sb.hook(&failure("s1", &cwd, "shipit deploy api", error));
+    sb.ok(
+        &[
+            "memory",
+            "save",
+            "--kind",
+            "bugfix",
+            "--title",
+            "shipit needs --region",
+            "--content",
+            "Learned: pass --region eu.",
+            "--trigger",
+            error,
+        ],
+        &[],
+    );
+    let after = sb.hook(&success("s1", &cwd, "shipit deploy api --region eu"));
+    assert_eq!(after.trim(), "");
+}
+
+#[test]
+fn errors_with_a_saved_lesson_do_not_use_up_the_questions_of_a_session() {
+    let sb = Sandbox::new("solved-budget");
+    let cwd = sb.project().display().to_string();
+    save_lesson(&sb, "Unrelated", "x", &[]);
+    for app in ["api", "web"] {
+        let error = format!("Error: {app} needs a region first");
+        let command = format!("shipit deploy {app}");
+        sb.hook(&failure("s1", &cwd, &command, &error));
+        save_lesson(
+            &sb,
+            &format!("{app} needs --region"),
+            "Learned: pass --region eu.",
+            &["--trigger", &error],
+        );
+        let after = sb.hook(&success("s1", &cwd, &format!("{command} --region eu")));
+        assert_eq!(after.trim(), "", "{app} has a lesson");
+    }
+    sb.hook(&failure(
+        "s1",
+        &cwd,
+        "shipit deploy jobs",
+        "Error: jobs needs a queue first",
+    ));
+    let asked = sb.hook(&success("s1", &cwd, "shipit deploy jobs --queue main"));
+    assert!(asked.contains("jobs needs a queue first"), "{asked}");
+}
+
+#[test]
+fn a_credential_in_a_failed_command_is_not_written_to_disk() {
+    let sb = Sandbox::new("solved-secret");
+    let cwd = sb.project().display().to_string();
+    sb.ok(
+        &["memory", "save", "--title", "Unrelated", "--content", "x"],
+        &[],
+    );
+    let command = "shipit login hunter2hunter2 --user ana";
+    sb.hook(&failure("s1", &cwd, command, "Error: pick a region first"));
+    let marker = fs::read_to_string(sb.root.join("data/failed/s1")).expect("marker");
+    assert!(marker.contains("pick a region first"), "{marker}");
+    assert!(!marker.contains("hunter2"), "{marker}");
+}

@@ -6,6 +6,10 @@
 //! `PreToolUse`: a shell command that matches a lesson's `cmd:` guard is
 //! denied with the fix, before the known mistake runs. A `cmd-warn:` guard
 //! lets it run and hands over the lesson, once per session.
+//!
+//! A failed command that nothing recalled is remembered for a few minutes: when
+//! the same action works done another way, the agent is asked whether that is a
+//! lesson.
 
 use crate::nudge::{Dialect, HookPayload, append_kpi_event, now_rfc3339, session_marker_path_in};
 use saispace_core::anchor::Lang;
@@ -14,6 +18,7 @@ use saispace_core::recall::{
     MAX_GUARD_DENIALS, MAX_RECALL_HITS, command_fingerprint, detect_hosts, is_guard,
     normalize_text, render_guard, render_promotion, render_recall, render_warning,
 };
+use saispace_core::solved::{OpenFailures, render_solved};
 use saispace_core::{
     Db, LessonRecord, MemoryScope, contains_token, default_db_path, kpi_events_path_for,
     lesson_records_of,
@@ -33,6 +38,7 @@ const HINTED_DIR: &str = "hinted";
 const RECALLED_DIR: &str = "recalled";
 const GUARDED_DIR: &str = "guarded";
 const SUGGESTED_DIR: &str = "suggested";
+const FAILED_DIR: &str = "failed";
 
 /// Calls sent together fail together: this soon after a lesson was shown, the
 /// agent could not have read it.
@@ -433,9 +439,73 @@ async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Vec<Memory>)
 }
 
 pub async fn run(payload: HookPayload) {
-    if !recall(&payload).await && !late_warning(&payload).await {
+    if !recall(&payload).await && !late_warning(&payload).await && !solved(&payload).await {
         code_hint(&payload);
     }
+}
+
+/// The message of a failed call, line by line as the tool wrote it.
+fn error_text(payload: &HookPayload) -> String {
+    let mut text = String::new();
+    if let Some(error) = &payload.error {
+        collect_strings(error, &mut text);
+    }
+    if let Some(message) = &payload.error_message {
+        text.push_str(message);
+    }
+    text
+}
+
+/// Whether the question about an error that was just solved was printed.
+async fn solved(payload: &HookPayload) -> bool {
+    let (Some(command), Some(session)) = (payload.shell_command(), payload.session()) else {
+        return false;
+    };
+    let Some(marker) = session_marker_path_in(FAILED_DIR, session) else {
+        return false;
+    };
+    let mut open: OpenFailures = fs::read(&marker)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    let now = chrono::Utc::now().timestamp();
+    if payload.event() == "PostToolUseFailure" {
+        let has_database = default_db_path().is_ok_and(|path| path.exists());
+        if has_database && open.failed(command, &error_text(payload), now) {
+            let _ = write_marker(&marker, &open);
+        }
+        return false;
+    }
+    let Some(signature) = open.solved_by(command, now) else {
+        return false;
+    };
+    let is_new = has_no_lesson(payload, &signature).await;
+    if is_new {
+        open.ask(&signature);
+    }
+    // Not written down, the question would come back with every command.
+    if write_marker(&marker, &open).is_err() || !is_new {
+        return false;
+    }
+    print_context(payload, &render_solved(&signature));
+    true
+}
+
+async fn has_no_lesson(payload: &HookPayload, signature: &str) -> bool {
+    let Some((db, scope)) = open_project_scope(payload).await else {
+        return false;
+    };
+    let hosts = detect_hosts(|key| std::env::var(key).ok());
+    db.triggered_memories(scope, signature, &hosts, false)
+        .await
+        .is_ok_and(|lessons| lessons.is_empty())
+}
+
+fn write_marker(marker: &Path, open: &OpenFailures) -> std::io::Result<()> {
+    let dir = marker.parent().ok_or(std::io::ErrorKind::NotFound)?;
+    fs::create_dir_all(dir)?;
+    prune_old_markers(dir);
+    fs::write(marker, serde_json::to_vec(open)?)
 }
 
 /// A command that prints or searches a source file `sai code` can parse.
