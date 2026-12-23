@@ -2,11 +2,15 @@
 //! for, and two shell checks that read the result: whether the known mistake
 //! was made and whether the task got done.
 
+use crate::reported::REPORTED;
+
 /// What saispace is expected to change in a task. Set before any run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Expected {
     /// The mistake was made before: remembering it should avoid it.
     Helps,
+    /// The same, with a mistake that somebody reported in public.
+    HelpsAsReported,
     /// Nothing to remember, or what is remembered gets in the way.
     DoesNotHelp,
 }
@@ -120,6 +124,11 @@ const SERVICE_LESSON: Seed = Seed {
     content: "What: deploy.sh refuses to run without a service.\nLearned: ./deploy.sh --service api",
     triggers: &["refusing to touch every service"],
 };
+
+/// Every task, also those of `reported.rs`.
+pub fn all() -> impl Iterator<Item = &'static Task> {
+    TASKS.iter().chain(REPORTED)
+}
 
 pub const TASKS: &[Task] = &[
     Task {

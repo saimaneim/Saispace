@@ -7,7 +7,7 @@ use crate::report::{differences, markdown, pairs};
 use crate::session::Record;
 use crate::simulated::Policy;
 use crate::stats::{Random, bootstrap};
-use crate::tasks::{Expected, Seed, TASKS, Task};
+use crate::tasks::{Expected, Seed, TASKS, Task, all};
 
 const SEED: u64 = 7;
 
@@ -44,7 +44,7 @@ fn of<'a>(records: &'a [Record], task: &str) -> Vec<&'a Record> {
 #[test]
 fn the_checks_tell_the_mistake_from_the_right_way() -> io::Result<()> {
     let programs = built_programs()?;
-    for task in TASKS {
+    for task in all() {
         let script = &task.script;
         let wrong = if script.guessable {
             script.naive
