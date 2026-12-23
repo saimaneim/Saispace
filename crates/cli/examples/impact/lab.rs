@@ -35,6 +35,8 @@ pub struct Lab<'a> {
     pub task: &'a Task,
     /// Whether this copy runs with saispace.
     pub remembers: bool,
+    /// Whether the agent keeps its own notes, in a folder of this copy.
+    pub own_memory: bool,
 }
 
 impl<'a> Lab<'a> {
@@ -47,6 +49,7 @@ impl<'a> Lab<'a> {
             root,
             task,
             remembers,
+            own_memory: false,
         };
         std::fs::create_dir_all(lab.home())?;
         std::fs::create_dir_all(lab.programs())?;
@@ -176,7 +179,17 @@ impl<'a> Lab<'a> {
         }
     }
 
+    /// Where the agent keeps its own notes, away from those of the user.
+    pub fn notes(&self) -> PathBuf {
+        self.root().join("notes")
+    }
+
     pub fn has_memories(&self) -> io::Result<bool> {
+        if self.own_memory {
+            return Ok(
+                std::fs::read_dir(self.notes()).is_ok_and(|mut notes| notes.next().is_some())
+            );
+        }
         if !self.remembers {
             return Ok(false);
         }
@@ -186,6 +199,36 @@ impl<'a> Lab<'a> {
             .output()?;
         let memories: Value = serde_json::from_slice(&listed.stdout)?;
         Ok(memories.as_array().is_some_and(|all| !all.is_empty()))
+    }
+
+    /// The command guards of every memory.
+    pub fn guards(&self) -> io::Result<Vec<String>> {
+        let listed = self
+            .command("sai")
+            .args(["memory", "list", "--all", "--json"])
+            .output()?;
+        let memories: Value = serde_json::from_slice(&listed.stdout)?;
+        let mut guards = Vec::new();
+        for memory in memories.as_array().into_iter().flatten() {
+            let id = memory["id"].as_str().unwrap_or_default();
+            let shown = self
+                .command("sai")
+                .args(["memory", "get", id, "--json"])
+                .output()?;
+            let shown: Value = serde_json::from_slice(&shown.stdout)?;
+            guards.extend(
+                shown["triggers"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .filter(|trigger| {
+                        trigger.starts_with("cmd:") || trigger.starts_with("cmd-warn:")
+                    })
+                    .map(str::to_string),
+            );
+        }
+        Ok(guards)
     }
 
     /// Runs what the plugin hooks to `payload`'s event and returns its output.

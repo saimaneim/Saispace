@@ -1097,6 +1097,8 @@ fn a_lesson_whose_error_comes_back_becomes_a_guard_that_stops_it() {
         "What: never use `git push --force`.\nLearned: use `git push --force-with-lease` on your own branch.",
         &["--trigger", "protected branch hook declined"],
     );
+    // Its own words already gave it a guard: this is the way without one.
+    sb.ok(&["lesson", "promote", &id, "--undo"], &[]);
     let fails = || sb.hook(&failure("s1", &cwd, mistake, REJECTED));
 
     assert!(
@@ -1164,28 +1166,49 @@ fn a_lesson_whose_error_comes_back_becomes_a_guard_that_stops_it() {
     );
 }
 
-/// The agent learns at the save itself how to guard the command, so nobody has
-/// to type it, and hears nothing more once the guard is on.
+/// The user rules a command out once, in the chat. Nobody types anything else.
 #[test]
-fn saving_a_lesson_tells_the_agent_how_to_guard_its_command() {
-    let sb = Sandbox::new("offer");
-    let save = |title: &str, content: &str| {
-        let args = ["memory", "save", "--kind", "preference", "--topic", title];
+fn saving_a_rule_against_a_command_blocks_it() {
+    let sb = Sandbox::new("own-guard");
+    let save = |kind: &str, title: &str, content: &str| {
+        let args = ["memory", "save", "--kind", kind, "--topic", title];
         let text = ["--title", title, "--content", content];
-        sb.ok(&[&args[..], &text[..]].concat(), &[])
+        let saved = sb.ok(&[&args[..], &text[..]].concat(), &[]);
+        let id = saved
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        (id, saved)
     };
     let rule = "Use `git push --force-with-lease`, never `git push --force`.";
-    let saved = save("force", rule);
-    let id = saved.split_whitespace().next().unwrap_or_default();
-    let apply = format!("sai lesson promote {id} --apply");
-    assert!(saved.contains(&apply), "{saved}");
+    let (id, saved) = save("preference", "force", rule);
+    assert!(saved.contains("is now blocked"), "{saved}");
+    assert!(denies(&sb, "s1", "git push --force origin main"));
+    assert!(!denies(
+        &sb,
+        "s1",
+        "git push --force-with-lease origin main"
+    ));
 
-    sb.ok(&["lesson", "promote", id, "--apply"], &[]);
-    let updated = save("force", rule);
-    assert!(!updated.contains("lesson promote"), "{updated}");
+    sb.ok(&["lesson", "promote", &id, "--undo"], &[]);
+    let (_, edited) = save("preference", "force", rule);
+    assert!(edited.contains("sai lesson promote"), "{edited}");
+    assert!(
+        !denies(&sb, "s2", "git push --force origin main"),
+        "a guard somebody removed does not come back with an edit"
+    );
 
-    let other = save("language", "Answer in Spanish, never in English.");
-    assert!(!other.contains("lesson promote"), "{other}");
+    let (_, own) = save("bugfix", "clean", "Never `git clean -fdx`: it wiped .env.");
+    assert!(own.contains("gives a warning"), "{own}");
+    assert!(!denies(&sb, "s3", "git clean -fdx"));
+
+    let (_, other) = save(
+        "preference",
+        "language",
+        "Answer in Spanish, never in English.",
+    );
+    assert!(!other.contains("guard:"), "{other}");
 }
 
 #[test]

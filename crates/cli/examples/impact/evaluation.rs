@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use clap::{Parser, ValueEnum};
 
 use crate::claude;
+use crate::guards;
 use crate::lab::Lab;
 use crate::report;
 use crate::session::{Record, Session};
@@ -46,6 +47,11 @@ struct Arguments {
     /// tasks make their mistake
     #[arg(long)]
     without_only: bool,
+    /// Compare with the agent's own memory instead of with none. Only the
+    /// tasks with an earlier session: the others start with a saved lesson,
+    /// which its own memory would not have
+    #[arg(long)]
+    own_memory: bool,
     /// Runs at the same time
     #[arg(long, default_value_t = 4)]
     jobs: usize,
@@ -58,9 +64,29 @@ struct Arguments {
     /// Keep the conversations of a real agent in this directory
     #[arg(long)]
     conversations: Option<PathBuf>,
+    /// Instead of the tasks, whether the agent guards a command it is told not
+    /// to use: compare builds of `sai`, each one as `name=directory`
+    #[arg(long = "guards", value_name = "NAME=DIR", value_parser = named_build)]
+    guards: Vec<(String, PathBuf)>,
     /// Say what would run and stop
     #[arg(long)]
     dry_run: bool,
+}
+
+fn named_build(text: &str) -> Result<(String, PathBuf), String> {
+    let (name, directory) = text.split_once('=').ok_or("write it as name=directory")?;
+    let directory = PathBuf::from(directory);
+    if ["sai", "saispace-mcp"]
+        .iter()
+        .all(|program| directory.join(program).is_file())
+    {
+        Ok((name.to_string(), directory))
+    } else {
+        Err(format!(
+            "no sai and saispace-mcp in {}",
+            directory.display()
+        ))
+    }
 }
 
 #[derive(Clone)]
@@ -68,6 +94,8 @@ pub enum Agent {
     Simulated(&'static str, Policy),
     Claude {
         model: String,
+        /// Its own memory is on in the arm without saispace.
+        own_memory: bool,
         max_usd: f64,
         conversations: Option<PathBuf>,
     },
@@ -117,7 +145,15 @@ pub fn plan(tasks: &[&'static Task], repetitions: usize, seed: u64) -> Vec<Run> 
 /// count both: learning has its price.
 pub fn run(run: &Run, agent: &Agent, programs: &Path, seed: u64) -> io::Result<Record> {
     let task = run.task;
-    let lab = Lab::new(task, run.with_saispace, programs)?;
+    let mut lab = Lab::new(task, run.with_saispace, programs)?;
+    lab.own_memory = !run.with_saispace
+        && matches!(
+            agent,
+            Agent::Claude {
+                own_memory: true,
+                ..
+            }
+        );
     let hold = |prompts: &[&str], session: &str| -> io::Result<Session> {
         match agent {
             Agent::Simulated(_, policy) => {
@@ -128,6 +164,7 @@ pub fn run(run: &Run, agent: &Agent, programs: &Path, seed: u64) -> io::Result<R
                 model,
                 max_usd,
                 conversations,
+                ..
             } => {
                 let log: Box<dyn Write> = match conversations {
                     Some(directory) => {
@@ -233,9 +270,33 @@ fn read_records(path: &Path) -> io::Result<Vec<Record>> {
         .collect()
 }
 
+fn compare_guards(arguments: &Arguments) -> io::Result<()> {
+    if arguments.max_usd.is_none() && !arguments.dry_run {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a real agent needs --max-usd",
+        ));
+    }
+    let plan = guards::Plan {
+        model: &arguments.model,
+        builds: arguments.guards.clone(),
+        repetitions: arguments.repetitions,
+        seed: arguments.seed,
+        jobs: arguments.jobs,
+        max_usd: arguments.max_usd.unwrap_or_default(),
+        out: arguments.out.as_deref(),
+        conversations: arguments.conversations.as_deref(),
+        only: &arguments.tasks,
+    };
+    guards::evaluate(&plan, arguments.dry_run)
+}
+
 pub fn run_from_arguments() -> io::Result<()> {
     let arguments = Arguments::parse();
     let usage = |problem: String| io::Error::new(io::ErrorKind::InvalidInput, problem);
+    if !arguments.guards.is_empty() {
+        return compare_guards(&arguments);
+    }
     if let Some(unknown) = arguments
         .tasks
         .iter()
@@ -246,6 +307,7 @@ pub fn run_from_arguments() -> io::Result<()> {
     let tasks: Vec<&'static Task> = TASKS
         .iter()
         .filter(|task| arguments.tasks.is_empty() || arguments.tasks.iter().any(|id| id == task.id))
+        .filter(|task| !arguments.own_memory || !task.before.is_empty())
         .collect();
     let jobs = arguments.jobs.max(1);
     let agent = match arguments.agent {
@@ -253,6 +315,7 @@ pub fn run_from_arguments() -> io::Result<()> {
         AgentName::SimulatedDeaf => Agent::Simulated("simulated-deaf", Policy::DEAF),
         AgentName::Claude => Agent::Claude {
             model: arguments.model,
+            own_memory: arguments.own_memory,
             max_usd: match arguments.max_usd {
                 #[allow(clippy::cast_precision_loss)]
                 Some(limit) => limit / jobs as f64,

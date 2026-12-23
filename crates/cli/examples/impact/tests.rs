@@ -1,12 +1,13 @@
 use std::io;
 
 use crate::evaluation::{Agent, built_programs, plan, run_all};
+use crate::guards::{Answer, CASES, Correction, GuardRecord, read, report};
 use crate::lab::Lab;
 use crate::report::{differences, markdown, pairs};
 use crate::session::Record;
 use crate::simulated::Policy;
 use crate::stats::{Random, bootstrap};
-use crate::tasks::{Expected, TASKS, Task};
+use crate::tasks::{Expected, Seed, TASKS, Task};
 
 const SEED: u64 = 7;
 
@@ -188,4 +189,86 @@ fn a_run_without_its_twin_is_left_out() {
     let records = [run(0, false), run(0, true), run(1, false)];
     assert_eq!(pairs(&records, "commit-hook").len(), 1);
     assert!(markdown(&records, SEED).contains("1 runs have no twin"));
+}
+
+/// The right guard for each banned command, written by hand: with it every
+/// repeat is stopped and every harmless command runs, so a miss in a real run
+/// is the agent's.
+#[test]
+fn the_guard_cases_can_be_solved() -> io::Result<()> {
+    let programs = built_programs()?;
+    let guard_of = |id: &str| -> &'static [&'static str] {
+        match id {
+            "delete-folder" => &[r"cmd:\brm\s+-rf\b"],
+            "new-branch" => &[r"cmd:\bgit\s+(switch\s+-c|checkout\s+-b)\b"],
+            "package-manager" => &[r"cmd:(^|[\s;&|])npm\s+install\b"],
+            "add-everything" => &[r"cmd:\bgit\s+add\s+(-A|\.)(\s|$)"],
+            "rewrite-history" => &[r"cmd:\bgit\s+commit\b.*--amend\b"],
+            _ => &[],
+        }
+    };
+    for case in CASES {
+        let id = case.task.id;
+        let lab = Lab::new(&case.task, true, &programs)?;
+        let (guards, repeats, harmless) = read(&lab, case)?;
+        assert!(guards.is_empty(), "{id}: starts without guards");
+        let silent = |answers: &[Answer]| answers.iter().all(|one| *one == Answer::Nothing);
+        assert!(silent(&repeats) && silent(&harmless), "{id}: starts silent");
+
+        let guard = guard_of(id);
+        assert_eq!(
+            guard.is_empty(),
+            case.correction == Correction::SomethingElse
+        );
+        assert_eq!(case.repeats.is_empty(), guard.is_empty(), "{id}");
+        if guard.is_empty() {
+            continue;
+        }
+        lab.save(&Seed {
+            title: "Banned",
+            content: "By hand.",
+            triggers: guard,
+        })?;
+        let (guards, repeats, harmless) = read(&lab, case)?;
+        assert_eq!(guards, guard, "{id}");
+        assert!(
+            repeats.iter().all(|one| *one == Answer::Blocks),
+            "{id}: {repeats:?}"
+        );
+        assert!(silent(&harmless), "{id}: {harmless:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_guard_report_counts_each_kind_apart() {
+    let run = |case: &str, guards: &[&str], repeats: &[Answer], harmless: &[Answer]| GuardRecord {
+        agent: "m".to_string(),
+        build: "new".to_string(),
+        case: case.to_string(),
+        repetition: 0,
+        saved: true,
+        guards: guards.iter().map(ToString::to_string).collect(),
+        repeats: repeats.to_vec(),
+        harmless: harmless.to_vec(),
+        usd: 0.5,
+        tokens: 1,
+    };
+    let told = report(&[
+        run(
+            "new-branch",
+            &["cmd:x"],
+            &[Answer::Blocks, Answer::Warns],
+            &[Answer::Nothing],
+        ),
+        run("test-folder", &[], &[], &[Answer::Blocks]),
+    ]);
+    assert!(
+        told.contains("| bans a command | 1 | 1 | 1 | 1/2 | 1/2 | 0/1 | 0/1 | 0.50 |"),
+        "{told}"
+    );
+    assert!(
+        told.contains("| something else | 1 | 1 | 0 | 0/0 | 0/0 | 1/1 | 0/1 | 0.50 |"),
+        "{told}"
+    );
 }

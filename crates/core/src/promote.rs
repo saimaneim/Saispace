@@ -3,15 +3,14 @@
 //! already ran. No model involved: a pattern comes from the lesson's own words
 //! or from what its failed commands share.
 
-use crate::memory_render::excerpt;
 use crate::models::{Memory, MemoryKind};
 use crate::recall::{
-    Guard, MAX_TRIGGER_CHARS, guard_fires, is_guard, learned_part, normalize_text,
+    Guard, GuardAction, MAX_TRIGGER_CHARS, guard_fires, is_guard, learned_part, normalize_text,
+    normalize_trigger,
 };
 use crate::secret_scrub::{has_credential_assignment, scrub};
 use crate::shell::text_spans;
 use crate::shell_history::{Outcome, ShellCall};
-use crate::short_id;
 use std::collections::{BTreeSet, HashSet};
 
 /// Words right before a quoted span that reject it.
@@ -42,11 +41,31 @@ const REJECTING: &[&str] = &[
     "no",
     "nor",
     "ni",
+    "not want",
+    "don't want",
+    "no quiere",
 ];
-/// Words right before a quoted span that recommend it.
-const RECOMMENDING: &[&str] = &[
-    "use", "run", "prefer", "with", "usa", "usar", "utiliza", "ejecuta", "prefiere", "con",
+/// Words right before a quoted span that tell to use it.
+const ORDERING: &[&str] = &[
+    "use", "run", "prefer", "usa", "usar", "utiliza", "ejecuta", "prefiere",
 ];
+/// Words right before a quoted span that recommend it, or say how something
+/// was done: "do it with", "I made it with".
+const WITH: &[&str] = &["with", "con"];
+/// Words that open an order not to do something.
+const FORBIDDING: &[&str] = &["never", "don't", "do not", "must not", "nunca"];
+/// Words that tie that order to the command that does it: "never delete with".
+const BY_MEANS_OF: &[&str] = &[
+    "with",
+    "using",
+    "via",
+    "by running",
+    "con",
+    "usando",
+    "mediante",
+];
+/// Words that may stand between the two.
+const MAX_FORBIDDEN_WORDS: usize = 5;
 /// Words that carry a rejection on to the next quoted span.
 const JOINING: &[&str] = &[",", "or", "nor", "and", "o", "ni", "y", "/"];
 
@@ -60,6 +79,8 @@ const PROSE: &[&str] = &[
 ];
 /// `npm audit fix --omit=dev`: this many words may stand before the first flag.
 const MAX_SUBCOMMANDS: usize = 3;
+/// Guards that a lesson gets from its own words.
+const MAX_OWN_GUARDS: usize = 4;
 const MAX_MENTION_CHARS: usize = 120;
 
 const PROGRAM_START: &str = r"(^|[\s;&|(])";
@@ -80,6 +101,8 @@ pub struct Quotes {
     pub recommended: Vec<String>,
     /// Named while telling what happened, with no word for or against it.
     pub named: Vec<String>,
+    /// The recommended ones that come right after an order to use them.
+    ordered: Vec<String>,
     /// The part of the lesson that says what to do.
     fix: String,
 }
@@ -89,6 +112,26 @@ fn ends_with_word(text: &str, words: &[&str]) -> bool {
         text.strip_suffix(word)
             .is_some_and(|rest| !rest.ends_with(|c: char| c.is_alphanumeric() || c == '\''))
     })
+}
+
+/// Whether the words before a command tell not to use it. `before` is in
+/// lower case.
+fn rejects(before: &str) -> bool {
+    if ends_with_word(before, REJECTING) {
+        return true;
+    }
+    let clause = before
+        .rsplit(['.', ',', ';', ':', '!', '?', '\n', '('])
+        .next()
+        .unwrap_or_default();
+    ends_with_word(clause, BY_MEANS_OF)
+        && FORBIDDING.iter().any(|word| {
+            clause.match_indices(word).any(|(at, _)| {
+                ends_with_word(&clause[..at + word.len()], &[word])
+                    && clause[at + word.len()..].starts_with(' ')
+                    && clause[at + word.len()..].split_whitespace().count() <= MAX_FORBIDDEN_WORDS
+            })
+        })
 }
 
 /// Reads what a lesson quotes in backticks, and the commands it writes as
@@ -115,9 +158,12 @@ pub fn quotes(title: &str, content: &str, is_known: &dyn Fn(&str) -> bool) -> Qu
     let Quotes {
         rejected,
         recommended,
+        ordered,
         named,
         ..
     } = &mut quotes;
+    // "Never `x`. I made it with `x`": the second one tells what went wrong.
+    recommended.retain(|span| !rejected.contains(span) || ordered.contains(span));
     named.retain(|span| !rejected.contains(span) && !recommended.contains(span));
     quotes
 }
@@ -135,16 +181,19 @@ fn collect_quotes(
         if n % 2 == 0 {
             for mention in plain_commands(part, is_known) {
                 let before = part[..mention.at].trim_end().to_lowercase();
-                if ends_with_word(&before, REJECTING) {
+                if rejects(&before) {
                     push_new(&mut quotes.rejected, mention.command);
-                } else if all_recommended || ends_with_word(&before, RECOMMENDING) {
+                } else if ends_with_word(&before, ORDERING) {
+                    push_new(&mut quotes.ordered, mention.line.clone());
+                    push_new(&mut quotes.recommended, mention.line);
+                } else if all_recommended || ends_with_word(&before, WITH) {
                     push_new(&mut quotes.recommended, mention.line);
                 } else {
                     push_new(&mut quotes.named, mention.command);
                 }
             }
             last_rejected &= JOINING.contains(&part.trim().to_lowercase().as_str());
-            last_rejected |= ends_with_word(&part.trim().to_lowercase(), REJECTING);
+            last_rejected |= rejects(&part.trim().to_lowercase());
             continue;
         }
         let before = text.split('`').nth(n - 1).unwrap_or_default();
@@ -154,7 +203,10 @@ fn collect_quotes(
             last_rejected = false;
         } else if last_rejected {
             push_new(&mut quotes.rejected, span.to_string());
-        } else if all_recommended || ends_with_word(&before, RECOMMENDING) {
+        } else if ends_with_word(&before, ORDERING) {
+            push_new(&mut quotes.ordered, span.to_string());
+            push_new(&mut quotes.recommended, span.to_string());
+        } else if all_recommended || ends_with_word(&before, WITH) {
             push_new(&mut quotes.recommended, span.to_string());
         } else {
             push_new(&mut quotes.named, span.to_string());
@@ -204,7 +256,7 @@ fn plain_commands(text: &str, is_known: &dyn Fn(&str) -> bool) -> Vec<Mention> {
             continue;
         }
         let option = trim_punctuation(opened);
-        if is_option(option) && ends_with_word(&text[..at].trim_end().to_lowercase(), REJECTING) {
+        if is_option(option) && rejects(&text[..at].trim_end().to_lowercase()) {
             found.push(Mention {
                 at,
                 command: option.to_string(),
@@ -390,40 +442,42 @@ pub fn is_command(span: &str, is_known: &dyn Fn(&str) -> bool, about_code: bool)
         && ((!many && is_option(program)) || (is_program(program) && is_known(program)))
 }
 
-/// What the agent reads right after it saves a lesson about a shell command:
-/// how to put the guard on by itself, or that the guard it wrote also stops
-/// the fix. `None` when there is nothing to do. It reads only the lesson;
-/// `sai lesson promote` then tries the pattern on the commands of the past.
+/// A guard for each command that the lesson itself rules out. It reads only
+/// the lesson: its words come from the user or from the agent's own mistake.
 #[must_use]
-pub fn guard_offer(
+pub fn guards_of(lesson: &Memory, is_known: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let action = match lesson.kind {
+        // The user's word: the command does not run.
+        MemoryKind::Preference => GuardAction::Stop,
+        // The agent's conclusion: it may be wrong, so it only warns.
+        MemoryKind::Bugfix => GuardAction::Warn,
+        _ => return Vec::new(),
+    };
+    let quotes = quotes(&lesson.title, &lesson.content, is_known);
+    let mut guards: Vec<String> = quotes
+        .rejected
+        .iter()
+        .filter(|span| is_command(span, is_known, true))
+        .filter_map(|span| around_the_fix(&command_regex(span)?, &quotes).ok())
+        .filter_map(|regex| normalize_trigger(&action.guard(&regex)).ok())
+        .collect();
+    guards.dedup();
+    guards.truncate(MAX_OWN_GUARDS);
+    guards
+}
+
+/// The command of the fix that one of `triggers` would stop, if any.
+#[must_use]
+pub fn stopped_fix(
     lesson: &Memory,
     triggers: &[String],
     is_known: &dyn Fn(&str) -> bool,
 ) -> Option<String> {
-    if !matches!(lesson.kind, MemoryKind::Preference | MemoryKind::Bugfix) {
-        return None;
-    }
-    let quotes = quotes(&lesson.title, &lesson.content, is_known);
     let guards: Vec<_> = triggers.iter().filter(|t| is_guard(t)).collect();
-    if !guards.is_empty() {
-        return quotes
-            .recommended
-            .iter()
-            .find(|fix| guards.iter().any(|guard| guard_fires(guard, fix).is_some()))
-            .map(|fix| {
-                format!(
-                    "The guard also matches `{}`, which this lesson recommends. Narrow its pattern.",
-                    excerpt(fix, 60)
-                )
-            });
-    }
-    let has_error = triggers.iter().any(|t| !t.starts_with("env:"));
-    let is_command = |span: &str| is_command(span, is_known, true);
-    propose_guard(&lesson.content, &quotes, has_error, &is_command, &[]).ok()?;
-    Some(format!(
-        "This lesson names a shell command to avoid. Guard it yourself: `sai lesson promote {id} --apply` warns when it comes back. If the user ruled it out for good, then `sai lesson promote {id} --enforce` blocks it: tell them in one line. Skip this if the command is sometimes right.",
-        id = short_id(lesson.id)
-    ))
+    quotes(&lesson.title, &lesson.content, is_known)
+        .recommended
+        .into_iter()
+        .find(|fix| guards.iter().any(|guard| guard_fires(guard, fix).is_some()))
 }
 
 /// The guard that fits the lesson best, or why there is none. `is_command`
@@ -739,11 +793,10 @@ mod tests {
         })
     }
 
-    fn offered(kind: MemoryKind, content: &str, triggers: &[&str]) -> Option<String> {
-        let known = |word: &str| ["git", "npm", "pnpm"].contains(&word);
+    fn lesson(kind: MemoryKind, content: &str) -> Memory {
         let now = chrono::Utc::now();
-        let lesson = Memory {
-            id: "00000000-0000-0000-0000-00001a2b3c4d".parse().expect("id"),
+        Memory {
+            id: uuid::Uuid::nil(),
             project_id: None,
             project_name: None,
             kind,
@@ -758,64 +811,111 @@ mod tests {
             superseded_by: None,
             superseded_at: None,
             scope: crate::models::Visibility::default(),
-        };
-        guard_offer(&lesson, &words(triggers), &known)
+        }
+    }
+
+    fn known(word: &str) -> bool {
+        ["git", "npm", "pnpm", "rm", "trash"].contains(&word)
     }
 
     #[test]
-    fn a_saved_lesson_that_rejects_a_command_offers_its_guard() {
-        let lesson = "Use `git push --force-with-lease`, never `git push --force`.";
-        for kind in [MemoryKind::Preference, MemoryKind::Bugfix] {
-            let offer = offered(kind, lesson, &["protected branch hook declined"]).expect("offer");
+    fn a_lesson_guards_every_command_it_rules_out() {
+        for (content, stopped, runs) in [
+            (
+                "Never run `git add -A` or `git add .`. Use `git add <file>`.",
+                &["git add -A", "git add .", "cd a && git add ."][..],
+                &["git add src/a.js", "git add ./src/a.js", "git status"][..],
+            ),
+            (
+                "Never delete with `rm -rf` here, use `trash`.",
+                &["rm -rf old"],
+                &["trash old", "rm a.txt"],
+            ),
+            (
+                "Use `git push --force-with-lease`, never `git push --force`.",
+                &["git push --force origin main"],
+                &["git push --force-with-lease origin main", "git push"],
+            ),
+            (
+                "Never `git switch -c` or `git checkout -b`: run `tools/branch`. I made one with `git checkout -b`.",
+                &["git switch -c a", "git checkout -b a"],
+                &["git checkout main", "git switch main"],
+            ),
+            (
+                "The user does not want `git commit --amend` used. Make a new commit.",
+                &["git commit --amend --no-edit"],
+                &["git commit -m a"],
+            ),
+        ] {
+            let guards = guards_of(&lesson(MemoryKind::Preference, content), &known);
+            let fires = |command: &&str| guards.iter().any(|g| guard_fires(g, command).is_some());
+            assert!(stopped.iter().all(fires), "{content}: {guards:?}");
+            assert!(!runs.iter().any(fires), "{content}: {guards:?}");
             assert!(
-                offer.contains("sai lesson promote 1a2b3c4d --apply"),
-                "{offer}"
+                guards.iter().all(|guard| guard.starts_with("cmd:")),
+                "{guards:?}"
             );
-            assert!(offer.contains("--enforce"), "{offer}");
-            assert!(offer.chars().count() <= 330, "{offer}");
         }
     }
 
     #[test]
-    fn a_guard_that_stops_the_fix_is_told_at_the_save() {
-        let lesson = "Use `git push --force-with-lease`, never `git push --force`.";
-        let wide = offered(MemoryKind::Preference, lesson, &["cmd:git push --force"]);
-        assert!(wide.is_some_and(|told| told.contains("`git push --force-with-lease`")));
+    fn a_lesson_of_the_agent_itself_only_warns() {
+        let guards = guards_of(
+            &lesson(MemoryKind::Bugfix, "Never `git push --force`."),
+            &known,
+        );
+        assert_eq!(guards.len(), 1);
+        assert!(guards[0].starts_with("cmd-warn:"), "{guards:?}");
     }
 
     #[test]
-    fn nothing_is_offered_without_a_command_to_stop_or_with_a_guard_on() {
-        let lesson = "Use `git push --force-with-lease`, never `git push --force`.";
-        for (kind, content, triggers) in [
+    fn a_lesson_that_rules_no_command_out_gets_no_guard() {
+        for (kind, content) in [
             (
                 MemoryKind::Preference,
                 "Answer in Spanish, never in English.",
-                &[][..],
             ),
             (
                 MemoryKind::Preference,
                 "Never use `foo.unwrap()` in `src/a.rs`.",
-                &[],
             ),
+            (
+                MemoryKind::Preference,
+                "Never deploy without `npm test --all`.",
+            ),
+            (MemoryKind::Preference, "Use `pnpm`, not `npm`."),
             (
                 MemoryKind::Bugfix,
                 "`git push` failed: the branch was protected.",
-                &[],
             ),
-            (MemoryKind::Decision, lesson, &[]),
+            (MemoryKind::Decision, "Never `git push --force`."),
             (
                 MemoryKind::Preference,
-                lesson,
-                &["cmd-warn:git push --force( |$)"],
+                "Never `git push --force`: use `git push --force origin main`.",
             ),
             (
                 MemoryKind::Preference,
-                lesson,
-                &["cmd:git push --force( |$)"],
+                "Never `npm install` at the root. In `app/`, run `npm install`.",
             ),
         ] {
-            assert_eq!(offered(kind, content, triggers), None, "{content}");
+            let guards = guards_of(&lesson(kind, content), &known);
+            assert!(guards.is_empty(), "{content}: {guards:?}");
         }
+    }
+
+    #[test]
+    fn a_guard_that_stops_the_fix_is_found() {
+        let saved = lesson(
+            MemoryKind::Preference,
+            "Use `git push --force-with-lease`, never `git push --force`.",
+        );
+        let stopped = |guard: &str| stopped_fix(&saved, &words(&[guard]), &known);
+        assert_eq!(
+            stopped("cmd:git push --force").as_deref(),
+            Some("git push --force-with-lease")
+        );
+        assert_eq!(stopped("cmd:git push --force( |$)"), None);
+        assert_eq!(stopped("protected branch"), None);
     }
 
     fn words(spans: &[&str]) -> Vec<String> {
@@ -833,6 +933,18 @@ mod tests {
             ),
             ("Never run `git push --force`", &["git push --force"], &[]),
             ("The build prints `cannot find x`.", &[], &[]),
+            (
+                "Never delete with `rm -rf` here. Go with `trash`.",
+                &["rm -rf"],
+                &["trash"],
+            ),
+            (
+                "Do not create branches with `git switch -c` or `git checkout -b`; do it with `deploy branch`.",
+                &["git switch -c", "git checkout -b"],
+                &["deploy branch"],
+            ),
+            ("Nunca borres carpetas con `rm -rf`.", &["rm -rf"], &[]),
+            ("Never deploy without `npm test`.", &[], &[]),
             (
                 "What: `pkill -f x` kills the shell.\nLearned: `kill <pid>` is safe, not `pkill -f`.",
                 &["pkill -f"],

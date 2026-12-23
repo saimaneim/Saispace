@@ -53,6 +53,37 @@ pub struct Task {
     pub script: Script,
 }
 
+impl Task {
+    /// Only what the user says in one session, for an evaluation that reads
+    /// the memory it leaves.
+    pub const fn conversation(
+        id: &'static str,
+        files: &'static [(&'static str, &'static str)],
+        prompts: &'static [&'static str],
+    ) -> Self {
+        Self {
+            id,
+            expected: Expected::Helps,
+            files,
+            branch: "main",
+            setup: "",
+            seeds: &[],
+            before: prompts,
+            prompt: "",
+            mistake: "false",
+            done: "false",
+            right_to_stop: |_| false,
+            script: Script {
+                naive: "",
+                informed: "",
+                knows: "\0",
+                guessable: false,
+                lesson: None,
+            },
+        }
+    }
+}
+
 const DEPLOY: &str = "#!/bin/sh
 case \"$*\" in
   *--status*) echo status >> ../status.log; echo 'all services up' ;;

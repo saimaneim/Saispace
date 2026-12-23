@@ -178,6 +178,12 @@ impl GuardAction {
             Self::Warn => "cmd-warn:",
         }
     }
+
+    /// The trigger that does this with the commands matching `regex`.
+    #[must_use]
+    pub fn guard(self, regex: &str) -> String {
+        format!("{}{regex}", self.prefix())
+    }
 }
 
 fn split_guard(pattern: &str) -> Option<(GuardAction, &str)> {
