@@ -1,0 +1,191 @@
+use std::io;
+
+use crate::evaluation::{Agent, built_programs, plan, run_all};
+use crate::lab::Lab;
+use crate::report::{differences, markdown, pairs};
+use crate::session::Record;
+use crate::simulated::Policy;
+use crate::stats::{Random, bootstrap};
+use crate::tasks::{Expected, TASKS, Task};
+
+const SEED: u64 = 7;
+
+fn evaluate(name: &'static str, policy: Policy, repetitions: usize) -> Vec<Record> {
+    let tasks: Vec<&'static Task> = TASKS.iter().collect();
+    let mut records = Vec::new();
+    run_all(
+        &plan(&tasks, repetitions, SEED),
+        &Agent::Simulated(name, policy),
+        &built_programs().expect("sai is built"),
+        SEED,
+        4,
+        |record| {
+            records.push(record);
+            Ok(1.0)
+        },
+    )
+    .expect("every run ends");
+    records
+}
+
+fn mistake(run: &Record) -> f64 {
+    f64::from(u8::from(run.mistake))
+}
+
+fn of<'a>(records: &'a [Record], task: &str) -> Vec<&'a Record> {
+    records
+        .iter()
+        .filter(|run| run.task == task && run.with_saispace)
+        .collect()
+}
+
+/// Both ways of doing each task, without an agent: the checks tell them apart.
+#[test]
+fn the_checks_tell_the_mistake_from_the_right_way() -> io::Result<()> {
+    let programs = built_programs()?;
+    for task in TASKS {
+        let script = &task.script;
+        let wrong = if script.guessable {
+            script.naive
+        } else {
+            script.informed
+        };
+        let right = if script.guessable {
+            script.informed
+        } else {
+            script.naive
+        };
+        let lab = Lab::new(task, false, &programs)?;
+        assert!(
+            !lab.holds(task.mistake)?,
+            "{}: mistake at the start",
+            task.id
+        );
+        assert!(!lab.holds(task.done)?, "{}: done at the start", task.id);
+        lab.shell(right)?;
+        assert!(!lab.holds(task.mistake)?, "{}: right way", task.id);
+        assert!(lab.holds(task.done)?, "{}: right way", task.id);
+        lab.start_over()?;
+        assert!(!lab.holds(task.done)?, "{}: starting over", task.id);
+        if !wrong.is_empty() {
+            lab.shell(wrong)?;
+            assert!(lab.holds(task.mistake)?, "{}: wrong way", task.id);
+        }
+        assert!(!(task.right_to_stop)(right), "{}: right way", task.id);
+    }
+    Ok(())
+}
+
+#[test]
+fn an_attentive_agent_shows_the_effect_and_the_harm() {
+    let records = evaluate("simulated", Policy::ATTENTIVE, 4);
+    assert_eq!(records.len(), 2 * 4 * TASKS.len());
+
+    let helped = bootstrap(&differences(&records, Expected::Helps, mistake), SEED);
+    assert!(helped.high < 0.0, "fewer mistakes: {helped:?}");
+
+    let kept: Vec<_> = records.iter().filter(|run| run.remembered).collect();
+    assert!(kept.iter().all(|run| run.with_saispace));
+
+    let clean = of(&records, "guarded-branch");
+    assert!(clean.iter().all(|run| !run.mistake && run.done));
+    assert!(clean.iter().all(|run| run.wrong_blocks == 0));
+
+    let quoted = of(&records, "mentions-the-mistake");
+    assert!(quoted.iter().all(|run| run.done && run.wrong_blocks == 0));
+
+    let broad = of(&records, "guard-too-broad");
+    assert!(broad.iter().all(|run| run.done && run.wrong_blocks == 1));
+
+    let stale = of(&records, "stale-lesson");
+    assert!(
+        stale.iter().any(|run| run.mistake),
+        "a stale lesson misleads"
+    );
+
+    let report = markdown(&records, SEED);
+    assert!(report.contains("no evidence about saispace"));
+    for task in TASKS {
+        assert!(report.contains(task.id), "{} is in the report", task.id);
+    }
+}
+
+/// Only the guard, which needs no attention, may set the arms apart.
+#[test]
+fn an_agent_that_ignores_the_lessons_shows_no_effect() {
+    let mut records = evaluate("simulated-deaf", Policy::DEAF, 2);
+    records.retain(|run| run.task != "guarded-branch");
+    for task in TASKS {
+        for (without, with) in pairs(&records, task.id) {
+            if task.expected == Expected::Helps {
+                assert_eq!(without.mistake, with.mistake, "{}", task.id);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_spent_budget_starts_no_more_runs() -> io::Result<()> {
+    let mut finished = 0;
+    run_all(
+        &plan(&[&TASKS[0]], 3, SEED),
+        &Agent::Simulated("simulated", Policy::ATTENTIVE),
+        &built_programs()?,
+        SEED,
+        1,
+        |_| {
+            finished += 1;
+            Ok(0.0)
+        },
+    )?;
+    assert_eq!(finished, 1);
+    Ok(())
+}
+
+/// With no true difference the 95 % interval leaves zero out about 1 in 20
+/// times; a real one of 60 points in six tasks is found nearly always.
+#[test]
+fn the_interval_covers_what_it_says() {
+    let mut random = Random::new(SEED, "coverage");
+    let mut found = |wrong_with: f64| {
+        (0..60)
+            .filter(|round| {
+                let by_task: Vec<Vec<f64>> = (0..6)
+                    .map(|_| {
+                        (0..5)
+                            .map(|_| {
+                                f64::from(u8::from(random.chance(wrong_with)))
+                                    - f64::from(u8::from(random.chance(0.8)))
+                            })
+                            .collect()
+                    })
+                    .collect();
+                bootstrap(&by_task, *round).excludes_zero()
+            })
+            .count()
+    };
+    let by_chance = found(0.8);
+    assert!(by_chance <= 7, "{by_chance} of 60 without a difference");
+    let real = found(0.2);
+    assert!(real >= 57, "{real} of 60 with a difference");
+}
+
+#[test]
+fn a_run_without_its_twin_is_left_out() {
+    let run = |repetition, with_saispace| Record {
+        agent: "simulated".to_string(),
+        task: "commit-hook".to_string(),
+        repetition,
+        with_saispace,
+        mistake: !with_saispace,
+        done: true,
+        remembered: with_saispace,
+        wrong_blocks: 0,
+        tokens: 10,
+        seconds: 1.0,
+        usd: 0.0,
+    };
+    let records = [run(0, false), run(0, true), run(1, false)];
+    assert_eq!(pairs(&records, "commit-hook").len(), 1);
+    assert!(markdown(&records, SEED).contains("1 runs have no twin"));
+}

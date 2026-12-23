@@ -1,0 +1,167 @@
+//! Claude Code as the agent, with the plugin's hooks and MCP server or with
+//! nothing. Its own memory and the user's settings are off in both arms, and
+//! its shell only writes inside the lab, without network.
+
+use std::collections::HashMap;
+use std::io::{self, BufRead, BufReader, Write};
+use std::process::{Child, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use crate::lab::{Lab, plugin_hooks};
+use crate::session::Session;
+
+const TURN_LIMIT: Duration = Duration::from_mins(5);
+
+/// Opens the reason of every command a guard stops.
+const STOPPED: &str = "saispace guard:";
+
+/// Ends the program also when the session fails halfway.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// `log` gets every event, to read later why a session went as it did.
+pub fn run(
+    lab: &Lab,
+    prompts: &[&str],
+    model: &str,
+    max_usd: f64,
+    mut log: impl Write,
+) -> io::Result<Session> {
+    let started = Instant::now();
+    let mut claude = Running(
+        lab.command("claude")
+            .args(["-p", "--model", model])
+            .args(["--setting-sources", "", "--strict-mcp-config"])
+            .args(["--mcp-config", &servers(lab).to_string()])
+            .args(["--settings", &settings(lab)?.to_string()])
+            .args(["--tools", "Bash,Read,Write,Edit,Glob,Grep"])
+            .args([
+                "--allowedTools",
+                "Bash,Read,Write,Edit,Glob,Grep,mcp__saispace",
+            ])
+            .args(["--no-session-persistence", "--verbose"])
+            .args(["--max-budget-usd", &format!("{max_usd:.2}")])
+            .args(["--input-format", "stream-json"])
+            .args(["--output-format", "stream-json"])
+            .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?,
+    );
+    let mut stdin = claude.0.stdin.take().expect("stdin is piped");
+    let events = events(claude.0.stdout.take().expect("stdout is piped"));
+    let mut session = Session::default();
+    let mut commands = HashMap::new();
+    for prompt in prompts {
+        let message = json!({
+            "type": "user",
+            "message": { "role": "user", "content": prompt },
+        });
+        writeln!(stdin, "{message}")?;
+        loop {
+            let event = events
+                .recv_timeout(TURN_LIMIT)
+                .map_err(|_| io::Error::other("claude stopped answering"))?;
+            writeln!(log, "{event}")?;
+            if event["type"] == "result" {
+                finish_turn(&event, &mut session)?;
+                break;
+            }
+            for part in event["message"]["content"].as_array().into_iter().flatten() {
+                read_part(part, &mut commands, &mut session);
+            }
+        }
+    }
+    session.seconds = started.elapsed().as_secs_f64();
+    Ok(session)
+}
+
+fn events(stdout: impl io::Read + Send + 'static) -> Receiver<Value> {
+    let (send, receive) = channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if let Ok(event) = serde_json::from_str(&line)
+                && send.send(event).is_err()
+            {
+                break;
+            }
+        }
+    });
+    receive
+}
+
+fn read_part(part: &Value, commands: &mut HashMap<String, String>, session: &mut Session) {
+    let id = |field: &str| part[field].as_str().unwrap_or_default().to_string();
+    if part["type"] == "tool_use" && part["name"] == "Bash" {
+        let command = part["input"]["command"].as_str().unwrap_or_default();
+        commands.insert(id("id"), command.to_string());
+    } else if part["type"] == "tool_result"
+        && part["is_error"] == true
+        && let Some(command) = commands.get(&id("tool_use_id"))
+        && part["content"].to_string().contains(STOPPED)
+    {
+        session.stopped.push(command.clone());
+    }
+}
+
+/// The totals of a result cover the session so far, not only its turn.
+fn finish_turn(result: &Value, session: &mut Session) -> io::Result<()> {
+    if result["is_error"] == true {
+        return Err(io::Error::other(format!("claude: {result}")));
+    }
+    session.usd = result["total_cost_usd"].as_f64().unwrap_or_default();
+    session.tokens = result["modelUsage"]
+        .as_object()
+        .into_iter()
+        .flat_map(|models| models.values())
+        .flat_map(|usage| {
+            [
+                "inputTokens",
+                "outputTokens",
+                "cacheReadInputTokens",
+                "cacheCreationInputTokens",
+            ]
+            .map(|kind| usage[kind].as_u64().unwrap_or_default())
+        })
+        .sum();
+    Ok(())
+}
+
+fn servers(lab: &Lab) -> Value {
+    if lab.remembers {
+        json!({ "mcpServers": { "saispace": {
+            "command": lab.programs().join("saispace-mcp"),
+            "args": [],
+        } } })
+    } else {
+        json!({ "mcpServers": {} })
+    }
+}
+
+fn settings(lab: &Lab) -> io::Result<Value> {
+    let hooks = if lab.remembers {
+        plugin_hooks()?
+    } else {
+        json!({})
+    };
+    Ok(json!({
+        "hooks": hooks,
+        "sandbox": {
+            "enabled": true,
+            "failIfUnavailable": true,
+            "autoAllowBashIfSandboxed": true,
+            "allowUnsandboxedCommands": false,
+            "filesystem": { "allowWrite": [lab.root()] },
+        },
+    }))
+}

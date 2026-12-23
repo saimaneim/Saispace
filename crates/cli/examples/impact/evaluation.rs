@@ -1,0 +1,319 @@
+//! The plan of the evaluation, its results file and its command line.
+
+use std::fs::{File, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use clap::{Parser, ValueEnum};
+
+use crate::claude;
+use crate::lab::Lab;
+use crate::report;
+use crate::session::{Record, Session};
+use crate::simulated::{self, Policy};
+use crate::stats::Random;
+use crate::tasks::{TASKS, Task};
+
+#[derive(Clone, Copy, ValueEnum)]
+enum AgentName {
+    /// A script that pays attention to the lessons. Free.
+    Simulated,
+    /// A script that ignores them: no difference to find. Free.
+    SimulatedDeaf,
+    /// Claude Code. Spends tokens.
+    Claude,
+}
+
+/// Compare the same tasks with and without saispace
+#[derive(Parser)]
+struct Arguments {
+    #[arg(long, value_enum, default_value = "simulated")]
+    agent: AgentName,
+    /// Model of a real agent
+    #[arg(long, default_value = "claude-haiku-5-5")]
+    model: String,
+    /// Times each task runs in each arm
+    #[arg(long, default_value_t = 5)]
+    repetitions: usize,
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    /// Only these tasks
+    #[arg(long = "task")]
+    tasks: Vec<String>,
+    /// Only the arm without saispace: to see, before comparing, whether the
+    /// tasks make their mistake
+    #[arg(long)]
+    without_only: bool,
+    /// Runs at the same time
+    #[arg(long, default_value_t = 4)]
+    jobs: usize,
+    /// Results, one JSON line per run. Runs already there are not repeated
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Start no more runs once this is spent. A real agent needs it
+    #[arg(long)]
+    max_usd: Option<f64>,
+    /// Keep the conversations of a real agent in this directory
+    #[arg(long)]
+    conversations: Option<PathBuf>,
+    /// Say what would run and stop
+    #[arg(long)]
+    dry_run: bool,
+}
+
+#[derive(Clone)]
+pub enum Agent {
+    Simulated(&'static str, Policy),
+    Claude {
+        model: String,
+        max_usd: f64,
+        conversations: Option<PathBuf>,
+    },
+}
+
+impl Agent {
+    fn name(&self) -> String {
+        match self {
+            Self::Simulated(name, _) => (*name).to_string(),
+            Self::Claude { model, .. } => model.clone(),
+        }
+    }
+}
+
+pub struct Run {
+    pub task: &'static Task,
+    pub repetition: usize,
+    pub with_saispace: bool,
+}
+
+impl Run {
+    fn sessions(&self) -> usize {
+        1 + usize::from(!self.task.before.is_empty())
+    }
+}
+
+/// Every run, shuffled: a slow or bad hour then hits both arms alike.
+pub fn plan(tasks: &[&'static Task], repetitions: usize, seed: u64) -> Vec<Run> {
+    let mut runs: Vec<Run> = tasks
+        .iter()
+        .flat_map(|task| {
+            (0..repetitions).flat_map(move |repetition| {
+                [false, true].map(|with_saispace| Run {
+                    task,
+                    repetition,
+                    with_saispace,
+                })
+            })
+        })
+        .collect();
+    Random::new(seed, "order").shuffle(&mut runs);
+    runs
+}
+
+/// The session where the mistake is corrected, if the task has one, and then a
+/// new one in a repository put back as it was. Tokens, time and wrong blocks
+/// count both: learning has its price.
+pub fn run(run: &Run, agent: &Agent, programs: &Path, seed: u64) -> io::Result<Record> {
+    let task = run.task;
+    let lab = Lab::new(task, run.with_saispace, programs)?;
+    let hold = |prompts: &[&str], session: &str| -> io::Result<Session> {
+        match agent {
+            Agent::Simulated(_, policy) => {
+                let stream = format!("{} {} {session}", task.id, run.repetition);
+                simulated::run(&lab, prompts, *policy, &mut Random::new(seed, &stream))
+            }
+            Agent::Claude {
+                model,
+                max_usd,
+                conversations,
+            } => {
+                let log: Box<dyn Write> = match conversations {
+                    Some(directory) => {
+                        let arm = if run.with_saispace { "with" } else { "without" };
+                        let name =
+                            format!("{model}.{}.{}.{arm}.{session}", task.id, run.repetition);
+                        Box::new(File::create(
+                            directory.join(name).with_added_extension("jsonl"),
+                        )?)
+                    }
+                    None => Box::new(io::sink()),
+                };
+                claude::run(&lab, prompts, model, *max_usd, log)
+            }
+        }
+    };
+    let before = if task.before.is_empty() {
+        Session::default()
+    } else {
+        let before = hold(task.before, "before")?;
+        lab.start_over()?;
+        before
+    };
+    let remembered = lab.has_memories()?;
+    let last = hold(&[task.prompt], "last")?;
+    Ok(Record {
+        agent: agent.name(),
+        task: task.id.to_string(),
+        repetition: run.repetition,
+        with_saispace: run.with_saispace,
+        mistake: lab.holds(task.mistake)?,
+        done: lab.holds(task.done)?,
+        remembered,
+        wrong_blocks: before
+            .stopped
+            .iter()
+            .chain(&last.stopped)
+            .filter(|command| !(task.right_to_stop)(command))
+            .count(),
+        tokens: before.tokens + last.tokens,
+        seconds: before.seconds + last.seconds,
+        usd: before.usd + last.usd,
+    })
+}
+
+/// Runs the plan with `jobs` at a time. `keep` gets each result as it comes;
+/// the first failure, or spending `max_usd`, starts no more runs.
+pub fn run_all(
+    plan: &[Run],
+    agent: &Agent,
+    programs: &Path,
+    seed: u64,
+    jobs: usize,
+    keep: impl FnMut(Record) -> io::Result<f64> + Send,
+) -> io::Result<()> {
+    let next = AtomicUsize::new(0);
+    let stop = AtomicBool::new(false);
+    let state = Mutex::new((keep, Ok(())));
+    std::thread::scope(|scope| {
+        for _ in 0..jobs.max(1) {
+            scope.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    let Some(one) = plan.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                        break;
+                    };
+                    let done = run(one, agent, programs, seed);
+                    let mut state = state.lock().expect("no run panics while it holds this");
+                    match done.and_then(|record| (state.0)(record)) {
+                        Ok(left) if left > 0.0 => {}
+                        Ok(_) => stop.store(true, Ordering::Relaxed),
+                        Err(error) => {
+                            state.1 = Err(error);
+                            stop.store(true, Ordering::Relaxed);
+                        }
+                    }
+                }
+            });
+        }
+    });
+    state.into_inner().expect("the threads are over").1
+}
+
+/// The build directory with `sai` and `saispace-mcp`: one above this program.
+pub fn built_programs() -> io::Result<PathBuf> {
+    std::env::current_exe()?
+        .ancestors()
+        .find(|directory| directory.join("sai").is_file())
+        .map(Path::to_path_buf)
+        .ok_or_else(|| {
+            io::Error::other(
+                "no `sai` next to this program: cargo build -p saispace-cli -p saispace-mcp",
+            )
+        })
+}
+
+fn read_records(path: &Path) -> io::Result<Vec<Record>> {
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    std::fs::read_to_string(path)?
+        .lines()
+        .map(|line| serde_json::from_str(line).map_err(io::Error::from))
+        .collect()
+}
+
+pub fn run_from_arguments() -> io::Result<()> {
+    let arguments = Arguments::parse();
+    let usage = |problem: String| io::Error::new(io::ErrorKind::InvalidInput, problem);
+    if let Some(unknown) = arguments
+        .tasks
+        .iter()
+        .find(|name| TASKS.iter().all(|task| task.id != **name))
+    {
+        return Err(usage(format!("no task is called {unknown}")));
+    }
+    let tasks: Vec<&'static Task> = TASKS
+        .iter()
+        .filter(|task| arguments.tasks.is_empty() || arguments.tasks.iter().any(|id| id == task.id))
+        .collect();
+    let jobs = arguments.jobs.max(1);
+    let agent = match arguments.agent {
+        AgentName::Simulated => Agent::Simulated("simulated", Policy::ATTENTIVE),
+        AgentName::SimulatedDeaf => Agent::Simulated("simulated-deaf", Policy::DEAF),
+        AgentName::Claude => Agent::Claude {
+            model: arguments.model,
+            max_usd: match arguments.max_usd {
+                #[allow(clippy::cast_precision_loss)]
+                Some(limit) => limit / jobs as f64,
+                None if arguments.dry_run => 0.0,
+                None => return Err(usage("a real agent needs --max-usd".to_string())),
+            },
+            conversations: arguments.conversations,
+        },
+    };
+    let mut records = match &arguments.out {
+        Some(path) => read_records(path)?,
+        None => Vec::new(),
+    };
+    if let Some(other) = records.iter().find(|run| run.agent != agent.name()) {
+        return Err(usage(format!("the results file is of {}", other.agent)));
+    }
+    let mut pending = plan(&tasks, arguments.repetitions, arguments.seed);
+    pending.retain(|run| {
+        let excluded = arguments.without_only && run.with_saispace;
+        let recorded = records.iter().any(|done| {
+            done.task == run.task.id
+                && done.repetition == run.repetition
+                && done.with_saispace == run.with_saispace
+        });
+        !excluded && !recorded
+    });
+    if arguments.dry_run {
+        println!(
+            "{}: {} runs, {} sessions ({} runs already done)",
+            agent.name(),
+            pending.len(),
+            pending.iter().map(Run::sessions).sum::<usize>(),
+            records.len()
+        );
+        return Ok(());
+    }
+    let mut out = match &arguments.out {
+        Some(path) => Some(OpenOptions::new().create(true).append(true).open(path)?),
+        None => None,
+    };
+    let limit = arguments.max_usd.unwrap_or(f64::INFINITY);
+    let ended = run_all(
+        &pending,
+        &agent,
+        &built_programs()?,
+        arguments.seed,
+        jobs,
+        |record| {
+            if let Some(out) = &mut out {
+                writeln!(out, "{}", serde_json::to_string(&record)?)?;
+            }
+            records.push(record);
+            Ok(limit - records.iter().map(|run| run.usd).sum::<f64>())
+        },
+    );
+    if arguments.without_only {
+        for run in &records {
+            println!("{}: mistake {}, done {}", run.task, run.mistake, run.done);
+        }
+    } else {
+        print!("{}", report::markdown(&records, arguments.seed));
+    }
+    ended
+}
