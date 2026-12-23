@@ -2,6 +2,7 @@
 //! who can push to it: what they hold is never trusted.
 
 use saispace_core::Db;
+#[cfg(unix)]
 use saispace_core::db::memory_jsonl::write_project_jsonl;
 use saispace_core::db::sync::SYNC_DIR;
 use saispace_core::models::{
