@@ -15,6 +15,15 @@ const AGENTS: &[&str] = &[
     "antigravity",
 ];
 
+#[cfg(unix)]
+const FAKE_CLAUDE: &str = r#"#!/bin/sh
+echo "$@" >> "$HOME/claude.log"
+case "$2" in
+  add) echo "{\"mcpServers\":{\"saispace\":{\"command\":\"$7\"}}}" > "$HOME/.claude.json" ;;
+  remove) echo "{}" > "$HOME/.claude.json" ;;
+esac
+"#;
+
 /// A fake `HOME` with every agent installed and some user config of its own.
 struct Home {
     dir: tempfile::TempDir,
@@ -57,7 +66,17 @@ impl Home {
     }
 
     fn sai(&self, args: &[&str]) -> Output {
-        let out = Command::new(env!("CARGO_BIN_EXE_sai"))
+        let out = self.run(Path::new(env!("CARGO_BIN_EXE_sai")), args);
+        assert!(
+            out.status.success(),
+            "sai {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    }
+
+    fn run(&self, sai: &Path, args: &[&str]) -> Output {
+        Command::new(sai)
             .args(args)
             .current_dir(self.path())
             .env("HOME", self.path())
@@ -67,14 +86,29 @@ impl Home {
             .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("HERMES_HOME")
             .env("SAISPACE_DB_PATH", self.path().join("db/s.db"))
+            // Never the agents of this machine: only the ones a test adds.
+            .env("PATH", self.path().join("bin"))
             .output()
-            .expect("run sai");
-        assert!(
-            out.status.success(),
-            "sai {args:?}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        out
+            .expect("run sai")
+    }
+
+    /// A `claude` that only knows the two commands sai asks it for.
+    #[cfg(unix)]
+    fn with_claude(self) -> Self {
+        self.program("bin/claude", FAKE_CLAUDE);
+        self
+    }
+
+    #[cfg(unix)]
+    fn program(&self, rel: &str, script: &str) {
+        use std::os::unix::fs::PermissionsExt as _;
+        self.write(rel, script);
+        let mode = fs::Permissions::from_mode(0o755);
+        fs::set_permissions(self.path().join(rel), mode).expect("chmod");
+    }
+
+    fn read(&self, rel: &str) -> String {
+        fs::read_to_string(self.path().join(rel)).unwrap_or_default()
     }
 
     /// Every entry under `HOME` (dirs, files and links) with its content.
@@ -231,4 +265,337 @@ fn hermes_gets_the_mcp_server_the_plugin_and_its_switch() {
     assert!(!plugin.exists(), "plugin removed");
     let config = fs::read_to_string(home.path().join(".hermes/config.yaml")).expect("config");
     assert!(!config.contains("saispace"), "{config}");
+}
+
+#[cfg(unix)]
+fn count(text: &str, needle: &str) -> usize {
+    text.matches(needle).count()
+}
+
+#[test]
+#[cfg(unix)]
+fn one_command_gives_every_agent_its_hooks_and_its_server() {
+    let home = Home::new().with_claude();
+    let out = stdout(&home.sai(&["setup"]));
+    for label in ["Claude Code", "OpenCode", "Cursor", "Codex", "Hermes"] {
+        assert!(
+            out.contains(&format!("{label}: connected")),
+            "{label}: {out}"
+        );
+    }
+    assert!(!out.contains("Qwen Code"), "not installed here: {out}");
+    for (hooks, server) in [
+        (".claude/settings.json", ".claude.json"),
+        (".cursor/hooks.json", ".cursor/mcp.json"),
+        (".codex/hooks.json", ".codex/config.toml"),
+        (".gemini/settings.json", ".gemini/settings.json"),
+        (
+            ".gemini/config/hooks.json",
+            ".gemini/config/mcp_config.json",
+        ),
+        (
+            ".config/opencode/plugins/saispace.ts",
+            ".config/opencode/opencode.json",
+        ),
+    ] {
+        assert!(
+            home.read(hooks).contains("saispace") || home.read(hooks).contains("sai memory"),
+            "{hooks}"
+        );
+        assert!(home.read(server).contains("saispace-mcp"), "{server}");
+    }
+    assert!(home.read(".cursor/mcp.json").contains("otro"));
+
+    let installed = home.snapshot();
+    let again = stdout(&home.sai(&["setup"]));
+    assert!(again.contains("Claude Code: already set up"), "{again}");
+    assert_eq!(
+        home.snapshot(),
+        installed,
+        "nothing changes the second time"
+    );
+
+    home.sai(&["setup", "--uninstall"]);
+    for file in [
+        ".claude/settings.json",
+        ".claude.json",
+        ".cursor/mcp.json",
+        ".codex/config.toml",
+        ".gemini/settings.json",
+        ".config/opencode/opencode.json",
+    ] {
+        let text = home.read(file);
+        assert!(
+            !text.contains("sai memory") && !text.contains("saispace"),
+            "{file}: {text}"
+        );
+    }
+    assert!(home.read(".cursor/mcp.json").contains("otro"));
+}
+
+#[test]
+#[cfg(unix)]
+fn mcp_only_leaves_the_hooks_out_and_in_place() {
+    let hooks = [
+        ".cursor/hooks.json",
+        ".codex/hooks.json",
+        ".gemini/config/hooks.json",
+        ".gemini/settings.json",
+        ".claude/settings.json",
+        ".config/opencode/plugins/saispace.ts",
+        ".hermes/plugins/saispace/plugin.yaml",
+    ];
+    let ours = |home: &Home| {
+        hooks
+            .into_iter()
+            .filter(|file| {
+                let text = home.read(file);
+                text.contains("sai memory") || text.contains("saispace:") || text.contains("plugin")
+            })
+            .count()
+    };
+    let home = Home::new().with_claude();
+    home.sai(&["setup", "--mcp-only"]);
+    assert_eq!(ours(&home), 0, "no hooks: {:?}", home.snapshot().keys());
+    for server in [
+        ".claude.json",
+        ".cursor/mcp.json",
+        ".codex/config.toml",
+        ".hermes/config.yaml",
+        ".config/opencode/opencode.json",
+    ] {
+        assert!(home.read(server).contains("saispace-mcp"), "{server}");
+    }
+
+    home.sai(&["setup", "codex"]);
+    home.sai(&["setup", "codex", "--mcp-only", "--uninstall"]);
+    assert!(!home.read(".codex/config.toml").contains("saispace"));
+    assert!(home.read(".codex/hooks.json").contains("sai memory"));
+}
+
+#[test]
+#[cfg(unix)]
+fn the_claude_plugin_replaces_the_hooks_and_the_server() {
+    let home = Home::new().with_claude();
+    home.sai(&["setup", "claude"]);
+    let settings = home.read(".claude/settings.json");
+    assert_eq!(count(&settings, "sai memory context"), 1);
+    let with_plugin = |on: bool| {
+        let mut settings: serde_json::Value =
+            serde_json::from_str(&home.read(".claude/settings.json")).expect("settings");
+        settings["enabledPlugins"] = serde_json::json!({ "saispace@saispace": on });
+        home.write(".claude/settings.json", &settings.to_string());
+    };
+
+    with_plugin(true);
+    let doctor = home.run(Path::new(env!("CARGO_BIN_EXE_sai")), &["doctor"]);
+    assert!(stdout(&doctor).contains("both add the memory"));
+    let out = stdout(&home.sai(&["setup", "claude"]));
+    assert!(out.contains("plugin is on"), "{out}");
+    assert_eq!(count(&home.read(".claude/settings.json"), "sai memory"), 0);
+    assert!(home.read(".claude/settings.json").contains("custom-guard"));
+    assert!(!home.read(".claude.json").contains("saispace"));
+    home.sai(&["doctor"]);
+
+    with_plugin(false);
+    home.sai(&["setup", "claude"]);
+    let settings = home.read(".claude/settings.json");
+    assert_eq!(count(&settings, "sai memory context"), 1);
+    assert!(home.read(".claude.json").contains("saispace-mcp"));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_claude_server_that_starts_is_left_alone_and_a_broken_one_is_replaced() {
+    let home = Home::new().with_claude();
+    home.write("bin/saispace-mcp", "");
+    let mine = r#"{"mcpServers":{"saispace":{"command":"saispace-mcp"}}}"#;
+    home.write(".claude.json", mine);
+    home.sai(&["setup", "claude"]);
+    assert_eq!(home.read(".claude.json"), mine);
+    assert_eq!(home.read("claude.log"), "", "claude was not asked");
+
+    home.write(
+        ".claude.json",
+        r#"{"mcpServers":{"saispace":{"command":"/gone/saispace-mcp"}}}"#,
+    );
+    home.sai(&["setup", "claude"]);
+    assert!(!home.read(".claude.json").contains("/gone/"));
+}
+
+#[test]
+fn without_the_claude_command_the_hooks_go_in_and_the_rest_is_explained() {
+    let home = Home::new();
+    let out = stdout(&home.sai(&["setup", "claude"]));
+    assert!(out.contains("mcp add --scope user saispace --"), "{out}");
+    assert!(
+        home.read(".claude/settings.json")
+            .contains("sai memory context")
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn an_opencode_too_old_for_the_plugin_is_said_so() {
+    let home = Home::new();
+    for (version, is_old) in [
+        ("1.19.6", true),
+        ("opencode v2.3.9", true),
+        ("opencode v2.4.0", false),
+        ("3.0.0", false),
+        ("local", false),
+    ] {
+        home.program("bin/opencode", &format!("#!/bin/sh\necho '{version}'\n"));
+        let out = stdout(&home.sai(&["setup", "opencode"]));
+        assert_eq!(
+            out.contains("need OpenCode 2.4"),
+            is_old,
+            "{version}: {out}"
+        );
+    }
+}
+
+#[test]
+fn an_agent_with_a_broken_config_does_not_stop_the_others() {
+    let home = Home::new();
+    home.write(".cursor/mcp.json", "{ broken");
+    let out = home.run(Path::new(env!("CARGO_BIN_EXE_sai")), &["setup"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Cursor: "));
+    assert_eq!(home.read(".cursor/mcp.json"), "{ broken");
+    assert!(home.read(".codex/config.toml").contains("saispace"));
+}
+
+#[test]
+fn opencode_keeps_the_shape_of_its_version() {
+    let home = Home::new();
+    let file = ".config/opencode/opencode.jsonc";
+    let parsed = || -> serde_json::Value {
+        serde_json::from_str(&home.read(file)).expect("opencode config")
+    };
+    home.write(
+        file,
+        "{ // v1\n \"mcp\": { \"otro\": { \"type\": \"local\" } } }",
+    );
+    home.sai(&["setup", "opencode"]);
+    assert_eq!(parsed()["mcp"]["saispace"]["type"], "local");
+    assert!(home.read(&format!("{file}.bak")).contains("// v1"));
+
+    home.write(file, r#"{"mcp":{"servers":{"otro":{"type":"local"}}}}"#);
+    home.sai(&["setup", "opencode"]);
+    assert_eq!(parsed()["mcp"]["servers"]["saispace"]["type"], "local");
+    home.sai(&["setup", "opencode", "--uninstall"]);
+    assert!(parsed()["mcp"]["servers"].get("saispace").is_none());
+    assert_eq!(parsed()["mcp"]["servers"]["otro"]["type"], "local");
+}
+
+/// Homebrew links `bin/sai` to a folder named after the version, which the
+/// next upgrade deletes.
+#[test]
+#[cfg(unix)]
+fn a_package_managers_link_is_registered_instead_of_its_versioned_folder() {
+    let home = Home::new();
+    let cellar = home.path().join("Cellar/saispace/1.0.0/bin");
+    fs::create_dir_all(&cellar).expect("mkdir");
+    fs::create_dir_all(home.path().join("bin")).expect("mkdir");
+    fs::copy(env!("CARGO_BIN_EXE_sai"), cellar.join("sai")).expect("copy sai");
+    fs::write(cellar.join("saispace-mcp"), "").expect("server");
+    for name in ["sai", "saispace-mcp"] {
+        let link = home.path().join("bin").join(name);
+        std::os::unix::fs::symlink(cellar.join(name), link).expect("link");
+    }
+    let out = home.run(&home.path().join("bin/sai"), &["setup", "cursor"]);
+    assert!(out.status.success());
+    let config = home.read(".cursor/mcp.json");
+    assert!(
+        config.contains("bin/saispace-mcp") && !config.contains("Cellar"),
+        "{config}"
+    );
+}
+
+/// Windows agents hand a hook to `PowerShell` or `cmd`, and only Git Bash sets
+/// `HOME` there.
+#[test]
+#[cfg(windows)]
+fn windows_shells_run_the_installed_hooks_without_a_home_variable() {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let user = tempfile::tempdir().expect("tempdir");
+    fs::create_dir_all(user.path().join(".gemini")).expect("mkdir");
+    let sai = Path::new(env!("CARGO_BIN_EXE_sai"));
+    let mut path = vec![sai.parent().expect("bin dir").to_path_buf()];
+    path.extend(std::env::split_paths(
+        &std::env::var_os("PATH").expect("PATH"),
+    ));
+    let path = std::env::join_paths(path).expect("PATH");
+    let command = |program: &Path| {
+        let mut command = Command::new(program);
+        command
+            .current_dir(user.path())
+            .env_remove("HOME")
+            .env("USERPROFILE", user.path())
+            .env("SAISPACE_DB_PATH", user.path().join("s.db"))
+            .env("PATH", &path);
+        command
+    };
+    for args in [
+        &["setup", "gemini-cli"][..],
+        &[
+            "memory",
+            "save",
+            "--global",
+            "--kind",
+            "bugfix",
+            "--title",
+            "Forbidden folder",
+            "--content",
+            "Learned: usa la carpeta del año.",
+            "--trigger",
+            r"cmd:mkdir\s+forbidden",
+        ],
+    ] {
+        let out = command(sai).args(args).output().expect("sai");
+        assert!(
+            out.status.success(),
+            "sai {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let settings = fs::read_to_string(user.path().join(".gemini/settings.json")).expect("settings");
+    let settings: serde_json::Value = serde_json::from_str(&settings).expect("json");
+    let hook = settings["hooks"]["BeforeTool"][0]["hooks"][0]["command"]
+        .as_str()
+        .expect("hook command");
+    for (shell, args) in [
+        ("powershell", &["-NoProfile", "-Command"][..]),
+        ("cmd", &["/C"]),
+    ] {
+        let payload = serde_json::json!({
+            "hook_event_name": "BeforeTool",
+            "session_id": shell,
+            "cwd": user.path(),
+            "tool_name": "run_shell_command",
+            "tool_input": { "command": "mkdir forbidden" },
+        });
+        let mut child = command(Path::new(shell))
+            .args(args)
+            .arg(hook)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("shell");
+        let mut stdin = child.stdin.take().expect("stdin");
+        stdin
+            .write_all(payload.to_string().as_bytes())
+            .expect("payload");
+        drop(stdin);
+        let out = child.wait_with_output().expect("hook");
+        let answer = String::from_utf8_lossy(&out.stdout);
+        let errors = String::from_utf8_lossy(&out.stderr);
+        let answer: serde_json::Value = serde_json::from_str(answer.trim())
+            .unwrap_or_else(|err| panic!("{shell} `{hook}`: {err}\n{answer}\n{errors}"));
+        assert_eq!(answer["decision"], "deny", "{shell}: {answer}");
+        assert!(answer.to_string().contains("del año"), "{shell}: {answer}");
+    }
 }

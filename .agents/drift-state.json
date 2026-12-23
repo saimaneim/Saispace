@@ -1,24 +1,23 @@
 [
   {
     "link_id": "cli-docs-drift",
-    "source_hash": "70043033b472ba86",
+    "source_hash": "8b005b4d3158d3f2",
     "target_ref": "docs/cli.md##CLI reference",
-    "status": "acked",
-    "ack_reason": "no command or flag changed; lifecycle.md covers the new behaviour"
+    "status": "updated"
   },
   {
     "link_id": "mcp-docs-drift",
-    "source_hash": "9858cd6897614884",
+    "source_hash": "c0a9c211595a3048",
     "target_ref": "docs/mcp.md##Tools",
     "status": "acked",
-    "ack_reason": "tool list and arguments are unchanged; docs/mcp-contract.md lists the recurring section and expires_at"
+    "ack_reason": "Only how the home folder is found changed; the tools are the same"
   },
   {
     "link_id": "release-docs-drift",
-    "source_hash": "d108cd7a915291b5",
+    "source_hash": "2f6464b3507f55d1",
     "target_ref": "docs/build.md##Releases",
     "status": "acked",
-    "ack_reason": "The formula and cask moved to 0.6.0 by the release workflow; the release steps are the same"
+    "ack_reason": "docs/build.md already describes the latest mark; install.sh only changes its closing message"
   },
   {
     "link_id": "rules-docs-drift",

@@ -2,6 +2,7 @@
 //! It opens the database read-only and only stats or reads config files, so
 //! running it never changes anything.
 
+use crate::claude_code;
 use crate::db::Db;
 use crate::error::CoreResult;
 use crate::mcp_clients::McpClient;
@@ -235,21 +236,17 @@ fn integration_checks(home: &Path) -> Vec<Check> {
     let xdg = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map_or_else(|| home.join(".config"), PathBuf::from);
-    let claude = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .filter(|v| !v.is_empty())
-        .map_or_else(|| home.join(".claude"), PathBuf::from);
+    let plugin = claude_code::has_plugin(home);
+    let hooks = claude_code::has_hooks(home);
     let opencode = xdg.join("opencode");
     let mcp = "saispace-mcp";
     let mut agents: Vec<(&str, &str, PathBuf, bool)> = vec![
         (
             "Claude Code",
             "claude",
-            claude.clone(),
+            claude_code::config_dir(home),
             // The plugin brings its own hooks and MCP server.
-            contains(&claude.join("settings.json"), "\"saispace@")
-                || (contains(&claude.join("settings.json"), "sai memory context")
-                    && (contains(&home.join(".claude.json"), mcp)
-                        || contains(&claude.join(".claude.json"), mcp))),
+            plugin || (hooks && claude_code::server_command(home).is_some()),
         ),
         (
             "OpenCode",
@@ -277,6 +274,13 @@ fn integration_checks(home: &Path) -> Vec<Check> {
         .filter(|(_, _, _, wired)| *wired)
         .map(|(name, _, dir, _)| check(name, true, format!("connected in {}", dir.display())))
         .collect();
+    if plugin && hooks {
+        checks.push(check(
+            "Claude Code hooks",
+            false,
+            "the plugin and settings.json both add the memory: run sai setup claude",
+        ));
+    }
     // Agents whose folder exists but have no saispace entry are noise in a
     // short report: one line says how many, without naming what is not set up.
     let missing = detected.iter().filter(|(_, _, _, wired)| !wired).count();
@@ -284,13 +288,13 @@ fn integration_checks(home: &Path) -> Vec<Check> {
         checks.push(check(
             "agents",
             true,
-            format!("{missing} detected without saispace: run sai setup <agent>"),
+            format!("{missing} detected without saispace: run sai setup"),
         ));
     } else if checks.is_empty() {
         checks.push(check(
             "agents",
             true,
-            "no agent detected yet: run sai setup <agent>",
+            "no agent detected yet: run sai setup",
         ));
     }
     checks

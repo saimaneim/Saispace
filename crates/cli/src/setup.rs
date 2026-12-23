@@ -1,7 +1,12 @@
 //! `sai setup`: installs and uninstalls agent integrations (`OpenCode`, Claude Code,
 //! Cursor hooks, and the MCP server in other clients through `setup_mcp`).
 
-use crate::setup_plan::{Step, execute, print_dry_run};
+use crate::hook_command;
+use crate::setup_agents::{Agent, EVERYTHING, Part, run_all, run_one};
+use crate::setup_mcp::Client;
+use crate::setup_plan::Step;
+#[cfg(test)]
+use crate::setup_plan::execute;
 use crate::{CliError, CliResult};
 use clap::Subcommand;
 use serde_json::{Map, Value};
@@ -101,12 +106,8 @@ fn runs_command(entry: &Value, command: &str) -> bool {
             .is_some_and(|hooks| hooks.iter().any(|h| runs_command(h, command)))
 }
 
-/// The command an agent runs, telling the hook which JSON envelope to answer.
-fn hook_command(dialect: &str, command: &str) -> String {
-    format!("SAISPACE_HOOK_DIALECT={dialect} {command}")
-}
-
 const DRY_RUN_HELP: &str = "Show which files would change without touching anything";
+const MCP_ONLY_HELP: &str = "Only the MCP server: leave the memory hooks as they are";
 
 #[derive(clap::Args, Clone, Copy)]
 pub struct McpArgs {
@@ -114,67 +115,76 @@ pub struct McpArgs {
     uninstall: bool,
     #[arg(help = DRY_RUN_HELP, long)]
     dry_run: bool,
+    #[arg(help = MCP_ONLY_HELP, long)]
+    mcp_only: bool,
+}
+
+#[derive(clap::Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct SetupArgs {
+    #[command(subcommand)]
+    agent: Option<SetupCommand>,
+    #[arg(help = "Remove saispace from every agent instead of adding it", long)]
+    uninstall: bool,
+    #[arg(help = DRY_RUN_HELP, long)]
+    dry_run: bool,
+    #[arg(help = MCP_ONLY_HELP, long)]
+    mcp_only: bool,
 }
 
 #[derive(Subcommand)]
 pub enum SetupCommand {
-    #[command(
-        about = "Install or update the OpenCode plugin (memory index at start and after compaction)"
-    )]
+    #[command(about = "Connect OpenCode: MCP server and memory plugin (~/.config/opencode)")]
     Opencode {
-        #[arg(help = "Remove the plugin instead of installing it", long)]
+        #[arg(help = "Remove saispace from OpenCode instead of adding it", long)]
         uninstall: bool,
         #[arg(help = DRY_RUN_HELP, long)]
         dry_run: bool,
         #[arg(help = "Replace a saispace.ts that sai did not install", long)]
         force: bool,
+        #[arg(help = MCP_ONLY_HELP, long)]
+        mcp_only: bool,
     },
     #[command(
-        about = "Install or remove the saispace memory hooks in Claude Code (~/.claude/settings.json)"
+        about = "Connect Claude Code: MCP server and memory hooks (~/.claude), or neither when its plugin brings them"
     )]
     Claude {
-        #[arg(help = "Remove the saispace hooks instead of installing them", long)]
+        #[arg(help = "Remove saispace from Claude Code instead of adding it", long)]
         uninstall: bool,
         #[arg(help = DRY_RUN_HELP, long)]
         dry_run: bool,
+        #[arg(help = MCP_ONLY_HELP, long)]
+        mcp_only: bool,
     },
-    #[command(
-        about = "Install or remove the saispace memory hooks in Cursor (~/.cursor/hooks.json)"
-    )]
+    #[command(about = "Only the memory hooks of Cursor (~/.cursor/hooks.json)")]
     CursorHooks {
         #[arg(help = "Remove the saispace hooks instead of installing them", long)]
         uninstall: bool,
         #[arg(help = DRY_RUN_HELP, long)]
         dry_run: bool,
     },
-    #[command(
-        about = "Install or remove the saispace memory hooks in Gemini CLI (~/.gemini/settings.json)"
-    )]
+    #[command(about = "Only the memory hooks of Gemini CLI (~/.gemini/settings.json)")]
     GeminiCliHooks {
         #[arg(help = "Remove the saispace hooks instead of installing them", long)]
         uninstall: bool,
         #[arg(help = DRY_RUN_HELP, long)]
         dry_run: bool,
     },
-    #[command(
-        about = "Install or remove the saispace memory hooks in Qwen Code (~/.qwen/settings.json)"
-    )]
+    #[command(about = "Only the memory hooks of Qwen Code (~/.qwen/settings.json)")]
     QwenCodeHooks {
         #[arg(help = "Remove the saispace hooks instead of installing them", long)]
         uninstall: bool,
         #[arg(help = DRY_RUN_HELP, long)]
         dry_run: bool,
     },
-    #[command(
-        about = "Install or remove the saispace memory hooks in Antigravity (~/.gemini/config/hooks.json)"
-    )]
+    #[command(about = "Only the memory hooks of Antigravity (~/.gemini/config/hooks.json)")]
     AntigravityHooks {
         #[arg(help = "Remove the saispace hooks instead of installing them", long)]
         uninstall: bool,
         #[arg(help = DRY_RUN_HELP, long)]
         dry_run: bool,
     },
-    #[command(about = "Install or remove the saispace memory hooks in Codex (~/.codex/hooks.json)")]
+    #[command(about = "Only the memory hooks of Codex (~/.codex/hooks.json)")]
     CodexHooks {
         #[arg(help = "Remove the saispace hooks instead of installing them", long)]
         uninstall: bool,
@@ -201,34 +211,31 @@ pub enum SetupCommand {
         #[arg(help = DRY_RUN_HELP, long)]
         dry_run: bool,
     },
-    #[command(about = "Connect the saispace MCP to Cursor (~/.cursor/mcp.json)")]
+    #[command(about = "Connect Cursor: MCP server and memory hooks (~/.cursor)")]
     Cursor(McpArgs),
     #[command(about = "Connect the saispace MCP to VS Code (Copilot)")]
     Vscode(McpArgs),
-    #[command(about = "Connect the saispace MCP to Codex (~/.codex/config.toml)")]
+    #[command(about = "Connect Codex: MCP server and memory hooks (~/.codex)")]
     Codex(McpArgs),
-    #[command(about = "Connect the saispace MCP to Gemini CLI")]
+    #[command(about = "Connect Gemini CLI: MCP server and memory hooks (~/.gemini/settings.json)")]
     GeminiCli(McpArgs),
-    #[command(about = "Connect the saispace MCP to Antigravity")]
+    #[command(about = "Connect Antigravity: MCP server and memory hooks (~/.gemini/config)")]
     Antigravity(McpArgs),
     #[command(about = "Connect the saispace MCP to Claude Desktop")]
     ClaudeDesktop(McpArgs),
     #[command(about = "Connect the saispace MCP to Zed")]
     Zed(McpArgs),
-    #[command(about = "Connect the saispace MCP to Qwen Code")]
+    #[command(about = "Connect Qwen Code: MCP server and memory hooks (~/.qwen/settings.json)")]
     QwenCode(McpArgs),
     #[command(about = "Connect the saispace MCP to Kiro")]
     Kiro(McpArgs),
-    #[command(
-        about = "Connect saispace to Hermes: MCP server, memory plugin and hooks (~/.hermes)"
-    )]
+    #[command(about = "Connect Hermes: MCP server and memory plugin (~/.hermes)")]
     Hermes(McpArgs),
     #[command(about = "Print the config to paste into any other MCP client")]
     Manual,
 }
 
-fn mcp_client(cmd: &SetupCommand) -> Option<(crate::setup_mcp::Client, McpArgs)> {
-    use crate::setup_mcp::Client;
+fn mcp_client(cmd: &SetupCommand) -> Option<(Client, McpArgs)> {
     Some(match *cmd {
         SetupCommand::Cursor(args) => (Client::Cursor, args),
         SetupCommand::Vscode(args) => (Client::Vscode, args),
@@ -245,66 +252,12 @@ fn mcp_client(cmd: &SetupCommand) -> Option<(crate::setup_mcp::Client, McpArgs)>
 }
 
 pub(crate) fn home_dir() -> CliResult<PathBuf> {
-    std::env::var_os("HOME")
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
-        .ok_or_else(|| CliError::Usage("HOME is not set".to_string()))
-}
-
-fn run_mcp(client: crate::setup_mcp::Client, remove: bool, dry_run: bool) -> CliResult<()> {
-    let home = home_dir()?;
-    let path = client.config_path(&home);
-    let name = client.label();
-    let mut steps = if remove {
-        crate::setup_mcp::plan_uninstall(client, &path)?
-    } else {
-        crate::setup_mcp::plan_install(client, &path, &crate::setup_mcp::server_command())?
-    };
-    let hermes_plugin = (client == crate::setup_mcp::Client::Hermes)
-        .then(|| {
-            path.parent()
-                .map(|home| home.join("plugins").join("saispace"))
-        })
-        .flatten();
-    if let Some(dir) = &hermes_plugin {
-        steps.extend(plan_hermes_plugin(dir, remove)?);
-        plan_hermes_plugin_switch(&mut steps, &path, !remove)?;
-    }
-    if dry_run {
-        print_dry_run(name, &steps, &home);
-        return Ok(());
-    }
-    execute(&steps)?;
-    let changed = !steps.is_empty();
-    if remove {
-        crate::out!(
-            "{name}: {}",
-            if changed {
-                format!("saispace removed from {}", path.display())
-            } else {
-                "was not connected".to_string()
-            }
-        );
-        return Ok(());
-    }
-    crate::out!(
-        "{name}: {} {}",
-        if changed {
-            "connected in"
-        } else {
-            "already connected in"
-        },
-        path.display()
-    );
-    if changed {
-        crate::out!("Restart {name} to load it. Check with: sai doctor");
-    }
-    Ok(())
+    saispace_core::home_dir().ok_or_else(|| CliError::Usage("HOME is not set".to_string()))
 }
 
 /// The saispace plugin for Hermes: its manifest and module in `dir`, or their
 /// removal. A plugin of that name that sai did not write is left alone.
-fn plan_hermes_plugin(dir: &Path, remove: bool) -> CliResult<Vec<Step>> {
+pub(crate) fn plan_hermes_plugin(dir: &Path, remove: bool) -> CliResult<Vec<Step>> {
     let module = dir.join("__init__.py");
     let existing = fs::read_to_string(&module).ok();
     let ours = existing
@@ -338,31 +291,25 @@ fn plan_hermes_plugin(dir: &Path, remove: bool) -> CliResult<Vec<Step>> {
 }
 
 /// Adds (or drops) `saispace` in the `plugins.enabled` list of the Hermes
-/// config, on top of whatever the MCP step already writes to the same file.
-fn plan_hermes_plugin_switch(steps: &mut Vec<Step>, config: &Path, enable: bool) -> CliResult<()> {
-    let planned = steps.iter_mut().find_map(|step| match &mut step.action {
-        crate::setup_plan::Action::Write { content, .. } if step.path == config => Some(content),
-        _ => None,
-    });
-    if let Some(content) = planned {
-        *content = with_hermes_plugin(content, enable);
-        return Ok(());
-    }
+/// config.
+pub(crate) fn plan_hermes_plugin_switch(config: &Path, enable: bool) -> CliResult<Option<Step>> {
     let current = match fs::read_to_string(config) {
         Ok(text) => text,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(err) => return Err(err.into()),
     };
     let next = with_hermes_plugin(&current, enable);
-    if next != current {
-        let detail = if enable {
-            "enables the saispace plugin"
-        } else {
-            "disables the saispace plugin"
-        };
-        steps.push(Step::write(config, next, detail).with_backup_of(config));
+    if next == current {
+        return Ok(None);
     }
-    Ok(())
+    let detail = if enable {
+        "enables the saispace plugin"
+    } else {
+        "disables the saispace plugin"
+    };
+    Ok(Some(
+        Step::write(config, next, detail).with_backup_of(config),
+    ))
 }
 
 /// `enabled: [a, b]` with `item` added, or `None` when the line is not a
@@ -491,22 +438,11 @@ fn with_hermes_plugin(text: &str, enable: bool) -> String {
     out
 }
 
-fn opencode_dir() -> CliResult<PathBuf> {
-    if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()) {
-        return Ok(PathBuf::from(dir).join("opencode"));
-    }
-    Ok(home_dir()?.join(".config").join("opencode"))
-}
-
-fn claude_dir() -> CliResult<PathBuf> {
-    if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
-        return Ok(PathBuf::from(dir));
-    }
-    Ok(home_dir()?.join(".claude"))
-}
-
-fn cursor_dir() -> CliResult<PathBuf> {
-    Ok(home_dir()?.join(".cursor"))
+pub(crate) fn opencode_dir(home: &Path) -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(|| home.join(".config"), PathBuf::from)
+        .join("opencode")
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -529,7 +465,7 @@ pub fn install(config: &Path, force: bool) -> CliResult<Installed> {
     Ok(installed)
 }
 
-fn plan_install(config: &Path, force: bool) -> CliResult<(Installed, Vec<Step>)> {
+pub(crate) fn plan_install(config: &Path, force: bool) -> CliResult<(Installed, Vec<Step>)> {
     let entry = config.join("plugins").join("saispace.ts");
     let module = config.join(MODULE_DIR);
 
@@ -581,7 +517,7 @@ pub fn uninstall(config: &Path) -> CliResult<bool> {
     Ok(ours)
 }
 
-fn plan_uninstall(config: &Path) -> (bool, Vec<Step>) {
+pub(crate) fn plan_uninstall(config: &Path) -> (bool, Vec<Step>) {
     let entry = config.join("plugins").join("saispace.ts");
     let ours = fs::read_to_string(&entry).is_ok_and(|text| text.starts_with(MARKER));
     let mut steps = Vec::new();
@@ -657,7 +593,7 @@ pub fn install_claude(config: &Path) -> CliResult<bool> {
     Ok(!steps.is_empty())
 }
 
-fn plan_install_claude(config: &Path) -> CliResult<Vec<Step>> {
+pub(crate) fn plan_install_claude(config: &Path) -> CliResult<Vec<Step>> {
     let settings_path = config.join("settings.json");
     let mut root = read_settings_object(&settings_path)?;
     let root_obj = root
@@ -727,7 +663,7 @@ pub fn uninstall_claude(config: &Path) -> CliResult<bool> {
     Ok(!steps.is_empty())
 }
 
-fn plan_uninstall_claude(config: &Path) -> CliResult<Vec<Step>> {
+pub(crate) fn plan_uninstall_claude(config: &Path) -> CliResult<Vec<Step>> {
     let settings_path = config.join("settings.json");
     if !settings_path.exists() {
         return Ok(Vec::new());
@@ -799,12 +735,20 @@ fn plan_uninstall_claude(config: &Path) -> CliResult<Vec<Step>> {
 /// The optional `SAISPACE_HOOK_DIALECT=<name> ` prefix is ignored, so hooks
 /// installed before the dialect pin still match and can be upgraded.
 fn flat_entry_index(entries: &[Value], command: &str) -> Option<usize> {
-    entries.iter().position(|entry| {
-        entry
-            .get("command")
-            .and_then(Value::as_str)
-            .is_some_and(|stored| hook_body(stored) == command)
-    })
+    entries
+        .iter()
+        .position(|entry| is_cursor_hook(entry, command))
+}
+
+/// Whether sai wrote this Cursor entry for `command`, in any version.
+fn is_cursor_hook(entry: &Value, command: &str) -> bool {
+    entry
+        .get("command")
+        .and_then(Value::as_str)
+        .is_some_and(|stored| {
+            hook_body(stored) == command
+                || stored == hook_command::installed(Some("cursor"), command)
+        })
 }
 
 /// The command without its dialect pin, if any.
@@ -859,7 +803,7 @@ pub fn plan_install_cursor(config: &Path) -> CliResult<Vec<Step>> {
                     path.display()
                 ))
             })?;
-        let pinned = hook_command("cursor", command);
+        let pinned = hook_command::installed(Some("cursor"), command);
         if let Some(index) = flat_entry_index(entries, command) {
             // Older installs stored the bare command: upgrade it in place so a
             // silent stdin still answers with Cursor's envelope.
@@ -878,11 +822,7 @@ pub fn plan_install_cursor(config: &Path) -> CliResult<Vec<Step>> {
         let mut kept = false;
         let before = entries.len();
         entries.retain(|entry| {
-            let ours = entry
-                .get("command")
-                .and_then(Value::as_str)
-                .is_some_and(|stored| hook_body(stored) == command);
-            if !ours {
+            if !is_cursor_hook(entry, command) {
                 return true;
             }
             if kept {
@@ -947,12 +887,7 @@ pub fn plan_uninstall_cursor(config: &Path) -> CliResult<Vec<Step>> {
             ))
         })?;
         let before = entries.len();
-        entries.retain(|entry| {
-            entry
-                .get("command")
-                .and_then(Value::as_str)
-                .is_none_or(|stored| hook_body(stored) != command)
-        });
+        entries.retain(|entry| !is_cursor_hook(entry, command));
         if entries.len() < before {
             removed.push(event);
             if entries.is_empty() {
@@ -1119,18 +1054,24 @@ fn remove_grouped(
     Ok(removed)
 }
 
-fn with_dialect<'a>(hooks: &[(&'a str, &str)], dialect: &str) -> Vec<(&'a str, String)> {
+fn as_installed<'a>(hooks: &[(&'a str, &str)], dialect: Option<&str>) -> Vec<(&'a str, String)> {
     hooks
         .iter()
-        .map(|(event, command)| (*event, hook_command(dialect, command)))
+        .map(|(event, command)| (*event, hook_command::installed(dialect, command)))
         .collect()
 }
 
-fn as_installed<'a>(hooks: &[(&'a str, &str)]) -> Vec<(&'a str, String)> {
+fn outdated<'a>(hooks: &[(&'a str, &str)], dialect: Option<&str>) -> Vec<(&'a str, String)> {
     hooks
         .iter()
-        .map(|(event, command)| (*event, (*command).to_string()))
+        .filter_map(|(event, command)| Some((*event, hook_command::outdated(dialect, command)?)))
         .collect()
+}
+
+fn every_version<'a>(hooks: &[(&'a str, &str)], dialect: Option<&str>) -> Vec<(&'a str, String)> {
+    let mut commands = as_installed(hooks, dialect);
+    commands.extend(outdated(hooks, dialect));
+    commands
 }
 
 /// # Errors
@@ -1140,9 +1081,9 @@ fn as_installed<'a>(hooks: &[(&'a str, &str)]) -> Vec<(&'a str, String)> {
 pub fn plan_install_gemini(config: &Path) -> CliResult<Vec<Step>> {
     plan_install_grouped(
         &config.join("settings.json"),
-        &with_dialect(GEMINI_HOOKS, "gemini"),
+        &as_installed(GEMINI_HOOKS, Some("gemini")),
         "run_shell_command",
-        &[],
+        &outdated(GEMINI_HOOKS, Some("gemini")),
     )
 }
 
@@ -1152,13 +1093,15 @@ pub fn plan_install_gemini(config: &Path) -> CliResult<Vec<Step>> {
 pub fn plan_uninstall_gemini(config: &Path) -> CliResult<Vec<Step>> {
     plan_uninstall_grouped(
         &config.join("settings.json"),
-        &with_dialect(GEMINI_HOOKS, "gemini"),
+        &every_version(GEMINI_HOOKS, Some("gemini")),
     )
 }
 
 /// What `sai` installed while Qwen Code read Gemini's events.
 fn stale_qwen_hooks() -> Vec<(&'static str, String)> {
-    with_dialect(GEMINI_HOOKS, "gemini")
+    let mut hooks = every_version(GEMINI_HOOKS, Some("gemini"));
+    hooks.extend(outdated(QWEN_HOOKS, None));
+    hooks
 }
 
 /// # Errors
@@ -1168,7 +1111,7 @@ fn stale_qwen_hooks() -> Vec<(&'static str, String)> {
 pub fn plan_install_qwen(config: &Path) -> CliResult<Vec<Step>> {
     plan_install_grouped(
         &config.join("settings.json"),
-        &as_installed(QWEN_HOOKS),
+        &as_installed(QWEN_HOOKS, None),
         "run_shell_command",
         &stale_qwen_hooks(),
     )
@@ -1178,7 +1121,7 @@ pub fn plan_install_qwen(config: &Path) -> CliResult<Vec<Step>> {
 ///
 /// Returns an error if `settings.json` is invalid or cannot be written.
 pub fn plan_uninstall_qwen(config: &Path) -> CliResult<Vec<Step>> {
-    let mut hooks = as_installed(QWEN_HOOKS);
+    let mut hooks = as_installed(QWEN_HOOKS, None);
     hooks.extend(stale_qwen_hooks());
     plan_uninstall_grouped(&config.join("settings.json"), &hooks)
 }
@@ -1191,18 +1134,26 @@ pub fn plan_uninstall_qwen(config: &Path) -> CliResult<Vec<Step>> {
 ///
 /// Returns an error if `hooks.json` is invalid or cannot be written.
 pub fn plan_install_codex(config: &Path) -> CliResult<Vec<Step>> {
-    let hooks: Vec<_> = as_installed(CLAUDE_HOOKS)
+    let hooks: Vec<_> = as_installed(CLAUDE_HOOKS, None)
         .into_iter()
         .filter(|(event, _)| *event != "PostToolUseFailure")
         .collect();
-    plan_install_grouped(&config.join("hooks.json"), &hooks, "Bash", &[])
+    plan_install_grouped(
+        &config.join("hooks.json"),
+        &hooks,
+        "Bash",
+        &outdated(CLAUDE_HOOKS, None),
+    )
 }
 
 /// # Errors
 ///
 /// Returns an error if `hooks.json` is invalid or cannot be written.
 pub fn plan_uninstall_codex(config: &Path) -> CliResult<Vec<Step>> {
-    plan_uninstall_grouped(&config.join("hooks.json"), &as_installed(CLAUDE_HOOKS))
+    plan_uninstall_grouped(
+        &config.join("hooks.json"),
+        &every_version(CLAUDE_HOOKS, None),
+    )
 }
 
 /// Antigravity's global hook file maps a hook name to its events, so saispace
@@ -1229,7 +1180,8 @@ pub fn plan_install_antigravity(config: &Path) -> CliResult<Vec<Step>> {
 
     let mut added = Vec::new();
     for &(event, command) in ANTIGRAVITY_HOOKS {
-        let command = hook_command("antigravity", command);
+        let outdated = hook_command::outdated(Some("antigravity"), command);
+        let command = hook_command::installed(Some("antigravity"), command);
         if events.get(event).is_none_or(Value::is_null) {
             events.insert(event.to_string(), Value::Array(Vec::new()));
         }
@@ -1242,6 +1194,9 @@ pub fn plan_install_antigravity(config: &Path) -> CliResult<Vec<Step>> {
                     path.display()
                 ))
             })?;
+        if let Some(outdated) = outdated {
+            handlers.retain(|handler| !runs_command(handler, &outdated));
+        }
         if !handlers
             .iter()
             .any(|handler| runs_command(handler, &command))
@@ -1284,7 +1239,8 @@ pub fn plan_uninstall_antigravity(config: &Path) -> CliResult<Vec<Step>> {
 
     let mut removed = Vec::new();
     for &(event, command) in ANTIGRAVITY_HOOKS {
-        let command = hook_command("antigravity", command);
+        let outdated = hook_command::outdated(Some("antigravity"), command);
+        let command = hook_command::installed(Some("antigravity"), command);
         let Some(handlers_val) = events.get_mut(event) else {
             continue;
         };
@@ -1298,7 +1254,12 @@ pub fn plan_uninstall_antigravity(config: &Path) -> CliResult<Vec<Step>> {
             ))
         })?;
         let before = handlers.len();
-        handlers.retain(|handler| !runs_command(handler, &command));
+        handlers.retain(|handler| {
+            !runs_command(handler, &command)
+                && !outdated
+                    .as_deref()
+                    .is_some_and(|outdated| runs_command(handler, outdated))
+        });
         if handlers.len() < before {
             removed.push(event);
             if handlers.is_empty() {
@@ -1316,12 +1277,63 @@ pub fn plan_uninstall_antigravity(config: &Path) -> CliResult<Vec<Step>> {
     Ok(vec![json_step(&path, &root, detail)?])
 }
 
-pub fn run(cmd: &SetupCommand) -> CliResult<ExitCode> {
-    if let Some((client, args)) = mcp_client(cmd) {
-        run_mcp(client, args.uninstall, args.dry_run)?;
-        return Ok(ExitCode::SUCCESS);
+pub fn run(args: &SetupArgs) -> CliResult<ExitCode> {
+    match &args.agent {
+        Some(cmd) => run_command(cmd),
+        None => run_all(parts(args.mcp_only), args.uninstall, args.dry_run),
     }
+}
+
+fn parts(mcp_only: bool) -> &'static [Part] {
+    if mcp_only {
+        &[Part::Server]
+    } else {
+        EVERYTHING
+    }
+}
+
+fn run_command(cmd: &SetupCommand) -> CliResult<ExitCode> {
+    if let Some((client, args)) = mcp_client(cmd) {
+        return run_one(
+            Agent::Client(client),
+            parts(args.mcp_only),
+            args.uninstall,
+            args.dry_run,
+        );
+    }
+    let hooks = |client, uninstall, dry_run| {
+        run_one(Agent::Client(client), &[Part::Hooks], uninstall, dry_run)
+    };
     match *cmd {
+        SetupCommand::Claude {
+            uninstall,
+            dry_run,
+            mcp_only,
+        } => return run_one(Agent::ClaudeCode, parts(mcp_only), uninstall, dry_run),
+        SetupCommand::Opencode {
+            uninstall,
+            force,
+            dry_run,
+            mcp_only,
+        } => {
+            let agent = Agent::OpenCode { force };
+            return run_one(agent, parts(mcp_only), uninstall, dry_run);
+        }
+        SetupCommand::CursorHooks { uninstall, dry_run } => {
+            return hooks(Client::Cursor, uninstall, dry_run);
+        }
+        SetupCommand::GeminiCliHooks { uninstall, dry_run } => {
+            return hooks(Client::GeminiCli, uninstall, dry_run);
+        }
+        SetupCommand::QwenCodeHooks { uninstall, dry_run } => {
+            return hooks(Client::QwenCode, uninstall, dry_run);
+        }
+        SetupCommand::AntigravityHooks { uninstall, dry_run } => {
+            return hooks(Client::Antigravity, uninstall, dry_run);
+        }
+        SetupCommand::CodexHooks { uninstall, dry_run } => {
+            return hooks(Client::Codex, uninstall, dry_run);
+        }
         SetupCommand::Manual => {
             crate::out!(
                 "{}",
@@ -1338,195 +1350,10 @@ pub fn run(cmd: &SetupCommand) -> CliResult<ExitCode> {
         SetupCommand::Shell { uninstall, dry_run } => {
             crate::setup_shell::run(&home_dir()?, uninstall, dry_run)?;
         }
-        SetupCommand::Opencode {
-            uninstall,
-            force,
-            dry_run,
-        } => run_opencode(uninstall, force, dry_run)?,
-        SetupCommand::Claude { uninstall, dry_run } => run_claude(uninstall, dry_run)?,
-        SetupCommand::CursorHooks { uninstall, dry_run } => run_cursor_hooks(uninstall, dry_run)?,
-        SetupCommand::GeminiCliHooks { uninstall, dry_run } => run_hook_file(
-            "Gemini CLI",
-            &home_dir()?.join(".gemini"),
-            "settings.json",
-            plan_install_gemini,
-            plan_uninstall_gemini,
-            uninstall,
-            dry_run,
-        )?,
-        SetupCommand::QwenCodeHooks { uninstall, dry_run } => run_hook_file(
-            "Qwen Code",
-            &home_dir()?.join(".qwen"),
-            "settings.json",
-            plan_install_qwen,
-            plan_uninstall_qwen,
-            uninstall,
-            dry_run,
-        )?,
-        SetupCommand::AntigravityHooks { uninstall, dry_run } => run_hook_file(
-            "Antigravity",
-            &home_dir()?.join(".gemini").join("config"),
-            "hooks.json",
-            plan_install_antigravity,
-            plan_uninstall_antigravity,
-            uninstall,
-            dry_run,
-        )?,
-        SetupCommand::CodexHooks { uninstall, dry_run } => run_hook_file(
-            "Codex",
-            &home_dir()?.join(".codex"),
-            "hooks.json",
-            plan_install_codex,
-            plan_uninstall_codex,
-            uninstall,
-            dry_run,
-        )?,
         // MCP clients returned above through `mcp_client`.
         _ => {}
     }
     Ok(ExitCode::SUCCESS)
-}
-
-fn run_opencode(remove: bool, force: bool, dry_run: bool) -> CliResult<()> {
-    let config = opencode_dir()?;
-    let entry = config.join("plugins").join("saispace.ts");
-    let (installed, steps) = if remove {
-        let (ours, steps) = plan_uninstall(&config);
-        (ours.then_some(Installed::Updated), steps)
-    } else {
-        let (installed, steps) = plan_install(&config, force)?;
-        (Some(installed), steps)
-    };
-    if dry_run {
-        print_dry_run("OpenCode", &steps, &home_dir().unwrap_or_default());
-        return Ok(());
-    }
-    execute(&steps)?;
-    match (remove, installed) {
-        (true, Some(_)) => crate::out!("saispace plugin removed from OpenCode"),
-        (true, None) => crate::out!("there was no saispace plugin installed by sai"),
-        (false, _) if steps.is_empty() => {
-            crate::out!("the plugin was already up to date in {}", entry.display());
-        }
-        (false, installed) => {
-            crate::out!(
-                "plugin {} in {}",
-                if installed == Some(Installed::Fresh) {
-                    "installed"
-                } else {
-                    "updated"
-                },
-                entry.display()
-            );
-            crate::out!("Restart OpenCode to load it. Needs `sai` on the PATH.");
-        }
-    }
-    Ok(())
-}
-
-fn run_claude(remove: bool, dry_run: bool) -> CliResult<()> {
-    let config = claude_dir()?;
-    let settings_path = config.join("settings.json");
-    let steps = if remove {
-        plan_uninstall_claude(&config)?
-    } else {
-        plan_install_claude(&config)?
-    };
-    if dry_run {
-        print_dry_run("Claude Code", &steps, &home_dir().unwrap_or_default());
-        return Ok(());
-    }
-    execute(&steps)?;
-    let changed = !steps.is_empty();
-    match (remove, changed) {
-        (true, true) => crate::out!("saispace hooks removed from {}", settings_path.display()),
-        (true, false) => crate::out!("there were no saispace hooks in Claude Code"),
-        (false, true) => {
-            crate::out!("saispace hooks installed in {}", settings_path.display());
-            crate::out!(
-                "Restart Claude Code or open a new session to apply them. Needs `sai` on the PATH."
-            );
-        }
-        (false, false) => crate::out!(
-            "the saispace hooks were already set up in {}",
-            settings_path.display()
-        ),
-    }
-    if !remove && home_dir().is_ok_and(|home| crate::setup_shell::is_worth_suggesting(&home)) {
-        crate::out!(
-            "zsh aborts an agent's command when a glob matches nothing: `sai setup shell` turns that off for agents only."
-        );
-    }
-    Ok(())
-}
-
-fn run_cursor_hooks(remove: bool, dry_run: bool) -> CliResult<()> {
-    let config = cursor_dir()?;
-    let hooks_path = config.join("hooks.json");
-    let steps = if remove {
-        plan_uninstall_cursor(&config)?
-    } else {
-        plan_install_cursor(&config)?
-    };
-    if dry_run {
-        print_dry_run("Cursor", &steps, &home_dir().unwrap_or_default());
-        return Ok(());
-    }
-    execute(&steps)?;
-    let changed = !steps.is_empty();
-    match (remove, changed) {
-        (true, true) => crate::out!("saispace hooks removed from {}", hooks_path.display()),
-        (true, false) => crate::out!("there were no saispace hooks in Cursor"),
-        (false, true) => {
-            crate::out!("saispace hooks installed in {}", hooks_path.display());
-            crate::out!(
-                "Restart Cursor or open a new agent session to apply them. Needs `sai` on the PATH."
-            );
-        }
-        (false, false) => crate::out!(
-            "the saispace hooks were already set up in {}",
-            hooks_path.display()
-        ),
-    }
-    Ok(())
-}
-
-fn run_hook_file(
-    label: &str,
-    config: &Path,
-    file: &str,
-    install: fn(&Path) -> CliResult<Vec<Step>>,
-    uninstall: fn(&Path) -> CliResult<Vec<Step>>,
-    remove: bool,
-    dry_run: bool,
-) -> CliResult<()> {
-    let path = config.join(file);
-    let steps = if remove {
-        uninstall(config)?
-    } else {
-        install(config)?
-    };
-    if dry_run {
-        print_dry_run(label, &steps, &home_dir().unwrap_or_default());
-        return Ok(());
-    }
-    execute(&steps)?;
-    let changed = !steps.is_empty();
-    match (remove, changed) {
-        (true, true) => crate::out!("saispace hooks removed from {}", path.display()),
-        (true, false) => crate::out!("there were no saispace hooks in {label}"),
-        (false, true) => {
-            crate::out!("saispace hooks installed in {}", path.display());
-            crate::out!(
-                "Restart {label} or open a new session to apply them. Needs `sai` on the PATH."
-            );
-        }
-        (false, false) => crate::out!(
-            "the saispace hooks were already set up in {}",
-            path.display()
-        ),
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -1534,6 +1361,10 @@ mod tests {
     use super::{Installed, MARKER, install, install_claude, uninstall, uninstall_claude};
     use serde_json::Value;
     use std::fs;
+
+    fn installed_context(dialect: &str) -> String {
+        super::hook_command::installed(Some(dialect), "sai memory context 2>/dev/null || true")
+    }
 
     #[test]
     fn hermes_plugin_switch_keeps_every_other_line() {
@@ -1801,7 +1632,7 @@ mod tests {
             2
         );
         for (event, command) in super::CURSOR_HOOKS {
-            let pinned = super::hook_command("cursor", command);
+            let pinned = super::hook_command::installed(Some("cursor"), command);
             let entries = installed["hooks"][event].as_array().expect("array");
             assert!(
                 entries.iter().any(|entry| entry["command"] == pinned),
@@ -1879,8 +1710,11 @@ mod tests {
             1,
             "the bare entry is replaced in place, not duplicated"
         );
-        assert!(entries.iter().any(|entry| entry["command"]
-            == "SAISPACE_HOOK_DIALECT=cursor sai memory context 2>/dev/null || true"));
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry["command"] == installed_context("cursor"))
+        );
         assert!(
             super::plan_install_cursor(config)
                 .expect("idempotent")
@@ -1920,10 +1754,7 @@ mod tests {
             1,
             "one entry is left"
         );
-        assert_eq!(
-            entries[0]["command"],
-            "SAISPACE_HOOK_DIALECT=cursor sai memory context 2>/dev/null || true"
-        );
+        assert_eq!(entries[0]["command"], installed_context("cursor"));
         assert!(
             super::plan_install_cursor(config)
                 .expect("idempotent")
@@ -1985,7 +1816,8 @@ mod tests {
             .expect("array");
         assert_eq!(start.len(), 2, "the foreign group stays first");
         assert_eq!(start[0]["hooks"][0]["command"], "other-start");
-        let ours = "SAISPACE_HOOK_DIALECT=gemini sai memory nudge 2>/dev/null || true";
+        let ours =
+            super::hook_command::installed(Some("gemini"), "sai memory nudge 2>/dev/null || true");
         assert_eq!(
             installed["hooks"]["BeforeAgent"][0]["hooks"][0]["command"],
             ours
@@ -2077,7 +1909,7 @@ mod tests {
         );
         assert_eq!(
             installed["saispace-memory"]["SessionStart"][0]["command"],
-            "SAISPACE_HOOK_DIALECT=antigravity sai memory context 2>/dev/null || true"
+            installed_context("antigravity")
         );
         assert_eq!(
             installed["saispace-memory"]["PreToolUse"][0]["matcher"],
@@ -2121,11 +1953,14 @@ mod tests {
             serde_json::from_str(&fs::read_to_string(&hooks).expect("read")).expect("json");
         assert_eq!(
             installed["hooks"]["SessionStart"][0]["hooks"][0]["command"],
-            "sai memory context 2>/dev/null || true"
+            super::hook_command::installed(None, "sai memory context 2>/dev/null || true")
         );
         assert_eq!(
             installed["hooks"]["Stop"][0]["hooks"][0]["command"],
-            "sai drift check --changed 1>&2 || true; sai memory nudge 2>/dev/null || true"
+            super::hook_command::installed(
+                None,
+                "sai drift check --changed 1>&2 || true; sai memory nudge 2>/dev/null || true"
+            )
         );
         assert_eq!(installed["hooks"]["PreToolUse"][0]["matcher"], "Bash");
         assert!(

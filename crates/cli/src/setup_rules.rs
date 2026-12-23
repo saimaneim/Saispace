@@ -450,7 +450,7 @@ fn plan_cursor(repo: &Path, workflow: Option<&str>) -> CliResult<(Outcome, Vec<S
 ///
 /// Returns an error if `HOME` is unset, `--from` is missing, or a write fails.
 pub fn run(from: Option<&Path>, uninstall: bool, dry_run: bool) -> CliResult<()> {
-    let home = env_dir("HOME").ok_or_else(|| CliError::Usage("HOME is not set".to_string()))?;
+    let home = crate::setup::home_dir()?;
     let cwd = std::env::current_dir()?;
     run_in(&home, &cwd, from, uninstall, dry_run)
 }

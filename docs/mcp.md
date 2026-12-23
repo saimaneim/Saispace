@@ -8,11 +8,12 @@ key. The tool names, input schemas and compatibility guarantee are in
 ## Register
 
 ```sh
-# Claude Code (user scope, available in every project)
-claude mcp add --scope user saispace -- saispace-mcp
+sai setup            # every agent found here, with its memory hooks
+sai setup claude     # or only one
 ```
 
-Or in a JSON client config:
+By hand, in Claude Code, `claude mcp add --scope user saispace -- saispace-mcp`;
+in a JSON client config:
 
 ```json
 {
@@ -25,9 +26,8 @@ Or in a JSON client config:
 }
 ```
 
-`sai setup <client>` writes the entry for you (it creates a `.bak` first) for
-any client listed in `sai setup --help`; `sai setup manual` prints the JSON
-entry for anything else. Restart the agent afterwards.
+`sai setup manual` prints the entry for a client that `sai setup --help` does not
+list. Restart the agent afterwards.
 
 ## Claude Code plugin
 
@@ -39,9 +39,11 @@ claude plugin marketplace add saimaneim/saispace
 claude plugin install saispace@saispace
 ```
 
-`sai` and `saispace-mcp` must still be on the PATH. Do not also run
-`sai setup claude` while the plugin is enabled: both would inject the index at
-session start. To go back to the plain setup, uninstall the plugin first.
+`sai` and `saispace-mcp` must still be on the PATH. The plugin replaces what
+`sai setup claude` adds: with both, each session would get the index twice.
+`sai doctor` says when that happens, and `sai setup claude` takes out the plain
+hooks and server while the plugin is on. To go back, uninstall the plugin and run
+`sai setup claude` again.
 
 ## Tools
 

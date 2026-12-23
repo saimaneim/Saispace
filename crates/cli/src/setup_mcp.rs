@@ -3,11 +3,11 @@
 //! every other server untouched.
 
 use crate::setup::{json_step, read_settings_object};
-use crate::setup_plan::Step;
+use crate::setup_plan::{Step, find_on_path};
 use crate::{CliError, CliResult};
 use serde_json::{Map, Value, json};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const SERVER: &str = "saispace";
 
@@ -15,17 +15,27 @@ pub use saispace_core::mcp_clients::McpClient as Client;
 use saispace_core::mcp_clients::{ConfigFormat, Transport, yaml_has_top_level, yaml_key};
 
 /// `saispace-mcp` next to the running `sai` when present (GUI apps often
-/// lack the shell's PATH), else the bare name.
+/// lack the shell's PATH), else the bare name. The same file reached through
+/// the PATH goes first: a package manager's link outlives an upgrade, and the
+/// versioned folder behind it does not.
 #[must_use]
 pub fn server_command() -> String {
-    std::env::current_exe()
+    let name = format!("saispace-mcp{}", std::env::consts::EXE_SUFFIX);
+    let Some(beside) = std::env::current_exe()
         .ok()
-        .map(|exe| exe.with_file_name(format!("saispace-mcp{}", std::env::consts::EXE_SUFFIX)))
-        .filter(|p| p.is_file())
-        .map_or_else(
-            || "saispace-mcp".to_string(),
-            |p| p.to_string_lossy().into_owned(),
-        )
+        .map(|exe| exe.with_file_name(name))
+        .filter(|file| file.is_file())
+    else {
+        return "saispace-mcp".to_string();
+    };
+    let is_same = |link: &PathBuf| {
+        fs::canonicalize(link).is_ok_and(|a| fs::canonicalize(&beside).is_ok_and(|b| a == b))
+    };
+    find_on_path("saispace-mcp")
+        .filter(is_same)
+        .unwrap_or(beside)
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn json_entry(client: Client, command: &str) -> Value {

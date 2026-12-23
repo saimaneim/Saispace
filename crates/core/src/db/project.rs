@@ -7,7 +7,7 @@ use crate::paths::{
     project_key,
 };
 use chrono::Utc;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use uuid::Uuid;
 
 pub(crate) const PROJECT_COLUMNS: &str =
@@ -233,10 +233,7 @@ impl Db {
         if let Some(project) = self.find_project_for_path(path).await? {
             return Ok(Some(project));
         }
-        let home = std::env::var_os("HOME")
-            .filter(|h| !h.is_empty())
-            .map(PathBuf::from)
-            .map(|h| h.canonicalize().unwrap_or(h));
+        let home = crate::home_dir().map(|h| h.canonicalize().unwrap_or(h));
         let orphans: Vec<String> = self
             .orphan_project_names()
             .await?

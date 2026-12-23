@@ -28,25 +28,15 @@ or `xattr -dr com.apple.quarantine "$HOME/Applications/saispace.app"`.
 ## 2. Connect your agent
 
 ```sh
-sai setup <agent>
+sai setup --dry-run   # what would change
+sai setup             # MCP server and memory hooks, in every agent found here
 ```
 
-`<agent>` is one of: `claude`, `opencode`, `cursor`, `vscode`, `codex`, `gemini-cli`, `antigravity`, `claude-desktop`, `zed`, `qwen-code`, `kiro`, `hermes`. For any other MCP client run `sai setup manual` and paste the printed config.
+To connect only one, name it: `sai setup <agent>`, with `claude`, `opencode`, `cursor`, `vscode`, `codex`, `gemini-cli`, `antigravity`, `claude-desktop`, `zed`, `qwen-code`, `kiro` or `hermes`. For any other MCP client run `sai setup manual` and paste the printed config.
 
-`sai setup` backs up an existing config to `.bak` before changing it. `sai setup claude` installs memory hooks, and `sai setup cursor-hooks`, `sai setup gemini-cli-hooks`, `sai setup qwen-code-hooks`, `sai setup antigravity-hooks` and `sai setup codex-hooks` do the same for their agents; `sai setup opencode` installs the plugin. None of them registers the MCP server. Cursor keeps its hooks in a separate file, so also run `sai setup cursor`; Codex, Gemini and Antigravity use their usual MCP setup; `sai setup hermes` installs both the MCP server and a memory plugin. For Claude Code and OpenCode, run:
+It keeps a `.bak` of each file it changes, does nothing the second time and leaves with `--uninstall`. If it prints a `note:`, tell the user: it is something only they can do. Codex, for example, runs new hooks only after they trust them in `/hooks`.
 
-```sh
-# Claude Code: keep one user-scope entry, safe to repeat
-if claude mcp get saispace 2>/dev/null | grep -q 'Scope: User config'; then
-  claude mcp get saispace | grep -q 'Command:.*saispace-mcp' ||
-    echo "saispace is registered at user scope with another command; run: claude mcp remove saispace -s user" >&2
-else
-  claude mcp add --scope user saispace -- saispace-mcp
-fi
-sai setup manual                             # OpenCode: prints the MCP entry to paste into its config
-```
-
-Restart the agent afterwards so it loads the MCP server.
+Restart the agent afterwards so it loads the MCP server and the hooks.
 
 ## 3. Verify
 
@@ -59,7 +49,7 @@ Every entry in `checks` should have `"ok": true`. Fix any check with `"ok": fals
 ## 4. Optional
 
 ```sh
-sai demo                    # 30-second tour on a throwaway database
+sai demo                    # one mistake in two sessions, on a throwaway database
 sai import claude-code      # seed memory from your past Claude Code sessions (read-only)
 sai init                    # pin this repo to a project name
 ```

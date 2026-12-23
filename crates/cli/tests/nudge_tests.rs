@@ -241,6 +241,23 @@ fn gemini_and_antigravity_reminders_follow_their_envelopes() {
         CORRECTION_REMINDER
     );
 
+    // Windows shells cannot set the variable inline: the flag says the same.
+    let flag = sb.run_env(
+        &["memory", "nudge", "--dialect", "gemini"],
+        Some(
+            r#"{"hook_event_name":"BeforeAgent","session_id":"g2","cwd":"/tmp","prompt":"No hagas eso, usa pnpm"}"#,
+        ),
+        &[],
+    );
+    assert_eq!(flag.stdout, gemini.stdout);
+    let index = sb.run_env(
+        &["memory", "context", "--dialect", "gemini"],
+        Some("{}"),
+        &[],
+    );
+    let index: serde_json::Value = serde_json::from_slice(&index.stdout).expect("gemini json");
+    assert!(index["hookSpecificOutput"]["additionalContext"].is_string());
+
     // Later model calls of the same turn carry the same prompt: no repeat.
     let later = sb.run_env(
         &["memory", "nudge"],
@@ -511,7 +528,7 @@ fn setup_claude_respects_claude_config_dir_and_uninstalls() {
     let install = sb.run_sai(
         &["setup", "claude"],
         None,
-        &[("CLAUDE_CONFIG_DIR", &custom_dir)],
+        &[("CLAUDE_CONFIG_DIR", &custom_dir), ("PATH", &sb.root)],
     );
     assert!(install.status.success());
     assert!(custom_dir.join("settings.json").is_file());
@@ -519,7 +536,7 @@ fn setup_claude_respects_claude_config_dir_and_uninstalls() {
     let uninstall = sb.run_sai(
         &["setup", "claude", "--uninstall"],
         None,
-        &[("CLAUDE_CONFIG_DIR", &custom_dir)],
+        &[("CLAUDE_CONFIG_DIR", &custom_dir), ("PATH", &sb.root)],
     );
     assert!(uninstall.status.success());
     assert!(
@@ -538,13 +555,24 @@ fn setup_cursor_hooks_writes_the_user_hooks_file_and_uninstalls() {
     let value: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&hooks).expect("hooks.json")).expect("json");
     assert_eq!(value["version"], 1);
+    let (context, nudge) = if cfg!(windows) {
+        (
+            "sai memory context --dialect cursor",
+            "sai memory nudge --dialect cursor",
+        )
+    } else {
+        (
+            "SAISPACE_HOOK_DIALECT=cursor sai memory context 2>/dev/null || true",
+            "SAISPACE_HOOK_DIALECT=cursor sai memory nudge 2>/dev/null || true",
+        )
+    };
     assert_eq!(
-        value["hooks"]["sessionStart"][0]["command"],
-        "SAISPACE_HOOK_DIALECT=cursor sai memory context 2>/dev/null || true"
+        value["hooks"]["sessionStart"][0]["command"], context,
+        "session start"
     );
     assert_eq!(
-        value["hooks"]["postToolUseFailure"][0]["command"],
-        "SAISPACE_HOOK_DIALECT=cursor sai memory nudge 2>/dev/null || true"
+        value["hooks"]["postToolUseFailure"][0]["command"], nudge,
+        "failed tool"
     );
 
     let again = sb.run_sai(&["setup", "cursor-hooks"], None, &[]);

@@ -1590,19 +1590,40 @@ fn demo_runs_on_a_throwaway_database() {
         String::from_utf8_lossy(&out.stderr)
     );
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("demo json");
-    assert_eq!(report["memories_seeded"], 3);
     let steps = report["steps"].as_array().expect("steps");
-    let names: Vec<&str> = steps.iter().filter_map(|s| s["name"].as_str()).collect();
-    assert_eq!(names, ["search", "trigger recall", "check"]);
-    assert!(
+    let answer_to = |command: &str| {
         steps
             .iter()
-            .all(|s| !s["results"].as_array().expect("results").is_empty()),
-        "{report}"
-    );
+            .filter(|step| step["says"] == command)
+            .map(|step| step["saispace"].as_str().unwrap_or_default())
+            .next_back()
+            .expect("step")
+    };
+    let stopped = answer_to("$ git push --force origin main");
+    assert!(stopped.contains("repeats a known mistake"), "{report}");
+    assert_eq!(answer_to("$ git push --force-with-lease origin main"), "");
     assert!(
         !sb.root.join("db/saispace.db").exists(),
         "the demo must not create or touch the real database"
+    );
+}
+
+/// Somebody who never saw saispace reads it once, in a few seconds.
+#[test]
+fn demo_tells_one_short_story() {
+    let sb = Sandbox::new("demo-text");
+    let out = sb.sai(&sb.repo(), &["demo"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.lines().count() <= 24, "{text}");
+    assert!(
+        text.lines().all(|line| line.chars().count() <= 76),
+        "{text}"
+    );
+    let order = ["Monday", "Lesson saved", "Tuesday", "BLOCKED", "OK"];
+    let found: Vec<_> = order.iter().map(|word| text.find(word)).collect();
+    assert!(
+        found.iter().all(Option::is_some) && found.is_sorted(),
+        "{text}"
     );
 }
 

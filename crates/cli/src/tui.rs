@@ -56,9 +56,7 @@ pub fn run(args: &TuiArgs) -> CliResult<()> {
             db_path: default_db_path()?,
             version: crate::VERSION.to_string(),
             cwd: std::env::current_dir()?,
-            home: std::env::var_os("HOME")
-                .filter(|h| !h.is_empty())
-                .map(std::path::PathBuf::from),
+            home: saispace_core::home_dir(),
         },
         lang,
     )?;

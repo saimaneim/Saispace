@@ -56,7 +56,7 @@ seeing what saispace does with them.
 
 ## Results
 
-December 2026, Claude Code 2.1.356, saispace at `551f14a`, five repetitions, 200
+December 2026, Claude Code 2.1.356, a build after 0.6.0, five repetitions, 200
 runs, $5.94. Tasks and program were frozen before the first run and every run
 counts. Each cell is without → with saispace, and the difference with its 95 %
 interval.

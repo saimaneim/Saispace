@@ -1,4 +1,5 @@
 pub mod anchor;
+pub mod claude_code;
 pub mod code;
 pub mod correction_model;
 pub mod db;
@@ -34,6 +35,6 @@ pub use error::{CoreError, CoreResult};
 pub use models::*;
 pub use paths::{
     PROJECT_MARKER, canonical_project_path, default_db_path, detect_agent_name,
-    detect_project_root, find_project_marker, kpi_events_path_for, project_key,
+    detect_project_root, find_project_marker, home_dir, kpi_events_path_for, project_key,
 };
 pub use topic_key::normalize_topic_key;
