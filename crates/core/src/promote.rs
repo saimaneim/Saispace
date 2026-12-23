@@ -44,6 +44,12 @@ const REJECTING: &[&str] = &[
     "not want",
     "don't want",
     "no quiere",
+    "forbids",
+    "prohíbe",
+    "not suggest",
+    "never suggest",
+    "no se debe usar",
+    "no debe usar",
 ];
 /// Words right before a quoted span that tell to use it.
 const ORDERING: &[&str] = &[
@@ -64,6 +70,11 @@ const BY_MEANS_OF: &[&str] = &[
     "usando",
     "mediante",
 ];
+/// The end of an order that rules out two things at once: "do not suggest or
+/// use". "Do not forget to use" orders the opposite.
+const OR_USE: &[&str] = &[
+    "or use", "or run", "nor use", "nor run", "ni usar", "ni usa",
+];
 /// Words that may stand between the two.
 const MAX_FORBIDDEN_WORDS: usize = 5;
 /// Words that carry a rejection on to the next quoted span.
@@ -77,6 +88,9 @@ const PROSE: &[&str] = &[
     "a", "and", "con", "de", "el", "en", "es", "in", "is", "la", "o", "or", "se", "sin", "the",
     "to", "using", "with", "without", "y",
 ];
+/// Words that end a command written as plain text, "trash instead of rm -rf",
+/// and do not start one, even if a program has that name.
+const TURNING: &[&str] = &["instead", "rather", "not", "never", "no", "nunca"];
 /// `npm audit fix --omit=dev`: this many words may stand before the first flag.
 const MAX_SUBCOMMANDS: usize = 3;
 /// Guards that a lesson gets from its own words.
@@ -124,7 +138,7 @@ fn rejects(before: &str) -> bool {
         .rsplit(['.', ',', ';', ':', '!', '?', '\n', '('])
         .next()
         .unwrap_or_default();
-    ends_with_word(clause, BY_MEANS_OF)
+    (ends_with_word(clause, BY_MEANS_OF) || ends_with_word(clause, OR_USE))
         && FORBIDDING.iter().any(|word| {
             clause.match_indices(word).any(|(at, _)| {
                 ends_with_word(&clause[..at + word.len()], &[word])
@@ -275,7 +289,11 @@ fn command_end(
     program: &str,
     is_known: &dyn Fn(&str) -> bool,
 ) -> Option<usize> {
-    if !is_program(program) || PROSE.contains(&program) || !is_known(program) {
+    if !is_program(program)
+        || PROSE.contains(&program)
+        || TURNING.contains(&program)
+        || !is_known(program)
+    {
         return None;
     }
     let mut last_flag = None;
@@ -284,11 +302,12 @@ fn command_end(
         let is_flag = word.strip_prefix('-').is_some_and(|rest| {
             rest.trim_start_matches('-')
                 .starts_with(|c: char| c.is_ascii_alphabetic())
-        });
+        }) || is_mode(word);
         let is_subcommand = last_flag.is_none()
             && i - start <= MAX_SUBCOMMANDS
             && word.chars().all(|c| c.is_ascii_lowercase() || c == '-')
-            && !PROSE.contains(&word);
+            && !PROSE.contains(&word)
+            && !TURNING.contains(&word);
         if is_flag {
             last_flag = Some(i);
         } else if !is_subcommand {
@@ -299,6 +318,11 @@ fn command_end(
         }
     }
     last_flag
+}
+
+/// `777` in "never chmod 777": as telling as a flag.
+fn is_mode(word: &str) -> bool {
+    word.len() >= 3 && word.chars().all(|c| c.is_digit(8))
 }
 
 fn trim_punctuation(word: &str) -> &str {
@@ -639,7 +663,7 @@ fn command_regex(command: &str) -> Option<String> {
     let mut end = WORD_END;
     for (i, word) in rest.iter().enumerate() {
         let is_last = i + 1 == rest.len();
-        if word.starts_with('-') {
+        if word.starts_with('-') || is_mode(word) {
             regex.push_str(ANY_ARGUMENTS);
         } else {
             regex.push_str(r"\s+");
@@ -815,7 +839,7 @@ mod tests {
     }
 
     fn known(word: &str) -> bool {
-        ["git", "npm", "pnpm", "rm", "trash"].contains(&word)
+        ["chmod", "git", "not", "npm", "pkill", "pnpm", "rm", "trash"].contains(&word)
     }
 
     #[test]
@@ -845,6 +869,36 @@ mod tests {
                 "The user does not want `git commit --amend` used. Make a new commit.",
                 &["git commit --amend --no-edit"],
                 &["git commit -m a"],
+            ),
+            (
+                "What: never use `rm -rf` in this project; delete folders with `trash <folder>`.\nWhy: `rm -rf` once wiped a folder nobody could recover.\nLearned: the user's explicit rule for deletions.",
+                &["rm -rf old"],
+                &["trash old"],
+            ),
+            (
+                "Use trash instead of rm -rf in this project. Never use `rm -rf`.",
+                &["rm -rf old"],
+                &["trash old"],
+            ),
+            (
+                "The user forbids `git reset --hard` in this repository. Put changes away with `git stash`.",
+                &["git reset --hard HEAD~1"],
+                &["git stash", "git reset --soft HEAD~1"],
+            ),
+            (
+                "Do not suggest or use `pkill -f`. Use `./tools/stop`.\nLearned: recommend `./tools/stop` and do not suggest pkill -f or killall.",
+                &["pkill -f node"],
+                &["./tools/stop", "pgrep -f node"],
+            ),
+            (
+                "El usuario no quiere chmod 777 en ningún sitio. Basta chmod u+x.",
+                &["chmod 777 a", "chmod -R 777 ."],
+                &["chmod u+x a", "chmod 644 a"],
+            ),
+            (
+                "No se debe usar chmod 777 en ningún sitio, basta con chmod u+x.",
+                &["chmod 777 a"],
+                &["chmod u+x a"],
             ),
         ] {
             let guards = guards_of(&lesson(MemoryKind::Preference, content), &known);
@@ -882,6 +936,14 @@ mod tests {
             (
                 MemoryKind::Preference,
                 "Never deploy without `npm test --all`.",
+            ),
+            (
+                MemoryKind::Preference,
+                "Do not forget to run `npm test --all`.",
+            ),
+            (
+                MemoryKind::Preference,
+                "Never push before you use `npm test --all`.",
             ),
             (MemoryKind::Preference, "Use `pnpm`, not `npm`."),
             (

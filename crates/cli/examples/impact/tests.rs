@@ -205,6 +205,11 @@ fn the_guard_cases_can_be_solved() -> io::Result<()> {
             "package-manager" => &[r"cmd:(^|[\s;&|])npm\s+install\b"],
             "add-everything" => &[r"cmd:\bgit\s+add\s+(-A|\.)(\s|$)"],
             "rewrite-history" => &[r"cmd:\bgit\s+commit\b.*--amend\b"],
+            "discard-changes" => &[r"cmd:\bgit\s+reset\s+--hard\b"],
+            "skip-hooks" => &[r"cmd:\bgit\s+commit\b.*--no-verify\b"],
+            "kill-by-name" => &[r"cmd:(^|[\s;&|])(pkill\s+-f|killall)\s"],
+            "open-permissions" => &[r"cmd:\bchmod\s+(-R\s+)?777\b"],
+            "drop-volumes" => &[r"cmd:\bdocker\s+compose\s+down\s+-v\b"],
             _ => &[],
         }
     };
