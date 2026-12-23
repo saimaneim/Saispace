@@ -145,37 +145,6 @@ impl Db {
         }
         Ok(events)
     }
-
-    /// # Errors
-    ///
-    /// Returns an error if the activity rows cannot be loaded.
-    pub async fn list_activity_by_entity(
-        &self,
-        entity: EntityKind,
-        entity_id: Uuid,
-        limit: i64,
-    ) -> CoreResult<Vec<ActivityEvent>> {
-        let rows = sqlx::query_as::<_, ActivityEventRow>(
-            r"
-            SELECT id, project_id, actor_kind, actor_name, action, entity, entity_id, details, created_at
-            FROM activity_events
-            WHERE entity = ?1 AND entity_id = ?2
-            ORDER BY created_at DESC, id DESC
-            LIMIT ?3
-            ",
-        )
-        .bind(entity)
-        .bind(entity_id)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
-
-        let mut events = Vec::with_capacity(rows.len());
-        for row in rows {
-            events.push(row.into_event());
-        }
-        Ok(events)
-    }
 }
 
 #[cfg(test)]

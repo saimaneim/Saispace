@@ -156,13 +156,6 @@ async fn test_activity_recording_and_filtering() {
         .await
         .expect("list_activity_by_project failed");
     assert_eq!(project_events.len(), 2);
-
-    let context_events = db
-        .list_activity_by_entity(EntityKind::ContextNotes, project.id, 50)
-        .await
-        .expect("list_activity_by_entity failed");
-    assert_eq!(context_events.len(), 1);
-    assert_eq!(context_events[0].id, event_user.id);
 }
 
 fn project_input(name: &str, path: &str) -> CreateProjectInput {

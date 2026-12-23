@@ -1133,15 +1133,6 @@ pub fn native_root(key: &str) -> Option<PathBuf> {
     }
 }
 
-/// Bounded read of an anchored file, exposed for the history oracle.
-#[must_use]
-pub fn read_anchor_bytes(root: &str, file: &str) -> Option<Vec<u8>> {
-    match read_anchor_file(root, file) {
-        AnchorFile::Bytes(bytes) => Some(bytes),
-        AnchorFile::Missing | AnchorFile::Unreadable => None,
-    }
-}
-
 /// The Git blob of the link text an old writer saved.
 fn legacy_symlink_blob(root: &str, path: &Path) -> Option<String> {
     let target = std::fs::read_link(path).ok()?;

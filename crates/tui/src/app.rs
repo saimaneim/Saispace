@@ -283,19 +283,6 @@ impl App {
         self.notice = Some(notice);
     }
 
-    /// Keeps the detail scroll inside the rendered text.
-    pub fn clamp_detail_scroll(&mut self, max: u16) {
-        self.detail_scroll = self.detail_scroll.min(max);
-    }
-
-    pub fn clamp_history_scroll(&mut self, max: u16) {
-        self.history_scroll = self.history_scroll.min(max);
-    }
-
-    pub fn clamp_status_scroll(&mut self, max: u16) {
-        self.status_scroll = self.status_scroll.min(max);
-    }
-
     pub fn handle_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         if key.kind == KeyEventKind::Release {
             return Vec::new();

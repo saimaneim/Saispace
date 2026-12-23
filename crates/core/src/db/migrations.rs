@@ -161,11 +161,6 @@ pub fn all() -> &'static [Migration] {
 }
 
 #[must_use]
-pub fn latest_version() -> i64 {
-    SCHEMA_VERSION
-}
-
-#[must_use]
 pub fn checksum(migration: &Migration) -> String {
     blake3::hash(migration.sql.as_bytes()).to_hex().to_string()
 }
