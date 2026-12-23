@@ -498,7 +498,13 @@ fn a_package_managers_link_is_registered_instead_of_its_versioned_folder() {
     let cellar = home.path().join("Cellar/saispace/1.0.0/bin");
     fs::create_dir_all(&cellar).expect("mkdir");
     fs::create_dir_all(home.path().join("bin")).expect("mkdir");
-    fs::copy(env!("CARGO_BIN_EXE_sai"), cellar.join("sai")).expect("copy sai");
+    // Not `fs::copy`: a test that forks meanwhile would hold the new program
+    // open for writing, and Linux refuses to run it (ETXTBSY).
+    let copied = Command::new("cp")
+        .arg(env!("CARGO_BIN_EXE_sai"))
+        .arg(cellar.join("sai"))
+        .status();
+    assert!(copied.expect("copy sai").success());
     fs::write(cellar.join("saispace-mcp"), "").expect("server");
     for name in ["sai", "saispace-mcp"] {
         let link = home.path().join("bin").join(name);
