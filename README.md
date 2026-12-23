@@ -55,6 +55,11 @@ made before:
 | Sonnet 5.6 repeats the mistake | 100 % | 17 % |
 | Cost per run | | 12 % to 18 % more |
 
+Claude's own memory was off in both columns. In 80 later runs with it on, against
+saispace alone, Haiku repeated 80 % of the mistakes with its own memory and
+Sonnet 20 %, against none with saispace. When the user corrected Sonnet, its own
+memory was enough.
+
 The tasks are ours and make the mistake easy to repeat: they show that it can
 help, not how often it will in your work. One of the six did not improve.
 [Method and every result](docs/impact.md).
