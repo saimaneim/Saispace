@@ -1,6 +1,6 @@
 ---
 name: saispace
-description: Use in any project registered in saispace. Defines how to read and store project memory (replaces engram), stack and tech rules through the saispace MCP, and how to add and run verifiable code rules with the `sai` CLI.
+description: Use in any project registered in saispace. Defines how to read and store project memory (replaces engram) through the saispace MCP, and how to add and run verifiable code rules with the `sai` CLI.
 ---
 
 # saispace
@@ -9,9 +9,8 @@ saispace is the local memory and rules hub. The MCP server `saispace` and the `s
 
 ## Session start
 
-1. `get_project_context` with the project path: `stack` with exact versions, and the `tech_rules` that match that stack. Follow those rules.
-2. `memory_context` (defaults to the working directory): an index with the user's preferences, the last session summary and recent memories with short previews. Open what you need with `get_memory`.
-3. Memories are scoped to the project: the registered project containing the path, else its git root. Saving the first memory registers it; `register_project` is only needed for the stack.
+1. `memory_context` (defaults to the working directory): an index with the user's preferences, the last session summary and recent memories with short previews. Open what you need with `get_memory`.
+2. Memories are scoped to the project: the registered project containing the path, else its git root. Saving the first memory registers it.
 
 From a shell, `sai memory context` prints the same index for the current directory and `sai memory get <id>` opens one memory.
 
@@ -24,11 +23,12 @@ Save only knowledge that is durable and costly to rebuild. Group related conclus
 | Tool | Use |
 |---|---|
 | `save_memory` | `title`, `content` (What, Why, Where, Learned), `kind` (decision, architecture, bugfix, pattern, config, discovery, preference, session_summary, note), `topic_key` for things that evolve. The same `topic_key` in the same project replaces the old memory. `global: true` for cross-project knowledge. |
-| `search_memory` | FTS5 search over memories, project names and tech rules. Search before asking the user to repeat something. |
+| `search_memory` | FTS5 search over memories and project names. Search before asking the user to repeat something. |
 | `get_memory` | Full content of one memory by full or 8-digit short id, with its links. Follow the links before searching again. |
-| `link_memories` | Connect two memories: `related` or `depends_on`. Saving already links memories whose id or `topic_key` the content mentions. |
-| `consolidate_memories` | Merge memories that hold the same knowledge (the pairs `memory_context` lists under `consolidate`). Nothing is deleted: the rest are archived, readable by id, out of the index and search. |
 | `delete_memory` | Remove a memory that turned out to be wrong. |
+
+- Two memories that say the same or contradict each other: save the valid text with `supersedes: <old id>`. Nothing is deleted: the old one is archived, readable by id, out of the index and search. `sai memory merge` joins more than two.
+- Saving links the memories whose id or `topic_key` the content mentions. `sai memory connect` links any two.
 
 Only the latest 3 session summaries per project stay active; older ones are archived automatically. From a shell: `sai memory get <id>`, `sai memory connect <a> <b>`, `sai memory merge <id> <id> --title … --content -`.
 
@@ -43,16 +43,9 @@ Save the lesson when it happens, not at the end:
 - A shell command to avoid: write it in backticks after "never" ("Never run `git add -A`"). A new `preference` then blocks it in every session, and a `bugfix` warns. When the answer to the save has a `guard` line, tell the user in one line. For anything finer, add the trigger `cmd:<regex>` (blocks) or `cmd-warn:<regex>` (warns) yourself.
 - A quirk of the host you run in: add the trigger `env:<host>` (`t3code`, `opencode`, `claude-code`…). Those lessons open the session index under "Entorno".
 - Before handing a step to the user (a password, a command for their terminal), check whether a saved lesson already solves it.
-- `memory_context` lists pairs under `consolidate` (the CLI index calls it "Para consolidar"): merge them with `consolidate_memories` before finishing.
+- `memory_context` lists pairs under `consolidate` (the CLI index calls it "Para consolidar"): settle them as above before finishing.
 
 Hooks remind you. `sai setup claude` installs `sai memory context` on SessionStart and `sai memory nudge` on UserPromptSubmit (a reminder when the prompt looks like a correction) and Stop (blocks once per session if there was a correction or 3+ failed tools and nothing was saved). PostToolUse and PostToolUseFailure run the same command to recall lessons whose triggers match the call (once per session each); Stop also names errors that repeated in the session so you save their fix with a trigger. The OpenCode plugin (`sai setup opencode`) adds the reminder on each user message and the recall after each tool call.
-
-## Stack
-
-| Item | Tool |
-|---|---|
-| Stack | `get_project_context` re-detects it from the manifests on every call. Never type versions by hand. |
-| Rules about a technology | `upsert_tech_rule`: one short sentence per dependency name and optional version prefix (`tauri`, `2`). |
 
 ## Verifiable code rules (`sai`)
 

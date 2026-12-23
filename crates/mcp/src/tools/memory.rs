@@ -238,7 +238,7 @@ struct ContextResponse {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pinned: Vec<ContextItem>,
     memories: Vec<ContextItem>,
-    /// Look-alike pairs: merge them with `consolidate_memories` if they are one.
+    /// Look-alike pairs: save one with `supersedes` if they are the same.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     consolidate: Vec<PairView>,
     /// Set when items were left out to fit `max_bytes`.
@@ -299,7 +299,7 @@ struct SaveResponse {
 /// carries one, the cheapest fix is to save again reusing it.
 fn save_hint(saved: &Memory, similar: &[SimilarMemory]) -> Option<String> {
     let generic = (!similar.is_empty()).then(|| {
-        "Similar memories exist: if they are the same knowledge, merge them with consolidate_memories".to_string()
+        "Similar memories exist: if they are the same knowledge, save one text with supersedes=<the other id>".to_string()
     });
     if saved
         .topic_key
@@ -664,7 +664,7 @@ impl SaiSpaceServer {
             Some(Some(r)) if r != MemoryRelation::Supersedes => r,
             Some(_) => {
                 return format_error(&CoreError::Validation(
-                    "relation must be related or depends_on (consolidate_memories records supersedes)"
+                    "relation must be related or depends_on (save_memory records supersedes)"
                         .to_string(),
                 ));
             }

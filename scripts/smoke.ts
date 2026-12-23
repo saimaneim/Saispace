@@ -104,14 +104,14 @@ class Smoke {
 			const list = await session.request("tools/list", {});
 			const listed = new Set((list.result?.tools ?? []).map((t) => t.name));
 			if (list.error || listed.size === 0) fail(`tools/list failed: ${JSON.stringify(list)}`);
-			const hidden = deprecatedTools();
+			const hidden = unlistedTools();
 			const missing = [...declaredTools()].flatMap(([file, names]) =>
 				names
 					.filter((name) => !listed.has(name) && !hidden.has(name))
 					.map((name) => `${name} (${file})`),
 			);
 			const stillListed = [...hidden].filter((name) => listed.has(name));
-			if (stillListed.length > 0) fail(`deprecated MCP tools still listed: ${stillListed.join(", ")}`);
+			if (stillListed.length > 0) fail(`unlisted MCP tools still listed: ${stillListed.join(", ")}`);
 			if (missing.length > 0) fail(`faltan herramientas MCP: ${missing.join(", ")}`);
 		} finally {
 			await session.close();
@@ -199,11 +199,12 @@ function describe(label: string, result: RunResult): string {
 	return `${label} exited with ${result.status}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`;
 }
 
-/** Tools the server still answers but no longer lists (`DEPRECATED_TOOLS`). */
-function deprecatedTools(): Set<string> {
+/** Tools the server still answers but does not list (`UNLISTED_TOOLS`). */
+function unlistedTools(): Set<string> {
 	const source = readFileSync(join(repoRoot, "crates", "mcp", "src", "server.rs"), "utf8");
-	const list = source.match(/DEPRECATED_TOOLS: &\[&str\] = &\[([^\]]*)\]/);
-	return new Set([...(list?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+	const list = source.match(/UNLISTED_TOOLS: &\[&str\] = &\[([^\]]*)\]/);
+	if (!list) fail("no UNLISTED_TOOLS in server.rs");
+	return new Set([...list[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]));
 }
 
 function declaredTools(): Map<string, string[]> {
