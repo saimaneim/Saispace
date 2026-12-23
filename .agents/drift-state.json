@@ -7,9 +7,10 @@
   },
   {
     "link_id": "mcp-docs-drift",
-    "source_hash": "156ee0366a859e71",
+    "source_hash": "7f90c7019d2d55a5",
     "target_ref": "docs/mcp.md##Tools",
-    "status": "updated"
+    "status": "acked",
+    "ack_reason": "docs/mcp.md describes never_run, never_edit and the shorter triggers"
   },
   {
     "link_id": "release-docs-drift",

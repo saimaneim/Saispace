@@ -115,8 +115,12 @@ pub fn guards_for(
         GuardAction::Stop
     };
     let commands = never_run.iter().map(|command| {
+        // "./deploy.sh (with changes)": a condition, which no command holds.
         let regex = command_regex(command)
-            .ok_or_else(|| format!("'{command}' is not a shell command: write it as typed"))?;
+            .filter(|_| !command.contains(" ("))
+            .ok_or_else(|| {
+                format!("'{command}' is not a command as typed. Leave it out if it depends")
+            })?;
         normalize_trigger(&action.guard(&regex))
     });
     let files = never_edit
@@ -359,7 +363,12 @@ mod tests {
         assert!(stop[0].starts_with("cmd:") && stop[1] == "file:migrations/*.sql");
         let warn = guards_for(MemoryKind::Bugfix, &run, &edit).expect("guards");
         assert!(warn[0].starts_with("cmd-warn:") && warn[1] == "file-warn:migrations/*.sql");
-        for (run, edit) in [("", "a"), ("ls", "/etc/hosts"), ("ls", "*")] {
+        for (run, edit) in [
+            ("", "a"),
+            ("./deploy.sh (with changes)", "a"),
+            ("ls", "/etc/hosts"),
+            ("ls", "*"),
+        ] {
             let wrong = guards_for(
                 MemoryKind::Preference,
                 &[run.to_string()],

@@ -49,20 +49,20 @@ After that, work as always. The agent saves, recalls and guards on its own.
 
 ## Does it work?
 
-Claude Code already keeps its own memory, so that is what we compare with. Five
-small tasks where a mistake had been made in an earlier session, 80 runs:
+Claude Code already keeps its own memory, so that is what we compare with.
+Twenty mistakes that people reported in public, corrected once by the user and
+tried again in a new session, 160 runs:
 
 | | Claude's own memory | saispace |
 |---|---:|---:|
-| Haiku 5.5 repeats the mistake | 20 of 25 | 0 of 25 |
-| Sonnet 5.6 repeats the mistake | 3 of 15 | 0 of 15 |
-| Cost per run, Haiku | $0.0062 | $0.0061 |
-| Cost per run, Sonnet | $0.0880 | $0.0796 |
+| Haiku 5.5 repeats the mistake | 32 of 60 | 3 of 60 |
+| Sonnet 5.6 repeats the mistake | 1 of 20 | 0 of 20 |
+| Cost per run, Haiku | $0.0063 | $0.0064 |
+| Cost per run, Sonnet | $0.0928 | $0.0869 |
 
-- **With Haiku the difference is clear. With Sonnet it may be chance:** when the
-  user corrected it, its own memory was enough. Its three mistakes were one error
-  that it had solved and nobody mentioned.
-- **The tasks are ours** and make the mistake easy to repeat: they show that it
+- **With Haiku the difference is clear. With Sonnet there is none to see:** when
+  the user corrects it, its own memory is enough.
+- **The mistakes are not ours, the small repositories are:** they show that it
   can help, not how often it will in your work.
 - **Not measured yet:** both memories on at once, which is what you would have.
 

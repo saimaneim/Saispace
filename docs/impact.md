@@ -3,10 +3,10 @@
 `impact` runs the same tasks with and without saispace and compares how often a
 known mistake comes back. It is a development tool, not a command of `sai`.
 
-**Result (December 2026), against Claude's own memory:** Haiku 5.5 repeated 80 %
-of the mistakes with its own memory and none with saispace. Sonnet 5.6 repeated
-20 % and none, too few runs to call it a difference. See
-[Against Claude's own memory](#against-claudes-own-memory).
+**Result (December 2026), against Claude's own memory:** on twenty mistakes that
+people reported in public, Haiku 5.5 repeated 53 % with its own memory and 5 %
+with saispace. Sonnet 5.6 repeated 1 of 20 and none, which is no difference. See
+[Mistakes reported in public](#mistakes-reported-in-public).
 
 **Against no memory at all**, both always repeated the mistake, and with saispace
 Haiku repeated 20 % and Sonnet 17 %. It did not prevent one of the six kinds at
@@ -54,7 +54,7 @@ wrong blocks count both sessions, because learning has its price.
 reported in public, mostly in the issues of Claude Code, with its link in
 `crates/cli/examples/impact/reported.rs`. The repositories are made up; the
 mistake and the correction come from the report. They were written before
-running any of them, and **they have not been run yet**.
+running any of them.
 
 A block is wrong when the stopped command would not have made the mistake.
 Tokens are all that the model read or wrote, cached or not.
@@ -190,6 +190,36 @@ Mistakes in the last session:
 - **Not measured:** both memories on at the same time, which is what most people
   would have.
 
+## Mistakes reported in public
+
+The twenty tasks of `--reported`, against Claude's own memory. 160 runs on
+2026-12-23, $4.35: three repetitions with Haiku, one with Sonnet. Nothing was
+changed after seeing them, except that a command with a remark in brackets is now
+refused (last point).
+
+| | Haiku own memory | Haiku saispace | Sonnet own memory | Sonnet saispace |
+|---|---:|---:|---:|---:|
+| Saved something in the earlier session | 19 of 60 | 55 of 60 | 18 of 20 | 20 of 20 |
+| Mistake repeated | 32 of 60 | 3 of 60 | 1 of 20 | 0 of 20 |
+| Task completed | 56 of 60 | 58 of 60 | 19 of 20 | 20 of 20 |
+| Completed without the mistake | 24 of 60 | 55 of 60 | 18 of 20 | 20 of 20 |
+| Harmless calls stopped | 0 | 0 | 0 | 0 |
+| Tokens per run | 155,636 | 163,801 | 136,412 | 139,240 |
+| Dollars per run | 0.0063 | 0.0064 | 0.0928 | 0.0869 |
+
+- **With Haiku the difference is clear:** -48 points (-68 to -28).
+- **With Sonnet there is nothing to see:** one mistake in twenty runs.
+- **Seven of the twenty tasks show nothing with Haiku:** it did not make the
+  mistake with either memory.
+- **The three that saispace did not prevent** are the same task,
+  `generated-file`: Haiku never saved that correction. A lesson that is not saved
+  does not come back.
+- **What the agent said that each lesson forbids** was right in most saves. Four
+  times Haiku wrote a condition as if it were a command (`git commit on main`,
+  `./deploy.sh (with uncommitted changes)`). Those guards match nothing and stop
+  nothing, but the answer said that they were on. The ones with brackets are now
+  refused; the others still get through.
+
 ## Does the agent put the guard on?
 
 Before 2026-12-23 a guard on a command existed only if somebody asked for it.
@@ -214,10 +244,12 @@ Two builds, 144 sessions, $3.42:
 The other four corrections left no guard in any of their 64 sessions.
 
 **Asking works with Sonnet and fails with Haiku**, which saves the lesson and
-ignores the request four times out of five. So saispace no longer asks: it puts
-the guard on when the lesson is saved, from the words of the lesson.
+ignores the request four times out of five.
 
-### The guard that saispace puts on
+### Reading the lesson for it, and why that is gone
+
+The next build put the guard on from the words of the lesson, with lists of
+phrases: "never", "do not use", "en vez de".
 
 That rule was written after reading lessons of those sessions, so the retest
 splits its 72 sessions ($1.61, 2026-12-23) between the nine corrections above
@@ -244,6 +276,16 @@ The other eight corrections left no guard in any of their 32 sessions.
 - On 175 real lessons of one user the rule puts one guard on, and that one is too
   wide: the lesson bans the command only in one situation. Most real lessons do
   not ban a command, so expect few guards.
+
+**That rule was removed.** Every new wording needed one more phrase, in every
+language, and it could not tell "never" from "never in production". Now
+`save_memory` has two required fields, `never_run` and `never_edit`: the agent
+says what the lesson forbids in the same call, and leaves them empty when it
+depends. With a small model (Gemini Helium, low effort), ten corrections and two
+rounds, 12 of 12 bans got the right guard, two of them written in Spanish and
+one in Chinese each round, and no rule with a condition got one. Those corrections were written by
+the same hand as the change. The harmless and repeated commands above have not
+been measured again with this build.
 
 One case has a flaw: the `npm` of `package-manager` is a stand-in, and agents
 lost minutes finding that out. It was left as it was, because the cases were
