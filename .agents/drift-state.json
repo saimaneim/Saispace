@@ -14,10 +14,10 @@
   },
   {
     "link_id": "release-docs-drift",
-    "source_hash": "2f6464b3507f55d1",
+    "source_hash": "ebef917ff936e9a9",
     "target_ref": "docs/build.md##Releases",
     "status": "acked",
-    "ack_reason": "docs/build.md already describes the latest mark; install.sh only changes its closing message"
+    "ack_reason": "Only which part of the version a feature moves changed: assets, triggers and install steps are the same"
   },
   {
     "link_id": "rules-docs-drift",
