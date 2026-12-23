@@ -1,4 +1,4 @@
-use saispace_core::learning::{CORRECTION_REMINDER, STOP_REMINDER};
+use saispace_core::learning::{CORRECTION_REMINDER, RULE_REMINDER, STOP_REMINDER};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -124,6 +124,17 @@ fn nudge_user_prompt_submit_and_opencode_shape() {
     assert!(maybe.status.success());
     assert_eq!(stdout_str(&maybe).trim(), CORRECTION_REMINDER);
     assert_eq!(events(), logged, "a doubt is not counted as a correction");
+
+    let rule = sb.run_sai(
+        &["memory", "nudge"],
+        Some(
+            r#"{"hook_event_name":"UserPromptSubmit","prompt":"That lock is a leftover of the release. Run ./db.sh unlock before every migration."}"#,
+        ),
+        &[],
+    );
+    assert!(rule.status.success());
+    assert_eq!(stdout_str(&rule).trim(), RULE_REMINDER);
+    assert_eq!(events(), logged, "a rule is not counted as a correction");
 
     let malformed = sb.run_sai(&["memory", "nudge"], Some("{{{not json"), &[]);
     assert!(malformed.status.success());

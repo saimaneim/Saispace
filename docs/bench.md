@@ -39,6 +39,10 @@ decision has two steps:
 2. The hook adds a short conditional reminder (about 75 tokens) to those
    prompts, and the agent, who has read the conversation, decides.
 
+A rule for later work can come without a complaint ("run the linter before every
+push"). A sentence that both gives an order and says that it lasts gets its own
+reminder (about 45 tokens); it does not count as a correction.
+
 `correction_*` and `holdout_correction_{precision,recall,f1,fpr}` measure the
 phrase rules, which also count corrections for the Stop hook.
 `holdout_correction_asked` and `holdout_other_asked` are the shares of prompts

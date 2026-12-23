@@ -7,6 +7,7 @@ use saispace_core::memory_render::render_context;
 use saispace_core::models::{
     CreateProjectInput, MemoryKind, MemoryScope, SaveMemoryInput, SearchKind,
 };
+use saispace_core::standing_rule::sets_standing_rule;
 use saispace_rules::find_root;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -359,7 +360,7 @@ fn share_accepted(
 
 /// Whether the agent is asked to judge the prompt, by a rule or by the filter.
 fn agent_is_asked(prompt: &str) -> bool {
-    read_prompt(prompt) != PromptReading::Other
+    read_prompt(prompt) != PromptReading::Other || sets_standing_rule(prompt)
 }
 
 /// Realistic credential shapes against normal prose and IDs. Each entry is
