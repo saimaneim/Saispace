@@ -25,6 +25,7 @@ mod demo;
 mod doctor;
 mod drift;
 mod git;
+mod hook_command;
 mod init;
 mod kpi;
 mod learn;
@@ -36,6 +37,7 @@ mod nudge;
 mod recall;
 mod rules;
 mod setup;
+mod setup_agents;
 mod setup_mcp;
 mod setup_plan;
 mod setup_rules;
@@ -133,9 +135,10 @@ enum Command {
     #[command(about = "Skills from .agents/skills for agents that do not read them on their own")]
     #[command(subcommand)]
     Skills(SkillsCommand),
-    #[command(about = "Install the saispace integration in an agent")]
-    #[command(subcommand)]
-    Setup(setup::SetupCommand),
+    #[command(
+        about = "Connect every agent found here, or the one you name: MCP server and memory hooks"
+    )]
+    Setup(setup::SetupArgs),
     #[command(about = "Measure memory quality and efficiency on deterministic fixtures")]
     Bench(bench::BenchArgs),
     #[command(about = "Try saispace on a throwaway database: search, error recall and checks")]
@@ -229,7 +232,7 @@ fn main() -> ExitCode {
             memory::run(memory::MemoryCommand::ImportClaudeCode(args)).map(|()| ExitCode::SUCCESS)
         }
         Command::Skills(SkillsCommand::Sync(args)) => skills::run(&args),
-        Command::Setup(cmd) => setup::run(&cmd),
+        Command::Setup(args) => setup::run(&args),
         Command::Bench(args) => bench::run(&args),
         Command::Demo(args) => demo::run(&args).map(|()| ExitCode::SUCCESS),
         Command::Capture(cmd) => capture::run(&cmd).map(|()| ExitCode::SUCCESS),

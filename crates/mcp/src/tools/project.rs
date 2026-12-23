@@ -59,9 +59,7 @@ impl SaiSpaceServer {
             Some(path) => std::path::PathBuf::from(canonicalize_path(path)),
             None => std::env::current_dir().unwrap_or_default(),
         };
-        let home = std::env::var_os("HOME")
-            .filter(|h| !h.is_empty())
-            .map(std::path::PathBuf::from);
+        let home = saispace_core::home_dir();
         match saispace_core::doctor::run(&db_path, crate::VERSION, &cwd, home.as_deref(), false)
             .await
         {

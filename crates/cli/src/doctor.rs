@@ -26,9 +26,7 @@ fn mib(bytes: u64) -> String {
 pub fn run(args: &DoctorArgs) -> CliResult<ExitCode> {
     let db_path = default_db_path()?;
     let cwd = std::env::current_dir()?;
-    let home = std::env::var_os("HOME")
-        .filter(|h| !h.is_empty())
-        .map(std::path::PathBuf::from);
+    let home = saispace_core::home_dir();
     let report = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?

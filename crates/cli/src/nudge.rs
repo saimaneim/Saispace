@@ -9,6 +9,7 @@ use serde::Deserialize;
 use std::fs;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -93,7 +94,7 @@ pub struct HookPayload {
 }
 
 /// Which agent's hook schema the output must follow.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Dialect {
     Claude,
     Cursor,
@@ -102,9 +103,18 @@ pub enum Dialect {
     Copilot,
 }
 
-/// The dialect the installer asked for, so agents whose payloads look like
+static PINNED: OnceLock<Dialect> = OnceLock::new();
+
+pub(crate) fn pin_dialect(dialect: Dialect) {
+    let _ = PINNED.set(dialect);
+}
+
+/// The dialect the installer asked for (`--dialect`, or the variable), so agents whose payloads look like
 /// Claude's (Gemini, Qwen, Copilot) can still answer with their own JSON.
-pub(crate) fn dialect_from_env() -> Option<Dialect> {
+pub(crate) fn pinned_dialect() -> Option<Dialect> {
+    if let Some(dialect) = PINNED.get() {
+        return Some(*dialect);
+    }
     match std::env::var("SAISPACE_HOOK_DIALECT").as_deref() {
         Ok("cursor") => Some(Dialect::Cursor),
         Ok("gemini") => Some(Dialect::Gemini),
@@ -230,7 +240,7 @@ impl HookPayload {
     /// The output schema to answer with.
     #[must_use]
     pub fn dialect(&self) -> Dialect {
-        dialect_from_env().unwrap_or_else(|| {
+        pinned_dialect().unwrap_or_else(|| {
             if self.is_cursor() {
                 Dialect::Cursor
             } else if self.conversation_id_camel.is_some() {

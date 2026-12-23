@@ -1,7 +1,7 @@
 # saispace in Cursor
 
 ```sh
-sai setup cursor   # connect the saispace MCP server (~/.cursor/mcp.json)
+sai setup cursor   # MCP server and memory hooks (~/.cursor)
 sai setup rules    # inside the repository: creates .cursor/rules/saispace.mdc
 ```
 
@@ -9,4 +9,4 @@ Cursor has no global rules file, so `sai setup rules`, run inside a git reposito
 
 A `saispace.mdc` that saispace did not write is left as is.
 
-To remove it: `sai setup rules --uninstall` from the repository (deletes the `.mdc` only when it is saispace's).
+To remove it: `sai setup cursor --uninstall`, and `sai setup rules --uninstall` from the repository (deletes the `.mdc` only when it is saispace's).

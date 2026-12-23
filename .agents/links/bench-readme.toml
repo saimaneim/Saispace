@@ -1,7 +1,0 @@
-id = "bench-readme"
-kind = "value"
-description = "The README baseline block comes from the newest bench/history.jsonl record"
-source = "bench/history.jsonl#last"
-target = "README.md##Measured baseline"
-autofix = true
-render = "bench"

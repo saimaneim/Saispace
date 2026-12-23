@@ -3,7 +3,7 @@
 //! natively; Claude Code only reads `.claude/skills`, so each skill gets a
 //! link there. Existing entries are never overwritten.
 
-use crate::{CliError, CliResult};
+use crate::CliResult;
 use clap::Args;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -193,9 +193,7 @@ fn plugin_skills(home: &Path) -> Vec<String> {
 
 fn root_for(global: bool) -> CliResult<PathBuf> {
     if global {
-        return std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .ok_or_else(|| CliError::Usage("HOME is not set".to_string()));
+        return crate::setup::home_dir();
     }
     Ok(saispace_rules::find_root(&std::env::current_dir()?))
 }

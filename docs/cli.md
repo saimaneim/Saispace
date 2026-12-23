@@ -226,14 +226,11 @@ redacted, so review imported summaries before syncing.
 
 ```sh
 sai skills sync              # link .agents/skills into .claude/skills (Claude Code)
-sai setup claude             # Claude Code memory hooks (MCP server: see mcp.md)
-sai setup cursor-hooks       # Cursor memory hooks (~/.cursor/hooks.json)
-sai setup gemini-cli-hooks   # Gemini CLI hooks (~/.gemini/settings.json)
-sai setup qwen-code-hooks    # Qwen Code hooks (~/.qwen/settings.json)
-sai setup antigravity-hooks  # Antigravity hooks (~/.gemini/config/hooks.json)
-sai setup codex-hooks        # Codex hooks (~/.codex/hooks.json)
-sai setup opencode           # OpenCode plugin
-sai setup cursor             # any client in `sai setup --help`, backs up with .bak
+sai setup                    # every agent found here: MCP server and memory hooks
+sai setup --dry-run          # what it would change; --uninstall takes it out again
+sai setup claude             # one agent: any name in `sai setup --help`
+sai setup codex --mcp-only   # only the MCP server; also with no agent, and with --uninstall
+sai setup cursor-hooks       # only the hooks of an agent, without the MCP server
 sai setup rules              # copy ~/.config/saispace/rules.md to every installed agent
 sai setup shell              # zsh: a glob with no match no longer aborts an agent's command
 ```
@@ -241,6 +238,14 @@ sai setup shell              # zsh: a glob with no match no longer aborts an age
 Setup targets: `claude`, `opencode`, `cursor`, `vscode`, `codex`,
 `gemini-cli`, `antigravity`, `claude-desktop`, `zed`, `qwen-code`, `kiro`,
 `hermes` and `manual` (prints the config to paste into any other MCP client).
+Every one can be repeated, takes `--dry-run` and `--uninstall`, and keeps a
+`.bak` of the files it changes, made the first time. Your memories are never
+part of an uninstall.
+
+Claude Code's MCP server is registered with `claude mcp add --scope user`; when
+`claude` is not on the PATH, `sai` prints the command instead. When the
+[saispace plugin](mcp.md#claude-code-plugin) is on, `sai setup claude` takes out
+its own hooks and server, because the plugin brings both.
 
 `sai setup shell` adds a marked block to `~/.zshenv` that sets `NO_NOMATCH`
 when an agent opened the shell (`CLAUDECODE`, `OPENCODE`, `CODEX_SANDBOX` or
@@ -248,12 +253,14 @@ when an agent opened the shell (`CLAUDECODE`, `OPENCODE`, `CODEX_SANDBOX` or
 `grep --include=*.rs`. Your own terminals keep the zsh default, and
 `--uninstall` removes the block.
 
-The `-hooks` variants install the memory lifecycle hooks where the client
-supports them instead of only registering the MCP server: `cursor-hooks`,
-`gemini-cli-hooks`, `qwen-code-hooks`, `antigravity-hooks` and `codex-hooks`.
+The `-hooks` variants (`cursor-hooks`, `gemini-cli-hooks`, `qwen-code-hooks`,
+`antigravity-hooks` and `codex-hooks`) are the hooks half of the agent's setup.
 Each installed hook pins the dialect its client expects
 (`SAISPACE_HOOK_DIALECT=...`), so the response keeps the right shape even when
-the hook payload never arrives.
+the hook payload never arrives. On Windows, where agents run hooks with
+PowerShell or `cmd`, the pin is a flag (`sai memory nudge --dialect cursor`) and
+the drift check before the `Stop` reminder is left out. Claude Code keeps the
+same hooks everywhere: on Windows it runs them with Git Bash.
 
 `hermes` writes `~/.hermes/config.yaml` (`HERMES_HOME`), adds the memory
 plugin under `plugins/saispace` and enables it in `plugins.enabled`. It refuses
@@ -268,7 +275,7 @@ sai doctor [--deep] [--json]  # database, index and connected agents
 sai kpi                       # daily memory and learning KPIs
 sai kpi lessons               # which lessons work, and which errors come back anyway
 sai lesson promote <id>       # the guard or check that would hold a lesson; --apply, --enforce, --undo
-sai demo [--json]             # search, error recall and checks on a throwaway database
+sai demo [--json]             # a mistake on Monday, blocked on Tuesday; throwaway database
 sai upgrade [--check]         # install the latest GitHub release, or restore missing parts
 sai tui [--lang en|es]        # browse memories, links, plan, history and status (needs a terminal)
 ```

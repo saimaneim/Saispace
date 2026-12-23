@@ -153,6 +153,8 @@ pub enum MemoryCommand {
             long
         )]
         max_bytes: Option<usize>,
+        #[command(flatten)]
+        hook: HookArgs,
     },
     #[command(about = "Full content of a memory")]
     Get {
@@ -279,7 +281,18 @@ pub enum MemoryCommand {
     #[command(about = "Link existing memories that mention each other (by id or topic)")]
     Relink,
     #[command(about = "Hook that spots corrections and reminds the agent to save lessons")]
-    Nudge,
+    Nudge(HookArgs),
+}
+
+#[derive(clap::Args, Clone, Copy)]
+pub struct HookArgs {
+    #[arg(
+        help = "Answer in this agent's JSON (SAISPACE_HOOK_DIALECT, for a shell that cannot set it inline)",
+        long,
+        value_enum,
+        hide = true
+    )]
+    dialect: Option<crate::nudge::Dialect>,
 }
 
 #[derive(clap::Args)]
@@ -412,7 +425,7 @@ fn read_hook_input() -> Option<HookInput> {
         .or_else(|| first_path(&value, "workspacePaths"))
         .map(PathBuf::from)
         .filter(|p| p.is_dir());
-    let dialect = crate::nudge::dialect_from_env().unwrap_or_else(|| {
+    let dialect = crate::nudge::pinned_dialect().unwrap_or_else(|| {
         if value.get("cursor_version").is_some() || value.get("conversation_id").is_some() {
             crate::nudge::Dialect::Cursor
         } else if value.get("conversationId").is_some() {
@@ -470,7 +483,16 @@ pub fn run(cmd: MemoryCommand) -> CliResult<()> {
             .enable_all()
             .build()
     };
-    if matches!(cmd, MemoryCommand::Nudge) {
+    if let MemoryCommand::Nudge(HookArgs { dialect })
+    | MemoryCommand::Context {
+        hook: HookArgs { dialect },
+        ..
+    } = &cmd
+        && let Some(dialect) = dialect
+    {
+        crate::nudge::pin_dialect(*dialect);
+    }
+    if matches!(cmd, MemoryCommand::Nudge(_)) {
         // Tool events need the database; the other hooks answer from stdin.
         if let Some(event) = crate::nudge::run() {
             if event.event() == "PreToolUse" {
@@ -1297,9 +1319,9 @@ async fn context(
             None => index.trim_end().to_string(),
         };
         // Each agent reads the index in its own shape; Claude is plain text.
-        // The installer can pin the dialect with SAISPACE_HOOK_DIALECT, and a
+        // The installer can pin the dialect (`--dialect`), and a
         // hook whose stdin timed out must still honour that choice.
-        let dialect = crate::nudge::dialect_from_env()
+        let dialect = crate::nudge::pinned_dialect()
             .or_else(|| hook.as_ref().map(|h| h.dialect))
             .unwrap_or(crate::nudge::Dialect::Claude);
         crate::out!("{}", crate::nudge::context_response(dialect, &text));
@@ -1567,10 +1589,7 @@ fn print_import_report(report: &ImportReport, json: bool) -> CliResult<()> {
 async fn import_engram(db: &Db, args: EngramImportArgs) -> CliResult<()> {
     let source = match args.path {
         Some(path) => path,
-        None => std::env::var_os("HOME")
-            .filter(|h| !h.is_empty())
-            .map(|h| PathBuf::from(h).join(".engram").join("engram.db"))
-            .ok_or_else(|| CliError::Usage("HOME is not set".to_string()))?,
+        None => crate::setup::home_dir()?.join(".engram").join("engram.db"),
     };
     let options = EngramImportOptions {
         project: args.project,
@@ -1584,9 +1603,7 @@ async fn import_claude_mem(db: &Db, args: ClaudeMemImportArgs) -> CliResult<()> 
     let source = if let Some(path) = args.path {
         path
     } else {
-        let home = std::env::var_os("HOME")
-            .filter(|h| !h.is_empty())
-            .map(PathBuf::from);
+        let home = saispace_core::home_dir();
         default_claude_mem_path(home.as_deref())
             .ok_or_else(|| CliError::Usage("HOME is not set".to_string()))?
     };
@@ -1602,9 +1619,7 @@ async fn import_claude_code(db: &Db, args: ClaudeCodeImportArgs) -> CliResult<()
     let source = if let Some(path) = args.path {
         path
     } else {
-        let home = std::env::var_os("HOME")
-            .filter(|h| !h.is_empty())
-            .map(PathBuf::from);
+        let home = saispace_core::home_dir();
         default_claude_code_path(home.as_deref())
             .ok_or_else(|| CliError::Usage("HOME is not set".to_string()))?
     };
@@ -1793,6 +1808,7 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
             json,
             source,
             max_bytes,
+            hook: _,
         } => context(&db, &db_path, limit, json, source, max_bytes).await?,
         MemoryCommand::Get { id, json } => get(&db, &id, json).await?,
         MemoryCommand::Rm { id } => rm(&db, db.resolve_memory_id(&id).await?).await?,
@@ -1869,7 +1885,7 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
             let changed = db.normalize_existing_topic_keys().await?;
             crate::out!("{changed} topic keys normalized");
         }
-        MemoryCommand::Nudge => {}
+        MemoryCommand::Nudge(_) => {}
     }
     Ok(())
 }

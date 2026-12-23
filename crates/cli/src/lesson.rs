@@ -379,14 +379,7 @@ fn is_command(span: &str, is_known: &dyn Fn(&str) -> bool, about_code: bool) -> 
 }
 
 fn is_installed(program: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|path| {
-        std::env::split_paths(&path).any(|dir| {
-            dir.join(program).is_file()
-                || dir
-                    .join(format!("{program}{}", std::env::consts::EXE_SUFFIX))
-                    .is_file()
-        })
-    })
+    crate::setup_plan::find_on_path(program).is_some()
 }
 
 fn shell_quote(text: &str) -> String {

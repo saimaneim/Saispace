@@ -16,12 +16,7 @@ pub fn default_db_path() -> CoreResult<PathBuf> {
 /// build at `~/.local/share/saispace` keeps being used, so an upgrade never
 /// starts from an empty one.
 fn data_dir() -> CoreResult<PathBuf> {
-    let home = || {
-        std::env::var_os("HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .ok_or_else(|| CoreError::Validation("HOME is not set".to_string()))
-    };
+    let home = || home_dir().ok_or_else(|| CoreError::Validation("HOME is not set".to_string()));
     let dir = if cfg!(windows) {
         match env_dir("APPDATA") {
             Some(appdata) => appdata.join("saispace"),
@@ -54,6 +49,13 @@ fn data_dir() -> CoreResult<PathBuf> {
         }
     }
     Ok(dir)
+}
+
+/// The user's home folder: `HOME`, or `USERPROFILE` on Windows, where only
+/// Unix-like shells set the first.
+#[must_use]
+pub fn home_dir() -> Option<PathBuf> {
+    env_dir("HOME").or_else(|| cfg!(windows).then(|| env_dir("USERPROFILE")).flatten())
 }
 
 fn env_dir(var: &str) -> Option<PathBuf> {

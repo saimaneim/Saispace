@@ -5,6 +5,7 @@ use crate::{CliError, CliResult};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 pub(crate) enum Action {
     /// Writes the file atomically. `follow_links` writes through a symlink to
@@ -15,6 +16,11 @@ pub(crate) enum Action {
     },
     Remove,
     RemoveDir,
+    /// Asks the agent's own command to change `path`, a file it keeps writing.
+    Run {
+        program: &'static str,
+        args: Vec<String>,
+    },
 }
 
 pub(crate) struct Step {
@@ -54,6 +60,18 @@ impl Step {
             action: Action::RemoveDir,
             backup: None,
             detail: detail.into(),
+        }
+    }
+
+    pub fn run(path: impl Into<PathBuf>, program: &'static str, args: &[&str]) -> Self {
+        Self {
+            path: path.into(),
+            action: Action::Run {
+                program,
+                args: args.iter().map(ToString::to_string).collect(),
+            },
+            backup: None,
+            detail: String::new(),
         }
     }
 
@@ -116,9 +134,47 @@ pub(crate) fn execute(steps: &[Step]) -> CliResult<()> {
             }
             Action::Remove => not_found_ok(fs::remove_file(&step.path))?,
             Action::RemoveDir => not_found_ok(fs::remove_dir_all(&step.path))?,
+            Action::Run { program, args } => run(program, args)?,
         }
     }
     Ok(())
+}
+
+fn run(program: &str, args: &[String]) -> CliResult<()> {
+    let output = find_on_path(program)
+        .map_or_else(|| Command::new(program), Command::new)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(CliError::Usage(format!(
+        "`{program} {}` failed: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&output.stderr).trim()
+    )))
+}
+
+/// The file a shell would run for `program`, links not followed.
+#[must_use]
+pub(crate) fn find_on_path(program: &str) -> Option<PathBuf> {
+    let names: Vec<String> = if cfg!(windows) {
+        [".exe", ".cmd", ".bat"]
+            .iter()
+            .map(|extension| format!("{program}{extension}"))
+            .collect()
+    } else {
+        vec![program.to_string()]
+    };
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .flat_map(|dir| {
+            names
+                .iter()
+                .map(move |name| dir.join(name))
+                .collect::<Vec<_>>()
+        })
+        .find(|file| file.is_file())
 }
 
 /// Replaces `path` through a temporary sibling so a failed write never
@@ -215,6 +271,7 @@ pub(crate) fn describe(steps: &[Step], home: &Path) -> Vec<String> {
                 ),
                 None => format!("creates {path}{detail}"),
             },
+            Action::Run { program, ref args } => format!("runs `{program} {}`", args.join(" ")),
             Action::Remove => format!("deletes {path}{detail}"),
             Action::RemoveDir => format!("deletes the folder {path}{detail}"),
         });

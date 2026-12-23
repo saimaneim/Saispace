@@ -1467,6 +1467,24 @@
         "multiple": false,
         "possible_values": [],
         "hidden": false
+      },
+      {
+        "id": "dialect",
+        "long": "dialect",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [
+          "claude",
+          "cursor",
+          "gemini",
+          "antigravity",
+          "copilot"
+        ],
+        "hidden": true
       }
     ]
   },
@@ -2079,7 +2097,26 @@
     "command": "sai memory nudge",
     "aliases": [],
     "hidden": false,
-    "args": []
+    "args": [
+      {
+        "id": "dialect",
+        "long": "dialect",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [
+          "claude",
+          "cursor",
+          "gemini",
+          "antigravity",
+          "copilot"
+        ],
+        "hidden": true
+      }
+    ]
   },
   {
     "command": "sai memory orphans",
@@ -2796,7 +2833,53 @@
     "command": "sai setup",
     "aliases": [],
     "hidden": false,
-    "args": []
+    "args": [
+      {
+        "id": "uninstall",
+        "long": "uninstall",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "dry_run",
+        "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "mcp_only",
+        "long": "mcp-only",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
   },
   {
     "command": "sai setup antigravity",
@@ -2821,6 +2904,21 @@
       {
         "id": "dry_run",
         "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "mcp_only",
+        "long": "mcp-only",
         "short": null,
         "aliases": [],
         "positional": false,
@@ -2906,6 +3004,21 @@
           "false"
         ],
         "hidden": false
+      },
+      {
+        "id": "mcp_only",
+        "long": "mcp-only",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
       }
     ]
   },
@@ -2943,6 +3056,21 @@
           "false"
         ],
         "hidden": false
+      },
+      {
+        "id": "mcp_only",
+        "long": "mcp-only",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
       }
     ]
   },
@@ -2969,6 +3097,21 @@
       {
         "id": "dry_run",
         "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "mcp_only",
+        "long": "mcp-only",
         "short": null,
         "aliases": [],
         "positional": false,
@@ -3054,6 +3197,21 @@
           "false"
         ],
         "hidden": false
+      },
+      {
+        "id": "mcp_only",
+        "long": "mcp-only",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
       }
     ]
   },
@@ -3117,6 +3275,21 @@
       {
         "id": "dry_run",
         "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "mcp_only",
+        "long": "mcp-only",
         "short": null,
         "aliases": [],
         "positional": false,
@@ -3202,6 +3375,21 @@
           "false"
         ],
         "hidden": false
+      },
+      {
+        "id": "mcp_only",
+        "long": "mcp-only",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
       }
     ]
   },
@@ -3228,6 +3416,21 @@
       {
         "id": "dry_run",
         "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "mcp_only",
+        "long": "mcp-only",
         "short": null,
         "aliases": [],
         "positional": false,
@@ -3297,6 +3500,21 @@
           "false"
         ],
         "hidden": false
+      },
+      {
+        "id": "mcp_only",
+        "long": "mcp-only",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
       }
     ]
   },
@@ -3323,6 +3541,21 @@
       {
         "id": "dry_run",
         "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "mcp_only",
+        "long": "mcp-only",
         "short": null,
         "aliases": [],
         "positional": false,
@@ -3494,6 +3727,21 @@
           "false"
         ],
         "hidden": false
+      },
+      {
+        "id": "mcp_only",
+        "long": "mcp-only",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
       }
     ]
   },
@@ -3520,6 +3768,21 @@
       {
         "id": "dry_run",
         "long": "dry-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "mcp_only",
+        "long": "mcp-only",
         "short": null,
         "aliases": [],
         "positional": false,

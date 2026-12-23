@@ -14,11 +14,9 @@ error trigger.
 | A failed command works done another way | Asks the agent whether a new session would hit the same error, and if so to save a `bugfix` with the way out as its title. It takes a short error message, no lesson that already covers it, and the same program on the same thing with something new in the command, within ten minutes. At most two questions per session. It needs an agent that reports failed and successful commands apart: Claude Code (checked), Qwen Code, Cursor, Antigravity and OpenCode. |
 | Session ends | Nudges to persist lessons when corrections or repeated errors went unsaved. |
 
-`sai setup claude` installs the Claude Code hooks, `sai setup cursor-hooks`
-the Cursor ones (`~/.cursor/hooks.json`), `sai setup gemini-cli-hooks` Gemini
-CLI, `sai setup qwen-code-hooks` Qwen Code, `sai setup codex-hooks` Codex and `sai setup antigravity-hooks` Antigravity. `sai setup hermes` installs
-a Hermes plugin (`~/.hermes/plugins/saispace`) next to the MCP server, and the
-OpenCode plugin handles the same lifecycle events there. All of them write to the same
+`sai setup` installs these hooks, next to the MCP server, in every agent it
+finds: Claude Code, Codex, Cursor, Gemini CLI, Qwen Code and Antigravity. OpenCode and Hermes get
+a plugin that handles the same events. All of them write to the same
 database, so a lesson learned in one agent is available in the others.
 
 Session hooks hand their payload to `sai memory context` on stdin. If the pipe

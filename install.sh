@@ -98,7 +98,7 @@ if [ -d "$tmp/saispace.app" ]; then
   rmdir "$staging" 2>/dev/null || true
 fi
 if [ "${SAISPACE_QUIET:-0}" != "1" ]; then
-  echo "Installed $version in $bin_dir. Next: sai setup <agent> and sai doctor. To upgrade: sai upgrade"
+  echo "Installed $version in $bin_dir. Next: sai setup connects the agents on this machine, sai demo shows what it does. To upgrade: sai upgrade"
   case ":$PATH:" in *":$bin_dir:"*) ;; *) echo "Add $bin_dir to your PATH" ;; esac
   if [ -d "$app_dir/saispace.app" ]; then
     echo "App: $app_dir/saispace.app (ad-hoc signed: right-click > Open the first time, or see docs/build.md#macos-app)"

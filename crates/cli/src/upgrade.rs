@@ -250,8 +250,8 @@ fn macos_app_dirs() -> Vec<PathBuf> {
         return Vec::new();
     }
     let mut dirs = vec![PathBuf::from("/Applications")];
-    if let Some(home) = std::env::var_os("HOME") {
-        dirs.push(PathBuf::from(home).join("Applications"));
+    if let Some(home) = saispace_core::home_dir() {
+        dirs.push(home.join("Applications"));
     }
     if let Some(custom) = std::env::var_os("SAISPACE_APP_DIR") {
         dirs.push(PathBuf::from(custom));
