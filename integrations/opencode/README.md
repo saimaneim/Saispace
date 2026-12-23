@@ -16,7 +16,7 @@ On every user message (`session.inbox.enqueued` event), the plugin sends the tex
 {"hook_event_name":"UserPromptSubmit","prompt":"<user text>"}
 ```
 
-When the CLI detects that the prompt is a correction, it returns a short reminder (≤ 300 characters). The plugin stores it as the `saispace-nudge` instruction entry and removes it when that turn ends. Without a correction nothing is injected. Errors and timeouts (1.5 s) are ignored silently.
+When the CLI detects that the prompt may be a correction, it returns a short reminder (≤ 300 characters). The plugin stores it as the `saispace-nudge` instruction entry and removes it when that turn ends. Without a correction nothing is injected. Errors and timeouts (1.5 s) are ignored silently.
 
 Every finished tool call (`session.tool.success` / `session.tool.failed`) is sent to `sai memory nudge` as `PostToolUse` / `PostToolUseFailure` (tool name and input, output and error). When its text matches the triggers of a saved lesson (`sai memory save --trigger "…"`), the plugin keeps it as the `saispace-recall` entry until the run ends. `sai` runs with `SAISPACE_HOST=opencode`, so lessons with `env:opencode` show up in the index at start.
 

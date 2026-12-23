@@ -2,7 +2,7 @@ use crate::{CliError, CliResult};
 use chrono::Utc;
 use clap::Args;
 use saispace_core::Db;
-use saispace_core::learning::{analyze_transcript, is_correction};
+use saispace_core::learning::{PromptReading, analyze_transcript, is_correction, read_prompt};
 use saispace_core::memory_render::render_context;
 use saispace_core::models::{
     CreateProjectInput, MemoryKind, MemoryScope, SaveMemoryInput, SearchKind,
@@ -181,6 +181,14 @@ const METRIC_LABELS: &[(&str, &str)] = &[
     ),
     ("holdout_correction_recall", "Correction recall (holdout)"),
     ("holdout_correction_f1", "Correction F1 (holdout)"),
+    (
+        "holdout_correction_asked",
+        "Corrections the agent is asked about (holdout)",
+    ),
+    (
+        "holdout_other_asked",
+        "Other prompts the agent is asked about (holdout)",
+    ),
     ("stop_accuracy", "Stop hook accuracy"),
     ("recall_precision", "Error recall precision"),
     ("recall_recall", "Error recall coverage"),
@@ -335,16 +343,23 @@ fn search_precision_at_1(results: &[(&[String], &[String])]) -> f64 {
     correct / count_to_f64(results.len())
 }
 
-fn false_positive_rate(items: &[CorrectionFixture]) -> f64 {
-    let negatives: Vec<&CorrectionFixture> = items.iter().filter(|item| !item.correction).collect();
-    if negatives.is_empty() {
-        return 0.0;
+/// Share of the prompts labelled `correction` that `accepts` takes.
+fn share_accepted(
+    items: &[CorrectionFixture],
+    correction: bool,
+    accepts: impl Fn(&str) -> bool,
+) -> f64 {
+    let labelled = items.iter().filter(|item| item.correction == correction);
+    let accepted = labelled.clone().filter(|item| accepts(&item.prompt));
+    match labelled.count() {
+        0 => 0.0,
+        all => count_to_f64(accepted.count()) / count_to_f64(all),
     }
-    let false_positives = negatives
-        .iter()
-        .filter(|item| is_correction(&item.prompt))
-        .count();
-    count_to_f64(false_positives) / count_to_f64(negatives.len())
+}
+
+/// Whether the agent is asked to judge the prompt, by a rule or by the filter.
+fn agent_is_asked(prompt: &str) -> bool {
+    read_prompt(prompt) != PromptReading::Other
 }
 
 /// Realistic credential shapes against normal prose and IDs. Each entry is
@@ -940,7 +955,27 @@ async fn evaluate_all(fixtures: &Fixtures, root: &Path) -> CliResult<BenchReport
         metrics.insert("holdout_correction_f1".to_string(), ratio_metric(f1));
         metrics.insert(
             "holdout_correction_fpr".to_string(),
-            ratio_metric_lower_is_better(false_positive_rate(&fixtures.holdout_corrections)),
+            ratio_metric_lower_is_better(share_accepted(
+                &fixtures.holdout_corrections,
+                false,
+                is_correction,
+            )),
+        );
+        metrics.insert(
+            "holdout_correction_asked".to_string(),
+            ratio_metric(share_accepted(
+                &fixtures.holdout_corrections,
+                true,
+                agent_is_asked,
+            )),
+        );
+        metrics.insert(
+            "holdout_other_asked".to_string(),
+            ratio_metric_lower_is_better(share_accepted(
+                &fixtures.holdout_corrections,
+                false,
+                agent_is_asked,
+            )),
         );
     }
     metrics.insert("stop_accuracy".to_string(), ratio_metric(stop_acc));
@@ -1459,7 +1494,7 @@ mod tests {
     }
 
     #[test]
-    fn holdout_false_positive_rate_only_counts_negatives() {
+    fn share_accepted_only_counts_the_labelled_kind() {
         let items = vec![
             CorrectionFixture {
                 prompt: "no hagas eso, reviértelo".into(),
@@ -1474,14 +1509,16 @@ mod tests {
                 correction: false,
             },
         ];
-        let fpr = false_positive_rate(&items);
-        assert!((0.0..=1.0).contains(&fpr));
-        assert_eq!(false_positive_rate(&[]), 0.0);
+        assert_eq!(share_accepted(&items, false, |_| true), 1.0);
+        let about_a_file = |prompt: &str| prompt.contains("archivo");
+        assert_eq!(share_accepted(&items, false, about_a_file), 0.5);
+        assert_eq!(share_accepted(&items, true, about_a_file), 0.0);
+        assert_eq!(share_accepted(&[], false, |_| true), 0.0);
         let only_positives = vec![CorrectionFixture {
             prompt: "te dije que no".into(),
             correction: true,
         }];
-        assert_eq!(false_positive_rate(&only_positives), 0.0);
+        assert_eq!(share_accepted(&only_positives, false, |_| true), 0.0);
     }
 
     #[test]
