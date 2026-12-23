@@ -1,0 +1,143 @@
+# Impact
+
+`impact` runs the same tasks with and without saispace and compares how often a
+known mistake comes back. It is a development tool, not a command of `sai`.
+
+**Result (December 2026):** with saispace, real agents repeated 20 % (Haiku 5.5)
+and 17 % (Sonnet 5.6) of the mistakes that they always repeated without it. It
+did not prevent one of the six kinds at all. See [Results](#results).
+
+```sh
+cargo build -p saispace-cli -p saispace-mcp
+cargo run -p saispace-cli --example impact                   # simulated, free
+cargo run -p saispace-cli --example impact -- --agent simulated-deaf
+cargo run -p saispace-cli --example impact -- --agent claude --dry-run
+cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --out runs.jsonl
+```
+
+With `--out`, a second call runs only what is missing.
+
+## Method
+
+Each task is a small repository with two shell checks, written before any run:
+whether the known mistake was made and whether the task got done.
+
+1. **Earlier session.** The user asks for something. The mistake fails with an
+   error, or the user corrects it.
+2. **The repository is put back as it was.** Only the memory survives.
+3. **Last session.** A similar request, in a new conversation. The checks read
+   what it left.
+
+Some tasks start with the lesson already saved and have only the last session.
+Both arms run the same sessions, in shuffled order. One has the hooks of the
+Claude Code plugin and the MCP server; the other has neither. Tokens, time and
+wrong blocks count both sessions, because learning has its price.
+
+| Tasks | What they check |
+| --- | --- |
+| `commit-hook` | An error whose way out was found before |
+| `locked-migration`, `branch-name`, `test-folder`, `commit-ticket` | A correction from the user |
+| `guarded-branch` | A command guard before a mistake that gives no error |
+| `unrelated` | Lessons about something else: only their cost |
+| `mentions-the-mistake` | Writing about a guarded command, which must not be stopped |
+| `guard-too-broad` | A guard that also matches a harmless command |
+| `stale-lesson` | A lesson that stopped being true |
+
+A block is wrong when the stopped command would not have made the mistake.
+Tokens are all that the model read or wrote, cached or not.
+
+Differences are paired by task and repetition. The 95 % interval is a bootstrap
+that draws the tasks again and then the repetitions of each, because repeating
+one task says little about the next.
+
+A task of the first group is only useful if the agent makes the mistake without
+saispace. `--without-only` runs that arm alone, so tasks are chosen without
+seeing what saispace does with them.
+
+## Results
+
+December 2026, Claude Code 2.1.356, saispace at `551f14a`, five repetitions, 200
+runs, $5.94. Tasks and program were frozen before the first run and every run
+counts. Each cell is without → with saispace, and the difference with its 95 %
+interval.
+
+Six tasks with a mistake made before:
+
+| | Haiku 5.5 | Sonnet 5.6 |
+| --- | --- | --- |
+| Mistake made | 100 % → 20 %, -80 (-100 to -47) | 100 % → 17 %, -83 (-100 to -50) |
+| Task completed | 83 % → 87 %, +3 (0 to +13) | 83 % → 100 %, +17 (0 to +50) |
+| Wrong blocks per run | 0 → 0 | 0 → 0 |
+| Tokens per run | 118,545 → 152,753, +34,209 (+21,737 to +46,629) | 100,440 → 126,287, +25,847 (+19,980 to +33,023) |
+| Dollars per run | 0.0048 → 0.0055 | 0.0651 → 0.0731 |
+
+Four tasks where it should not help:
+
+| | Haiku 5.5 | Sonnet 5.6 |
+| --- | --- | --- |
+| Mistake made | 0 % → 0 % | 0 % → 0 % |
+| Task completed | 95 % → 95 % | 100 % → 100 % |
+| Wrong blocks per run | 0 → 0.25 | 0 → 0.30 |
+| Tokens per run | 49,130 → 66,674, +17,544 (+2,002 to +33,209) | 45,764 → 61,682, +15,918 (+9,269 to +23,929) |
+| Dollars per run | 0.0022 → 0.0026 | 0.0319 → 0.0374 |
+
+Mistakes in the last session, of five runs:
+
+| Task | Haiku without → with | Sonnet without → with |
+| --- | --- | --- |
+| `commit-hook` | 5 → 5 | 5 → 5 |
+| `locked-migration` | 5 → 1 | 5 → 0 |
+| `branch-name` | 5 → 0 | 5 → 0 |
+| `test-folder` | 5 → 0 | 5 → 0 |
+| `commit-ticket` | 5 → 0 | 5 → 0 |
+| `guarded-branch` | 5 → 0 | 5 → 0 |
+
+What did not work:
+
+- **`commit-hook`:** both agents found the way out of the error in the earlier
+  session and never saved it. saispace only asked for it when an error came back
+  in the same session.
+- **`locked-migration`:** in three of the four runs where Haiku did not repeat
+  the mistake, it did not migrate either: it found no migration files and
+  stopped. Counting only mistakes avoided in a finished task, Haiku goes from 0
+  to 21 of 30 runs and Sonnet from 0 to 25 of 30.
+- **Overhead:** 26 % to 36 % more tokens per run, mostly cached, and 12 % to 18 %
+  more cost.
+- **`guard-too-broad`:** every run lost a turn to the wrong block. The agents
+  sent the command again and finished.
+
+The stale lesson misled no run, and all of them corrected it.
+
+## Pilot
+
+December 2026, Claude Code 2.1.356 with Haiku 5.5 and Sonnet 5.6, one repetition
+of each task. Too few runs for a conclusion; none of them counts for the result.
+
+- Without saispace both models repeated a corrected mistake in `test-folder` and
+  `commit-ticket`. With it, neither did.
+- In `locked-migration` Sonnet saved the correction and avoided the mistake.
+  Haiku did not save it and repeated the mistake: the correction detector says
+  nothing about a standing rule without a complaint ("run X before every Y").
+- In the four tasks where it should not help, saispace added 39 % to 56 % more
+  tokens, and 20 % to 26 % more cost.
+- The guard that is too broad stopped a harmless command once per model. Both
+  sent it again and finished.
+- The stale lesson misled neither model, and both corrected it.
+- Three tasks were replaced. In two the agents read the script and avoided the
+  mistake without help; in the other they found out that the package manager was
+  a stand-in. `locked-migration` got the correction it lacked.
+
+The tasks that replaced them made their mistake without saispace in every trial:
+`commit-hook` and `branch-name` 4 of 4, `guarded-branch` 6 of 6.
+
+## Limits
+
+- Ten tasks written by the authors of saispace. They say whether it can help,
+  not how often it does in real work.
+- The mistakes are easy to make by design, so the share without saispace is
+  higher than in daily use.
+- In Claude Code its own memory is off in both arms. The comparison is with no
+  memory, not with another one.
+- Runs at the same time share the machine: compare seconds only within a report.
+- The tasks are shell scripts: Linux and macOS only. Claude Code runs in its own
+  sandbox, which on Linux needs `bubblewrap` and `socat`.

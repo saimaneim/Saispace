@@ -1,7 +1,8 @@
 # Benchmarks
 
 `sai bench` runs deterministic fixtures from `bench/fixtures/` and
-`bench/holdout/` against a throwaway database; it never touches yours.
+`bench/holdout/` against a throwaway database; it never touches yours. Whether an agent repeats
+fewer mistakes is a different question: see [impact.md](impact.md).
 
 It covers:
 
