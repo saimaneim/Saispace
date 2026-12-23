@@ -40,6 +40,7 @@ Save the lesson when it happens, not at the end:
 
 - The user corrects you or states a rule: `kind: preference` once resolved (same `topic_key` if that preference exists).
 - Your own mistake with a non-obvious cause: `kind: bugfix` with the root cause, plus `triggers`: a stable, specific piece of the error message, never a generic word like `error`. When that text shows up in a later tool call, the hook hands the lesson back before you retry.
+- A shell command to avoid: add the trigger `cmd:<regex>` yourself. It blocks the command in every session with the lesson as the reason; `cmd-warn:<regex>` only warns, for a command that is sometimes right. When the answer to a save has a `guard` line, follow it.
 - A quirk of the host you run in: add the trigger `env:<host>` (`t3code`, `opencode`, `claude-code`…). Those lessons open the session index under "Entorno".
 - Before handing a step to the user (a password, a command for their terminal), check whether a saved lesson already solves it.
 - `memory_context` lists pairs under `consolidate` (the CLI index calls it "Para consolidar"): merge them with `consolidate_memories` before finishing.
@@ -72,7 +73,7 @@ sai rule list | sai rule rm <id>
 - Kinds: `--forbid <regex>` (per line, optional `--stop-at`), `--require <regex>` (per file), `--max-lines <n>`.
 - `--guide "<text>"` adds scoped guidance shown by `sai context`, for rules that cannot be checked by code. A rule can have only a guide.
 - `--severity warn` for advisory rules; `sai check --strict` fails on warnings too.
-- A saved lesson whose mistake keeps coming back: `sai lesson promote <id>` proposes a command guard or a check and what it would have caught. Show the user the proposal; add `--apply` only if they agree.
+- A saved lesson whose mistake keeps coming back: `sai lesson promote <id>` proposes a command guard or a check and what it would have caught. Run it yourself and add `--apply` when it is right: it only warns, and `--undo` removes it. `--enforce` blocks the command: use it when the user ruled the command out for good or agrees, and tell them in one line. Never ask the user to type these commands.
 - `rule add` prints how many current violations the rule finds. Fix them or narrow the globs before finishing.
 - Silence one line on purpose with `sai-ignore: <rule-id>` on that line or the line above.
 

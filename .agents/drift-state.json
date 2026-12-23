@@ -7,17 +7,15 @@
   },
   {
     "link_id": "mcp-docs-drift",
-    "source_hash": "c0a9c211595a3048",
+    "source_hash": "81fea4328d0fab0c",
     "target_ref": "docs/mcp.md##Tools",
-    "status": "acked",
-    "ack_reason": "Only how the home folder is found changed; the tools are the same"
+    "status": "updated"
   },
   {
     "link_id": "release-docs-drift",
     "source_hash": "ebef917ff936e9a9",
     "target_ref": "docs/build.md##Releases",
-    "status": "acked",
-    "ack_reason": "Only which part of the version a feature moves changed: assets, triggers and install steps are the same"
+    "status": "updated"
   },
   {
     "link_id": "rules-docs-drift",

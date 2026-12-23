@@ -9,6 +9,8 @@ use saispace_core::models::{
     MemoryLink, MemoryRelation, MemoryScope, Project, RecordActivityInput, SaveMemoryInput,
     SimilarMemory, Visibility,
 };
+use saispace_core::paths::find_on_path;
+use saispace_core::promote::guard_offer;
 use saispace_core::{CoreError, short_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -25,7 +27,7 @@ pub struct SaveMemoryParams {
     pub path: Option<String>,
     pub global: Option<bool>,
     pub pinned: Option<bool>,
-    /// Exact error lines, or `env:<host>`, that bring the lesson back. Replaces the list.
+    /// Exact error lines, or `env:<host>`, that bring the lesson back; `cmd:<regex>` blocks a shell command, `cmd-warn:<regex>` warns. Replaces the list.
     pub triggers: Option<Vec<String>>,
     /// Expires at: RFC 3339, `YYYY-MM-DD`, or `6h`/`3d` from now.
     pub expires_at: Option<String>,
@@ -290,6 +292,9 @@ struct SaveResponse {
     similar: Vec<BriefMemory>,
     #[serde(skip_serializing_if = "Option::is_none")]
     hint: Option<String>,
+    /// How the agent can guard the command this lesson rejects.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    guard: Option<String>,
 }
 
 /// When the agent saved without a `topic_key` and a similar memory already
@@ -357,7 +362,7 @@ impl SaiSpaceServer {
 impl SaiSpaceServer {
     #[tool(
         name = "save_memory",
-        description = "Save durable knowledge as What/Why/Where/Learned. User correction: kind preference; own mistake: kind bugfix with triggers (exact error line or env:<host>). Same topic_key updates; global=true for every project"
+        description = "Save durable knowledge as What/Why/Where/Learned. User correction: kind preference; own mistake: kind bugfix with triggers. Same topic_key updates; global=true for every project"
     )]
     async fn save_memory(
         &self,
@@ -485,6 +490,8 @@ impl SaiSpaceServer {
             .await
             .unwrap_or_default();
         let hint = unanchored.or_else(|| save_hint(&saved, &similar));
+        let guards = self.db.memory_triggers(saved.id).await.unwrap_or_default();
+        let guard = guard_offer(&saved, &guards, &|program| find_on_path(program).is_some());
         let linked = self
             .db
             .memory_links(saved.id)
@@ -520,6 +527,7 @@ impl SaiSpaceServer {
                 })
                 .collect(),
             hint,
+            guard,
         })
     }
 

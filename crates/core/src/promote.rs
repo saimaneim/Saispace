@@ -3,10 +3,15 @@
 //! already ran. No model involved: a pattern comes from the lesson's own words
 //! or from what its failed commands share.
 
-use crate::recall::{Guard, MAX_TRIGGER_CHARS, guard_fires, learned_part, normalize_text};
+use crate::memory_render::excerpt;
+use crate::models::{Memory, MemoryKind};
+use crate::recall::{
+    Guard, MAX_TRIGGER_CHARS, guard_fires, is_guard, learned_part, normalize_text,
+};
 use crate::secret_scrub::{has_credential_assignment, scrub};
 use crate::shell::text_spans;
 use crate::shell_history::{Outcome, ShellCall};
+use crate::short_id;
 use std::collections::{BTreeSet, HashSet};
 
 /// Words right before a quoted span that reject it.
@@ -370,6 +375,57 @@ pub struct GuardProposal {
     pub replay: Replay,
 }
 
+/// Tells `npm install` from `console.log(`. One word alone is a command only
+/// when nothing ties the lesson to code: a program, or an option such as
+/// `StrictHostKeyChecking=no`.
+#[must_use]
+pub fn is_command(span: &str, is_known: &dyn Fn(&str) -> bool, about_code: bool) -> bool {
+    if span.contains(['(', '{', ';']) || span.contains("::") || span.contains("=>") {
+        return false;
+    }
+    let mut words = span.split_whitespace();
+    let program = words.next().unwrap_or_default();
+    let many = words.next().is_some();
+    (many || !about_code)
+        && ((!many && is_option(program)) || (is_program(program) && is_known(program)))
+}
+
+/// What the agent reads right after it saves a lesson about a shell command:
+/// how to put the guard on by itself, or that the guard it wrote also stops
+/// the fix. `None` when there is nothing to do. It reads only the lesson;
+/// `sai lesson promote` then tries the pattern on the commands of the past.
+#[must_use]
+pub fn guard_offer(
+    lesson: &Memory,
+    triggers: &[String],
+    is_known: &dyn Fn(&str) -> bool,
+) -> Option<String> {
+    if !matches!(lesson.kind, MemoryKind::Preference | MemoryKind::Bugfix) {
+        return None;
+    }
+    let quotes = quotes(&lesson.title, &lesson.content, is_known);
+    let guards: Vec<_> = triggers.iter().filter(|t| is_guard(t)).collect();
+    if !guards.is_empty() {
+        return quotes
+            .recommended
+            .iter()
+            .find(|fix| guards.iter().any(|guard| guard_fires(guard, fix).is_some()))
+            .map(|fix| {
+                format!(
+                    "The guard also matches `{}`, which this lesson recommends. Narrow its pattern.",
+                    excerpt(fix, 60)
+                )
+            });
+    }
+    let has_error = triggers.iter().any(|t| !t.starts_with("env:"));
+    let is_command = |span: &str| is_command(span, is_known, true);
+    propose_guard(&lesson.content, &quotes, has_error, &is_command, &[]).ok()?;
+    Some(format!(
+        "This lesson names a shell command to avoid. Guard it yourself: `sai lesson promote {id} --apply` warns when it comes back. If the user ruled it out for good, then `sai lesson promote {id} --enforce` blocks it: tell them in one line. Skip this if the command is sometimes right.",
+        id = short_id(lesson.id)
+    ))
+}
+
 /// The guard that fits the lesson best, or why there is none. `is_command`
 /// tells the commands among the spans the lesson names from its code.
 ///
@@ -681,6 +737,85 @@ mod tests {
         quotes("", content, &|word| {
             ["deploy", "git", "grep", "npm", "pkill", "sleep", "ssh"].contains(&word)
         })
+    }
+
+    fn offered(kind: MemoryKind, content: &str, triggers: &[&str]) -> Option<String> {
+        let known = |word: &str| ["git", "npm", "pnpm"].contains(&word);
+        let now = chrono::Utc::now();
+        let lesson = Memory {
+            id: "00000000-0000-0000-0000-00001a2b3c4d".parse().expect("id"),
+            project_id: None,
+            project_name: None,
+            kind,
+            title: String::new(),
+            content: content.to_string(),
+            topic_key: None,
+            pinned: false,
+            created_at: now,
+            updated_at: now,
+            last_used_at: None,
+            use_count: 0,
+            superseded_by: None,
+            superseded_at: None,
+            scope: crate::models::Visibility::default(),
+        };
+        guard_offer(&lesson, &words(triggers), &known)
+    }
+
+    #[test]
+    fn a_saved_lesson_that_rejects_a_command_offers_its_guard() {
+        let lesson = "Use `git push --force-with-lease`, never `git push --force`.";
+        for kind in [MemoryKind::Preference, MemoryKind::Bugfix] {
+            let offer = offered(kind, lesson, &["protected branch hook declined"]).expect("offer");
+            assert!(
+                offer.contains("sai lesson promote 1a2b3c4d --apply"),
+                "{offer}"
+            );
+            assert!(offer.contains("--enforce"), "{offer}");
+            assert!(offer.chars().count() <= 330, "{offer}");
+        }
+    }
+
+    #[test]
+    fn a_guard_that_stops_the_fix_is_told_at_the_save() {
+        let lesson = "Use `git push --force-with-lease`, never `git push --force`.";
+        let wide = offered(MemoryKind::Preference, lesson, &["cmd:git push --force"]);
+        assert!(wide.is_some_and(|told| told.contains("`git push --force-with-lease`")));
+    }
+
+    #[test]
+    fn nothing_is_offered_without_a_command_to_stop_or_with_a_guard_on() {
+        let lesson = "Use `git push --force-with-lease`, never `git push --force`.";
+        for (kind, content, triggers) in [
+            (
+                MemoryKind::Preference,
+                "Answer in Spanish, never in English.",
+                &[][..],
+            ),
+            (
+                MemoryKind::Preference,
+                "Never use `foo.unwrap()` in `src/a.rs`.",
+                &[],
+            ),
+            (
+                MemoryKind::Bugfix,
+                "`git push` failed: the branch was protected.",
+                &[],
+            ),
+            (MemoryKind::Decision, lesson, &[]),
+            (
+                MemoryKind::Preference,
+                lesson,
+                &["cmd-warn:git push --force( |$)"],
+            ),
+            (
+                MemoryKind::Preference,
+                lesson,
+                &["cmd:git push --force( |$)"],
+            ),
+        ] {
+            assert_eq!(offered(kind, content, triggers), None, "{content}");
+        }
     }
 
     fn words(spans: &[&str]) -> Vec<String> {

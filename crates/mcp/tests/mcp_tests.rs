@@ -1305,3 +1305,22 @@ async fn mem_anchor_status_rejects_an_unknown_memory() {
     assert_eq!(result.is_error, Some(true));
     server_task.abort();
 }
+
+#[tokio::test]
+async fn saving_a_lesson_tells_the_agent_how_to_guard_its_command() {
+    let (client, server_task) = connect(setup_test_server().await).await;
+    let lesson = "Use `git push --force-with-lease`, never `git push --force`.";
+    let save = |kind: &'static str| json!({ "title": kind, "content": lesson, "kind": kind, "global": true });
+    let saved = text_json(&call(&client, "save_memory", save("preference")).await);
+    let command = format!(
+        "sai lesson promote {} --apply",
+        saved["id"].as_str().expect("id")
+    );
+    let guard = saved["guard"].as_str().expect("guard");
+    assert!(guard.contains(&command), "{saved}");
+
+    let decision = text_json(&call(&client, "save_memory", save("decision")).await);
+    assert!(decision.get("guard").is_none(), "{decision}");
+    client.cancel().await.expect("cancel");
+    server_task.await.expect("server task");
+}

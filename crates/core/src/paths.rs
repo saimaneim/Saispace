@@ -230,6 +230,27 @@ pub fn find_project_marker(path: &Path) -> Option<(PathBuf, String)> {
     Some((dir.to_path_buf(), name))
 }
 
+/// The file a shell would run for `program`, links not followed.
+#[must_use]
+pub fn find_on_path(program: &str) -> Option<PathBuf> {
+    let names: Vec<String> = if cfg!(windows) {
+        [".exe", ".cmd", ".bat"]
+            .iter()
+            .map(|extension| format!("{program}{extension}"))
+            .collect()
+    } else {
+        vec![program.to_string()]
+    };
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .flat_map(|dir| {
+            names
+                .iter()
+                .map(move |name| dir.join(name))
+                .collect::<Vec<_>>()
+        })
+        .find(|file| file.is_file())
+}
+
 #[cfg(test)]
 mod tests {
     use super::is_auto_project_root;

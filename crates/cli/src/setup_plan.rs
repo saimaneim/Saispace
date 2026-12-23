@@ -2,6 +2,7 @@
 //! either applied or, with `--dry-run`, only described.
 
 use crate::{CliError, CliResult};
+pub(crate) use saispace_core::paths::find_on_path;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -154,27 +155,6 @@ fn run(program: &str, args: &[String]) -> CliResult<()> {
         args.join(" "),
         String::from_utf8_lossy(&output.stderr).trim()
     )))
-}
-
-/// The file a shell would run for `program`, links not followed.
-#[must_use]
-pub(crate) fn find_on_path(program: &str) -> Option<PathBuf> {
-    let names: Vec<String> = if cfg!(windows) {
-        [".exe", ".cmd", ".bat"]
-            .iter()
-            .map(|extension| format!("{program}{extension}"))
-            .collect()
-    } else {
-        vec![program.to_string()]
-    };
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .flat_map(|dir| {
-            names
-                .iter()
-                .map(move |name| dir.join(name))
-                .collect::<Vec<_>>()
-        })
-        .find(|file| file.is_file())
 }
 
 /// Replaces `path` through a temporary sibling so a failed write never

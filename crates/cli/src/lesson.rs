@@ -9,9 +9,10 @@ use clap::{Args, Subcommand};
 use saispace_core::db::memory_anchors::files_in_text;
 use saispace_core::memory_render::excerpt;
 use saispace_core::models::Memory;
+use saispace_core::paths::find_on_path;
 use saispace_core::promote::{
-    GuardProposal, Quotes, Replay, Source, code_regex, is_option, is_program, propose_guard,
-    quotes, rejects_the_fix, replay, stops_the_fix,
+    GuardProposal, Quotes, Replay, Source, code_regex, is_command, propose_guard, quotes,
+    rejects_the_fix, replay, stops_the_fix,
 };
 use saispace_core::recall::{is_guard, lesson_text, shared_guard};
 use saispace_core::secret_scrub::scrub;
@@ -236,7 +237,7 @@ async fn propose(db: &Db, args: &PromoteArgs, lesson: &Lesson, root: &Path) -> C
     )
     .await;
     let programs = history.programs();
-    let is_known = |word: &str| programs.contains(word) || is_installed(word);
+    let is_known = |word: &str| programs.contains(word) || find_on_path(word).is_some();
     let quotes = quotes(&lesson.memory.title, &lesson.memory.content, &is_known);
     if let Some(regex) = &args.guard {
         saispace_core::recall::normalize_trigger(&format!("cmd-warn:{regex}"))
@@ -362,24 +363,6 @@ async fn code_globs(db: &Db, lesson: &Lesson, root: &Path) -> CliResult<Vec<Stri
         .into_iter()
         .map(|extension| format!("**/*.{extension}"))
         .collect())
-}
-
-/// Tells `npm install` from `console.log(`. One word alone is a command only
-/// when nothing ties the lesson to code: a program, or an option such as
-/// `StrictHostKeyChecking=no`.
-fn is_command(span: &str, is_known: &dyn Fn(&str) -> bool, about_code: bool) -> bool {
-    if span.contains(['(', '{', ';']) || span.contains("::") || span.contains("=>") {
-        return false;
-    }
-    let mut words = span.split_whitespace();
-    let program = words.next().unwrap_or_default();
-    let many = words.next().is_some();
-    (many || !about_code)
-        && ((!many && is_option(program)) || (is_program(program) && is_known(program)))
-}
-
-fn is_installed(program: &str) -> bool {
-    crate::setup_plan::find_on_path(program).is_some()
 }
 
 fn shell_quote(text: &str) -> String {
