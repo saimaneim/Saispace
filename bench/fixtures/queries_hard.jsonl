@@ -1,0 +1,45 @@
+{"query":"customer charged twice","expected":["dec-idempotency-charges","dupe-idempotency-key"]}
+{"query":"cobro duplicado","expected":["dec-idempotency-charges","dupe-idempotency-key"]}
+{"query":"off by one cent","expected":["fix-invoice-rounding"]}
+{"query":"413 upload csv","expected":["cfg-nginx-upload"]}
+{"query":"fichero demasiado grande nginx","expected":["cfg-nginx-upload"]}
+{"query":"slow docker build","expected":["cfg-docker-cache"]}
+{"query":"build sin base de datos","expected":["disc-sqlx-offline"]}
+{"query":"export too many connections","expected":["fix-pool-exhaustion"]}
+{"query":"migration blocks reads","expected":["cfg-postgres-lock-timeout"]}
+{"query":"alter table bloqueo","expected":["cfg-postgres-lock-timeout"]}
+{"query":"events lost after crash","expected":["dec-outbox-billing","sess-sprint-12"]}
+{"query":"borrar cliente","expected":["dec-soft-delete"]}
+{"query":"delete tenant","expected":["dec-soft-delete"]}
+{"query":"slow page invoices list","expected":["dec-cursor-pagination"]}
+{"query":"paginacion facturas lenta","expected":["dec-cursor-pagination"]}
+{"query":"sql injection order by","expected":["fix-dynamic-sort-sqli"]}
+{"query":"session never expires","expected":["fix-redis-session-ttl","dupe-redis-ttl"]}
+{"query":"token en los logs","expected":["dec-structured-logs","dupe-log-redaction"]}
+{"query":"password leaked log","expected":["dec-structured-logs","dupe-log-redaction"]}
+{"query":"invoice wrong month","expected":["fix-vat-timezone","sess-sprint-14"]}
+{"query":"factura mes equivocado iva","expected":["fix-vat-timezone","sess-sprint-14"]}
+{"query":"504 pdf","expected":["fix-pdf-timeout","sess-sprint-14"]}
+{"query":"memory grows mobile clients","expected":["fix-sse-leak"]}
+{"query":"options request fails browser","expected":["fix-cors-preflight","dupe-cors-headers"]}
+{"query":"error navegador cabeceras portal","expected":["fix-cors-preflight","dupe-cors-headers"]}
+{"query":"webhook processed twice","expected":["fix-webhook-race"]}
+{"query":"signature mismatch stripe","expected":["dec-stripe-hmac","dupe-stripe-verify"]}
+{"query":"firma invalida stripe","expected":["dec-stripe-hmac","dupe-stripe-verify"]}
+{"query":"npm or bun","expected":["pref-bun-pkg"]}
+{"query":"eslint config","expected":["pref-biome-format"]}
+{"query":"mock repository tests","expected":["pref-sqlite-tests"]}
+{"query":"idioma de los mensajes","expected":["pref-spanish-ui"]}
+{"query":"panic in worker","expected":["pref-no-unwrap"]}
+{"query":"download receipt link","expected":["arch-s3-receipts"]}
+{"query":"query from replica stale","expected":["arch-read-replicas"]}
+{"query":"consulta pesada informes","expected":["arch-read-replicas"]}
+{"query":"other tenant data visible","expected":["arch-rls-tenants","sess-sprint-13"]}
+{"query":"tax service down","expected":["pat-circuit-breaker"]}
+{"query":"too many retries at once","expected":["pat-exp-backoff"]}
+{"query":"limite de peticiones","expected":["dec-redis-ratelimit","dupe-rate-limiter"]}
+{"query":"trace a request","expected":["pat-correlation-id"]}
+{"query":"404 or 500 error code","expected":["pat-app-error"]}
+{"query":"hyphen search error","expected":["disc-fts5-hyphens"]}
+{"query":"subscription upgrade test missing lines","expected":["disc-stripe-test-clock"]}
+{"query":"table bloat outbox","expected":["cfg-postgres-vacuum"]}

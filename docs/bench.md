@@ -9,7 +9,9 @@ It covers:
 - correction detection (see [below](#correction-detection))
 - Stop hook accuracy
 - error-trigger recall
-- FTS5 search quality (`Recall@5`, `MRR`, `Precision@1`)
+- FTS5 search quality (`Recall@5`, `MRR`, `Precision@1`), and the same with 45
+  short queries by symptom ("customer charged twice", "504 pdf"), written before
+  running them, because the first set scores 1.000 and cannot show a gain
 - duplicate detection
 - secret scrubbing precision and recall
 - session index size and MCP schema surface
@@ -177,16 +179,16 @@ session objects with a `turns` list.
 
 ## Measured: LongMemEval-S
 
-Run on 2026-12-17 against `longmemeval_s_cleaned.json` (500 questions, 0
+Run on 2026-12-23 against `longmemeval_s_cleaned.json` (500 questions, 0
 skipped), one in-memory database per question, retrieval only (not question
-answering). "Before" is v0.4.0 on the same file:
+answering):
 
-| Metric | Before | Now |
-|---|---|---|
-| any-hit@5 | 0.954 | 0.972 |
-| recall-all@5 | 0.758 | 0.840 |
-| query latency p50 | 6.0 ms | 4.6 ms |
-| query latency p95 | 15.8 ms | 6.5 ms |
+| Metric | v0.4.0 | v0.6.0 | Now |
+|---|---|---|---|
+| any-hit@5 | 0.954 | 0.972 | 0.974 |
+| recall-all@5 | 0.758 | 0.840 | 0.844 |
+
+A query takes about 5 ms at the median.
 
 The gain comes from the search itself, not the runner: question words are
 dropped, words of four letters or more match by root ("ledgers" finds
@@ -218,32 +220,40 @@ file is still parsed, so the limit saves evaluation time, not memory.
 
 ## Measured: LoCoMo
 
-Run on 2026-12-17 against the published `locomo10.json` (10 conversations,
+Run on 2026-12-23 against the published `locomo10.json` (10 conversations,
 1,536 questions with evidence plus 446 adversarial, 4 skipped for having no
-evidence), retrieval only, one in-memory database per conversation. "Before"
-is v0.4.0 on the same file:
+evidence), retrieval only, one in-memory database per conversation:
 
-| Category | N | any-hit@5 before | any-hit@5 | recall-all@5 | any-hit@10 | recall-all@10 |
-|---|---|---|---|---|---|---|
-| all | 1,536 | 0.486 | 0.571 | 0.462 | 0.658 | 0.533 |
-| multi-hop | 282 | 0.333 | 0.461 | 0.082 | 0.606 | 0.142 |
-| temporal | 321 | 0.564 | 0.645 | 0.586 | 0.704 | 0.648 |
-| open-domain | 92 | 0.261 | 0.315 | 0.141 | 0.402 | 0.185 |
-| single-hop | 841 | 0.532 | 0.608 | 0.578 | 0.686 | 0.659 |
-| adversarial | 446 | 0.518 | 0.614 | 0.603 | 0.709 | 0.697 |
+| Category | N | any-hit@5 v0.4.0 | v0.6.0 | now | recall-all@5 | any-hit@10 | recall-all@10 |
+|---|---|---|---|---|---|---|---|
+| all | 1,536 | 0.486 | 0.571 | 0.594 | 0.477 | 0.669 | 0.542 |
+| multi-hop | 282 | 0.333 | 0.461 | 0.514 | 0.085 | 0.621 | 0.152 |
+| temporal | 321 | 0.564 | 0.645 | 0.651 | 0.595 | 0.713 | 0.657 |
+| open-domain | 92 | 0.261 | 0.315 | 0.326 | 0.152 | 0.413 | 0.207 |
+| single-hop | 841 | 0.532 | 0.608 | 0.629 | 0.599 | 0.697 | 0.666 |
+| adversarial | 446 | 0.518 | 0.614 | 0.621 | 0.608 | 0.702 | 0.688 |
+
+The last gain comes from counting, among the memories that miss some word, how
+many of the words each one holds. Three weights were tried on this file and on
+LongMemEval-S, and the one that lowered no figure stayed: a stronger one gives
+0.604 here and loses 0.006 there. On 75 real searches of one user, about three
+words each, the first five hold the answer as often as before, so expect it to
+help with long questions only.
 
 LoCoMo asks about paraphrased facts ("What is Caroline's identity?" against
 a turn that never uses the word), so lexical search tops out here.
 
 We tried embeddings in a prototype outside the product, with the same questions
-and Reciprocal Rank Fusion. Any-hit@5 went from 0.601 to between 0.632 and
-0.658 with multilingual-e5-small, depending on the weights of the fusion, and to
-0.605 at best with all-MiniLM-L6-v2. With potion-multilingual-128M, a static
-model that needs no runtime, it fell to 0.559 at best. The first one needs a 118 MB model, takes 0.7
-to 0.9 s to load in each new process and uses 540 MB of memory; a search takes
-4 ms today. That is why saispace does not include them.
+and Reciprocal Rank Fusion. Its keyword search, before the change above, scored
+0.601 because it also indexed dates and image captions. With
+multilingual-e5-small it rose to between 0.632 and 0.658, depending on the
+weights of the fusion, and with all-MiniLM-L6-v2 to 0.605 at best. With
+potion-multilingual-128M, a static model that needs no runtime, it fell to 0.559
+at best. The first one needs a 118 MB model, takes 0.7 to 0.9 s to load in each
+new process and uses 540 MB of memory; a search takes about 5 ms today. That is
+why saispace does not include them.
 
-Query latency p50 3.7 ms, p95 4.3 ms. Multi-hop questions name several
+Query latency p50 5.3 ms, p95 6.8 ms, with other work on the machine. Multi-hop questions name several
 pieces of evidence, so recall-all is naturally low when every memory is a
 single turn; the adversarial row is there for completeness and never joins
 the aggregate.

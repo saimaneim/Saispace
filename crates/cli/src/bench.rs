@@ -151,6 +151,8 @@ struct Fixtures {
     transcripts: Vec<(String, String, bool)>,
     memories: Vec<MemoryFixture>,
     queries: Vec<QueryFixture>,
+    /// What somebody with the problem types, not the words of the memory.
+    hard_queries: Vec<QueryFixture>,
     dupes: Vec<DupeFixture>,
     /// Blind set in `bench/holdout/`, written by a different model than the
     /// one tuning the detector: it catches rules that memorize the fixtures.
@@ -196,6 +198,8 @@ const METRIC_LABELS: &[(&str, &str)] = &[
     ("search_recall_at_5", "Search recall@5"),
     ("search_mrr", "Search MRR"),
     ("search_precision_at_1", "Search precision@1"),
+    ("hard_search_recall_at_5", "Search by symptom recall@5"),
+    ("hard_search_mrr", "Search by symptom MRR"),
     (
         "holdout_correction_fpr",
         "Correction false-positive rate (holdout)",
@@ -479,6 +483,12 @@ fn load_fixtures(dir: &Path) -> CliResult<Fixtures> {
     let corrections: Vec<CorrectionFixture> = parse_jsonl(&dir.join("corrections.jsonl"))?;
     let memories: Vec<MemoryFixture> = parse_jsonl(&dir.join("memories.jsonl"))?;
     let queries: Vec<QueryFixture> = parse_jsonl(&dir.join("queries.jsonl"))?;
+    let hard_path = dir.join("queries_hard.jsonl");
+    let hard_queries: Vec<QueryFixture> = if hard_path.is_file() {
+        parse_jsonl(&hard_path)?
+    } else {
+        Vec::new()
+    };
     let dupes: Vec<DupeFixture> = parse_jsonl(&dir.join("dupes.jsonl"))?;
 
     let expected_path = dir.join("transcripts/expected.json");
@@ -492,6 +502,9 @@ fn load_fixtures(dir: &Path) -> CliResult<Fixtures> {
     }
 
     validate_fixtures(&corrections, &transcripts, &memories, &queries, &dupes)?;
+    if !hard_queries.is_empty() {
+        validate_fixtures(&corrections, &transcripts, &memories, &hard_queries, &dupes)?;
+    }
     let (recall_lessons, recall_cases) = load_recall_fixtures(dir)?;
     // Every `corrections*.jsonl` in the holdout dir: the blind set plus
     // realistic developer prompts that must not fire.
@@ -521,6 +534,7 @@ fn load_fixtures(dir: &Path) -> CliResult<Fixtures> {
         transcripts,
         memories,
         queries,
+        hard_queries,
         dupes,
         holdout_corrections,
     })
@@ -753,6 +767,27 @@ async fn score_search(
     Ok((recall5, mrr, search_precision_at_1(&refs)))
 }
 
+async fn search_quality(
+    db: &Db,
+    project_id: Uuid,
+    fixtures: &Fixtures,
+    id_to_key: &HashMap<Uuid, String>,
+) -> CliResult<Vec<(String, Metric)>> {
+    let (recall, mrr, first) = score_search(db, project_id, &fixtures.queries, id_to_key).await?;
+    let mut metrics = vec![
+        ("search_recall_at_5".to_string(), ratio_metric(recall)),
+        ("search_mrr".to_string(), ratio_metric(mrr)),
+        ("search_precision_at_1".to_string(), ratio_metric(first)),
+    ];
+    if !fixtures.hard_queries.is_empty() {
+        let (recall, mrr, _) =
+            score_search(db, project_id, &fixtures.hard_queries, id_to_key).await?;
+        metrics.push(("hard_search_recall_at_5".to_string(), ratio_metric(recall)));
+        metrics.push(("hard_search_mrr".to_string(), ratio_metric(mrr)));
+    }
+    Ok(metrics)
+}
+
 async fn score_dupes(
     db: &Db,
     project_id: Uuid,
@@ -938,8 +973,7 @@ async fn evaluate_all(fixtures: &Fixtures, root: &Path) -> CliResult<BenchReport
 
     let (db, project_id) = setup_bench_db("novapay-api", "/bench/novapay-api").await?;
     let id_to_key = seed_memories(&db, project_id, &fixtures.memories).await?;
-    let (recall_at_5, mean_reciprocal_rank, top1_accuracy) =
-        score_search(&db, project_id, &fixtures.queries, &id_to_key).await?;
+    let search = search_quality(&db, project_id, fixtures, &id_to_key).await?;
     let (dupes_p, dupes_r) = score_dupes(&db, project_id, &fixtures.dupes, &id_to_key).await?;
     let versioning_clean = score_versioning().await?;
     let (index_bytes, index_tokens_est) = measure_index_size(&db, project_id).await?;
@@ -985,12 +1019,7 @@ async fn evaluate_all(fixtures: &Fixtures, root: &Path) -> CliResult<BenchReport
         metrics.insert("recall_precision".to_string(), ratio_metric(p));
         metrics.insert("recall_recall".to_string(), ratio_metric(r));
     }
-    metrics.insert("search_recall_at_5".to_string(), ratio_metric(recall_at_5));
-    metrics.insert("search_mrr".to_string(), ratio_metric(mean_reciprocal_rank));
-    metrics.insert(
-        "search_precision_at_1".to_string(),
-        ratio_metric(top1_accuracy),
-    );
+    metrics.extend(search);
     let (scrub_precision, scrub_recall) = score_secret_scrub();
     metrics.insert(
         "secret_scrub_precision".to_string(),

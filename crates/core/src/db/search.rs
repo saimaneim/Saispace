@@ -234,7 +234,8 @@ fn term_expression(term: &str, last: bool) -> String {
     }
 }
 
-fn build_match_query(query: &str, any: bool) -> CoreResult<String> {
+/// The words of `query` worth looking for, each one as an FTS5 expression.
+fn search_terms(query: &str) -> CoreResult<Vec<String>> {
     let terms: Vec<&str> = query
         .split(|c: char| !c.is_alphanumeric())
         .filter(|t| !t.is_empty())
@@ -253,7 +254,11 @@ fn build_match_query(query: &str, any: bool) -> CoreResult<String> {
     };
     let mut parts: Vec<String> = head.iter().map(|t| term_expression(t, false)).collect();
     parts.push(term_expression(last, true));
-    Ok(parts.join(if any { " OR " } else { " AND " }))
+    Ok(parts)
+}
+
+fn build_match_query(query: &str, any: bool) -> CoreResult<String> {
+    Ok(search_terms(query)?.join(if any { " OR " } else { " AND " }))
 }
 
 impl Db {
@@ -303,13 +308,9 @@ impl Db {
         let limit = limit
             .unwrap_or(DEFAULT_SEARCH_LIMIT)
             .clamp(1, MAX_SEARCH_LIMIT);
+        let terms = search_terms(query)?;
         let hits = self
-            .run_search(
-                &build_match_query(query, false)?,
-                scope,
-                limit,
-                include_superseded,
-            )
+            .run_search(&terms.join(" AND "), &[], scope, limit, include_superseded)
             .await?;
         let wanted = usize::try_from(limit).unwrap_or(usize::MAX);
         if hits.len() >= wanted.min(LOOSE_FILL_BELOW) {
@@ -320,7 +321,8 @@ impl Db {
         // answer phrased with other words.
         let loose = self
             .run_search(
-                &build_match_query(query, true)?,
+                &terms.join(" OR "),
+                &terms,
                 scope,
                 limit,
                 include_superseded,
@@ -350,6 +352,7 @@ impl Db {
     ) -> CoreResult<Vec<SearchHit>> {
         self.run_search(
             &format!("title : ({})", build_match_query(title, true)?),
+            &[],
             scope,
             limit.clamp(1, MAX_SEARCH_LIMIT),
             false,
@@ -357,9 +360,13 @@ impl Db {
         .await
     }
 
+    /// With `terms`, the share of them that a row holds counts too, up to twice
+    /// the relevance: among rows that miss some words, one with a single rare
+    /// word would come before one that holds nearly all of them.
     async fn run_search(
         &self,
         match_query: &str,
+        terms: &[String],
         scope: MemoryScope,
         limit: i64,
         include_superseded: bool,
@@ -394,6 +401,23 @@ impl Db {
                    AND (m.superseded_by IS NOT NULL
                         OR julianday(e.expires_at) <= julianday('now'))))"
         };
+        let (coverage, share) = if terms.len() > 1 {
+            let each = vec![
+                "SELECT rowid AS id FROM search_index WHERE search_index MATCH ?";
+                terms.len()
+            ];
+            (
+                format!(
+                    "JOIN (SELECT id, COUNT(*) * 1.0 / {} AS share FROM ({}) GROUP BY id) held
+                       ON held.id = search_index.rowid",
+                    terms.len(),
+                    each.join(" UNION ALL ")
+                ),
+                "* (1.0 + held.share)",
+            )
+        } else {
+            (String::new(), "")
+        };
         let sql = format!(
             r"
             SELECT kind,
@@ -401,8 +425,8 @@ impl Db {
                    project_id,
                    title,
                    snippet(search_index, -1, '[', ']', '…', 12) AS snippet,
-                   bm25(search_index, 0.0, 0.0, 0.0, 4.0, 1.0, 2.0) AS rank
-            FROM search_index
+                   bm25(search_index, 0.0, 0.0, 0.0, 4.0, 1.0, 2.0) {share} AS rank
+            FROM search_index {coverage}
             WHERE search_index MATCH ?
               AND ({scope_clause})
               {hidden}
@@ -410,7 +434,13 @@ impl Db {
             LIMIT ?
             "
         );
-        let mut query = sqlx::query_as::<_, SearchHit>(sqlx::AssertSqlSafe(sql)).bind(match_query);
+        let mut query = sqlx::query_as::<_, SearchHit>(sqlx::AssertSqlSafe(sql));
+        if !coverage.is_empty() {
+            for term in terms {
+                query = query.bind(term);
+            }
+        }
+        query = query.bind(match_query);
         if let Some(project_id) = scope_bind {
             query = query.bind(project_id);
         }
