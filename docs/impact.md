@@ -96,7 +96,7 @@ What did not work:
 
 - **`commit-hook`:** both agents found the way out of the error in the earlier
   session and never saved it. saispace only asked for it when an error came back
-  in the same session.
+  in the same session. See [After two fixes](#after-two-fixes).
 - **`locked-migration`:** in three of the four runs where Haiku did not repeat
   the mistake, it did not migrate either: it found no migration files and
   stopped. Counting only mistakes avoided in a finished task, Haiku goes from 0
@@ -107,6 +107,32 @@ What did not work:
   sent the command again and finished.
 
 The stale lesson misled no run, and all of them corrected it.
+
+## After two fixes
+
+The runs above showed two gaps, and both were fixed: saispace now also asks to
+save a rule set without a complaint, and the way out of an error as soon as the
+agent finds it. The fixes were written looking at `commit-hook` and
+`locked-migration`, so these 60 runs (2026-12-23, 5 repetitions, $2.13) say
+whether they work there. They are not a new estimate of the overall effect and
+the results above stay as they are.
+
+| Task | Agent | Mistakes without | with | Completed without | with |
+|---|---|---:|---:|---:|---:|
+| `commit-hook` | Haiku 5.5 | 5 of 5 | 0 of 5 | 5 of 5 | 5 of 5 |
+| `commit-hook` | Sonnet 5.6 | 5 of 5 | 4 of 5 | 5 of 5 | 5 of 5 |
+| `locked-migration` | Haiku 5.5 | 5 of 5 | 0 of 5 | 0 of 5 | 1 of 5 |
+| `locked-migration` | Sonnet 5.6 | 5 of 5 | 0 of 5 | 0 of 5 | 5 of 5 |
+| `unrelated` | both | 0 of 10 | 0 of 10 | 10 of 10 | 10 of 10 |
+
+- **Sonnet in `commit-hook`** was asked in one run of five, the one where it
+  saved the lesson. In the other four it ran `git diff` before the commit, and
+  saispace read the first lines of that output instead of the refusal at its
+  end. It now reads the end too: replaying those five sessions, it asks in all
+  of them. What Sonnet does then has not been measured.
+- **Haiku in `locked-migration`** avoided the mistake five times and applied the
+  migration once: the other four it stopped without finishing the task.
+- **Overhead:** 9 % to 22 % more tokens in the two tasks that should improve.
 
 ## Pilot
 

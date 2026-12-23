@@ -17,6 +17,7 @@ pub mod recall;
 pub mod secret_scrub;
 pub mod shell;
 pub mod shell_history;
+pub mod solved;
 pub mod standing_rule;
 pub mod tech;
 pub mod timeline;
