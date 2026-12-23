@@ -313,7 +313,7 @@ Auto-generated from the newest `bench/history.jsonl` record; `sai check --fix` k
 | `holdout_other_asked` | 0.505 |
 | `index_bytes` | 1881.000 |
 | `index_tokens_est` | 471.000 |
-| `mcp_surface_tokens_est` | 816.000 |
+| `mcp_surface_tokens_est` | 1415.000 |
 | `recall_precision` | 1.000 |
 | `recall_recall` | 1.000 |
 | `search_mrr` | 1.000 |

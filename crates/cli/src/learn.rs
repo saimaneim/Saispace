@@ -7,7 +7,6 @@
 use crate::{CliError, CliResult};
 use chrono::{SecondsFormat, Utc};
 use clap::{Args, Subcommand};
-use saispace_core::promote::{code_regex, quotes};
 use saispace_core::{Db, MemoryKind, SaveMemoryInput, default_db_path};
 use serde::Deserialize;
 use serde_json::Value;
@@ -513,14 +512,7 @@ fn save(
     Ok(())
 }
 
-/// A comment that quotes the code it rejects fills the pattern in; any other
-/// leaves it to whoever finishes the draft.
 fn check_draft(number: u64, slug: &str, finding: &Finding) -> String {
-    let rejected = quotes("", &finding.body, &|_| false)
-        .rejected
-        .into_iter()
-        .next();
-    let pattern = rejected.map_or_else(|| "TODO".to_string(), |code| code_regex(&code));
     let files = Path::new(&finding.file)
         .extension()
         .and_then(|extension| extension.to_str())
@@ -529,10 +521,9 @@ fn check_draft(number: u64, slug: &str, finding: &Finding) -> String {
             |extension| format!("**/*.{extension}"),
         );
     format!(
-        "# draft from PR #{number}: describe the repeated pattern\nid = \"{slug}\"\ndescription = {}\nseverity = \"warn\"\nfiles = [{}]\n\n[check]\nkind = \"forbid\"\npattern = {}\n",
+        "# draft from PR #{number}: describe the repeated pattern\nid = \"{slug}\"\ndescription = {}\nseverity = \"warn\"\nfiles = [{}]\n\n[check]\nkind = \"forbid\"\npattern = \"TODO\"\n",
         toml::Value::from(finding.excerpt.as_str()),
         toml::Value::from(files),
-        toml::Value::from(pattern),
     )
 }
 

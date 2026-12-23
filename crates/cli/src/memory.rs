@@ -11,11 +11,36 @@ use saispace_core::models::{
     MemoryRelation, MemoryScope, Project, RecordActivityInput, SaveMemoryInput, SearchKind,
     UpdateMemoryInput, Visibility,
 };
+use saispace_core::recall::is_guard;
 use saispace_core::{Db, default_db_path, short_id};
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use uuid::Uuid;
+
+/// What a lesson forbids in every situation.
+#[derive(clap::Args, Default)]
+pub struct Forbidden {
+    #[arg(
+        help = "Shell command that this forbids in every situation, as typed (\"git add -A\"): it gets blocked. Repeatable",
+        long,
+        value_name = "COMMAND"
+    )]
+    never_run: Vec<String>,
+    #[arg(
+        help = "Files that this forbids editing, as a glob inside the project (\"migrations/*.sql\"). Repeatable",
+        long,
+        value_name = "GLOB"
+    )]
+    never_edit: Vec<String>,
+}
+
+impl Forbidden {
+    fn guards(&self, kind: MemoryKind) -> CliResult<Vec<String>> {
+        saispace_core::promote::guards_for(kind, &self.never_run, &self.never_edit)
+            .map_err(CliError::Usage)
+    }
+}
 
 #[derive(Subcommand)]
 pub enum MemoryCommand {
@@ -57,6 +82,8 @@ pub enum MemoryCommand {
             long = "file"
         )]
         files: Vec<String>,
+        #[command(flatten)]
+        forbidden: Forbidden,
     },
     #[command(about = "List recent project and global memories")]
     List {
@@ -107,6 +134,8 @@ pub enum MemoryCommand {
         triggers: Vec<String>,
         #[arg(help = "Remove every trigger", long, conflicts_with = "triggers")]
         no_triggers: bool,
+        #[command(flatten)]
+        forbidden: Forbidden,
         #[arg(
             help = "Expires at this date or after this delay (2026-12-01, 2026-12-01T10:00:00Z, 6h, 3d): temporary facts such as a spent quota",
             long
@@ -542,6 +571,7 @@ struct SaveRequest {
     triggers: Vec<String>,
     supersedes: Option<Uuid>,
     files: Vec<String>,
+    forbidden: Forbidden,
 }
 
 /// Rejects a supersede that would fail after the replacement's visibility is
@@ -584,11 +614,13 @@ async fn save(db: &Db, request: SaveRequest) -> CliResult<Uuid> {
         triggers,
         supersedes,
         files,
+        forbidden,
     } = request;
     // Validate before saving, so a bad trigger never leaves a half-saved memory.
     saispace_core::recall::normalize_triggers(&triggers).map_err(CliError::Usage)?;
     let kind = MemoryKind::parse(&kind)
         .ok_or_else(|| CliError::Usage(format!("unknown memory kind '{kind}'")))?;
+    let guards = forbidden.guards(kind)?;
     let content = if content == "-" {
         std::io::read_to_string(std::io::stdin())?
     } else {
@@ -656,14 +688,20 @@ async fn save(db: &Db, request: SaveRequest) -> CliResult<Uuid> {
         crate::out!("replaced {} (kept for audit)", short_id(old));
     }
     if !triggers.is_empty() {
-        let set = db.set_memory_triggers(saved.id, &triggers).await?;
+        let set = db.renew_triggers(saved.id, &triggers).await?;
         crate::out!("triggers: {}", set.join(" · "));
     }
-    if let Some(told) = db
-        .guard_saved_lesson(&saved, action == ActionKind::Create)
-        .await?
-    {
+    if let Some(told) = db.add_guards(&saved, &guards).await? {
         crate::out!("guard: {told}");
+    } else if action == ActionKind::Create
+        && guards.is_empty()
+        && triggers.iter().all(|trigger| !is_guard(trigger))
+        && matches!(kind, MemoryKind::Preference | MemoryKind::Bugfix)
+    {
+        crate::out!(
+            "guard: none. If this forbids a shell command or editing a file in every situation, block it: `sai memory edit {} --never-run '<command>'` or `--never-edit '<glob>'`.",
+            short_id(saved.id)
+        );
     }
     let linked: Vec<String> = db
         .memory_links(saved.id)
@@ -1143,6 +1181,13 @@ async fn edit(
                 set.join(" · ")
             }
         );
+    }
+    Ok(())
+}
+
+async fn add_guards(db: &Db, lesson: &Memory, guards: &[String]) -> CliResult<()> {
+    if let Some(told) = db.add_guards(lesson, guards).await? {
+        crate::out!("guard: {told}");
     }
     Ok(())
 }
@@ -1666,6 +1711,7 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
             personal,
             supersedes,
             files,
+            forbidden,
         } => {
             // Parse first so a bad date never leaves a half-saved memory.
             if let Some(raw) = &until {
@@ -1735,6 +1781,7 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
                     triggers,
                     supersedes,
                     files,
+                    forbidden,
                 },
             )
             .await?;
@@ -1763,6 +1810,7 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
             topic,
             triggers,
             no_triggers,
+            forbidden,
             until,
             no_until,
             personal,
@@ -1786,8 +1834,12 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
             if until.is_some() || no_until {
                 set_until(&db, id, until.as_deref()).await?;
             }
-            if expiry_only && (until.is_some() || no_until || personal || shared) {
-                return Ok(());
+            let lesson = db.get_memory(id).await?;
+            let guards = forbidden.guards(lesson.kind)?;
+            if expiry_only
+                && (until.is_some() || no_until || personal || shared || !guards.is_empty())
+            {
+                return add_guards(&db, &lesson, &guards).await;
             }
             // --no-triggers conflicts with --trigger, so it means an empty list.
             let triggers = (no_triggers || !triggers.is_empty()).then_some(triggers);
@@ -1801,6 +1853,7 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
                 triggers.as_deref(),
             )
             .await?;
+            add_guards(&db, &lesson, &guards).await?;
         }
         MemoryCommand::Search {
             query,

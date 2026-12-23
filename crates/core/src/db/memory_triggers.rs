@@ -2,20 +2,15 @@
 
 use crate::db::Db;
 use crate::db::memory::MEMORY_COLUMNS;
-use crate::edit_orders::{EditOrders, edit_orders};
 use crate::error::{CoreError, CoreResult};
-use crate::memory_render::excerpt;
-use crate::models::{Memory, MemoryContext, MemoryScope};
-use crate::paths::find_on_path;
-use crate::promote::{action_of, guards_of, stopped_fix};
+use crate::models::{Memory, MemoryContext, MemoryKind, MemoryScope};
 use crate::recall::{
     GuardAction, MAX_TRIGGERS, file_guard_fires, guard_fires, is_guard, normalize_triggers,
-    trigger_fires,
+    shared_guard, trigger_fires,
 };
 use crate::short_id;
 use chrono::Utc;
 use std::collections::HashSet;
-use std::path::Path;
 use uuid::Uuid;
 
 /// Lessons whose guard matches a command.
@@ -43,96 +38,60 @@ impl GuardedCall<'_> {
 }
 
 impl Db {
-    /// Right after a lesson is saved: guards the commands and the files that it rules
-    /// out, so that nobody has to ask for it, and says so to the agent. Only when it is
-    /// new: a guard that somebody removed does not come back with an edit.
-    /// `None` when there is nothing to say.
+    /// The triggers of a lesson saved again: `patterns` replace the ones it
+    /// had, and its guards stay unless `patterns` brings others.
     ///
     /// # Errors
     ///
-    /// Returns an error if the triggers cannot be read or written.
-    pub async fn guard_saved_lesson(
+    /// As [`Self::set_memory_triggers`].
+    pub async fn renew_triggers(
+        &self,
+        memory_id: Uuid,
+        patterns: &[String],
+    ) -> CoreResult<Vec<String>> {
+        let mut wanted = patterns.to_vec();
+        if !patterns.iter().any(|pattern| is_guard(pattern)) {
+            let stored = self.memory_triggers(memory_id).await?;
+            wanted.extend(stored.into_iter().filter(|trigger| is_guard(trigger)));
+        }
+        self.set_memory_triggers(memory_id, &wanted).await
+    }
+
+    /// Adds `guards` to a lesson and says so to the agent. `None` when it has
+    /// them all.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the triggers cannot be read or written, or if they
+    /// are too many.
+    pub async fn add_guards(
         &self,
         lesson: &Memory,
-        is_new: bool,
+        guards: &[String],
     ) -> CoreResult<Option<String>> {
-        let is_known = |program: &str| find_on_path(program).is_some();
         let mut triggers = self.memory_triggers(lesson.id).await?;
-        if triggers.iter().any(|trigger| is_guard(trigger)) {
-            return Ok(stopped_fix(lesson, &triggers, &is_known).map(|fix| {
-                format!(
-                    "The guard also matches `{}`, which this lesson recommends. Narrow its pattern.",
-                    excerpt(&fix, 60)
-                )
-            }));
-        }
-        let Some(action) = action_of(lesson.kind) else {
+        let known: Vec<String> = triggers.iter().map(|t| shared_guard(t)).collect();
+        let before = triggers.len();
+        triggers.extend(
+            guards
+                .iter()
+                .filter(|guard| !known.contains(&shared_guard(guard)))
+                .cloned(),
+        );
+        if triggers.len() == before {
             return Ok(None);
-        };
-        let edits = self.edits_ruled_out(lesson).await?;
-        let commands = guards_of(lesson, &is_known);
-        let files: Vec<String> = edits
-            .paths
-            .iter()
-            .map(|path| action.file_guard(path))
-            .collect();
+        }
+        self.set_memory_triggers(lesson.id, &triggers).await?;
         let id = short_id(lesson.id);
-        if commands.is_empty() && files.is_empty() {
-            return Ok((edits.unnamed && triggers.is_empty()).then(|| {
-                format!(
-                    "This lesson forbids editing files and names no path, so nothing holds it. Say which: `sai memory edit {id} --trigger '{}'`.",
-                    action.file_guard("<glob>")
-                )
-            }));
-        }
-        if !is_new || triggers.len() + commands.len() + files.len() > MAX_TRIGGERS {
-            return Ok(Some(if commands.is_empty() {
-                format!(
-                    "This lesson forbids editing {} and has no guard: the trigger `{}` puts one on.",
-                    edits.paths.join(", "),
-                    files.join("`, `")
-                )
-            } else {
-                format!(
-                    "This lesson rules out a shell command and has no guard. `sai lesson promote {id} --apply` puts one on."
-                )
-            }));
-        }
-        let mut ruled_out = Vec::new();
-        if !commands.is_empty() {
-            ruled_out.push("the command that this lesson rules out".to_string());
-        }
-        if !files.is_empty() {
-            ruled_out.push(format!("editing {}", edits.paths.join(", ")));
-        }
-        let ruled_out = ruled_out.join(" and ");
-        let told = if action == GuardAction::Stop {
+        Ok(Some(if lesson.kind == MemoryKind::Bugfix {
             format!(
-                "On: {ruled_out} is now blocked. Tell the user in one line. If that is wrong, `sai lesson promote {id} --undo`."
+                "On: what this lesson forbids now gives a warning. `sai lesson promote {id} --enforce` blocks it, `--undo` removes it."
             )
         } else {
             format!(
-                "On: {ruled_out} now gives a warning. `sai lesson promote {id} --enforce` blocks it, `--undo` removes it."
+                "On: what this lesson forbids is now blocked. Tell the user in one line. If that is wrong, `sai lesson promote {id} --undo`."
             )
-        };
-        triggers.extend(commands);
-        triggers.extend(files);
-        self.set_memory_triggers(lesson.id, &triggers).await?;
-        Ok(Some(told))
-    }
-
-    /// The files of its project that a lesson says not to edit. A global
-    /// lesson has no project to look them up in.
-    async fn edits_ruled_out(&self, lesson: &Memory) -> CoreResult<EditOrders> {
-        let Some(project_id) = lesson.project_id else {
-            return Ok(EditOrders::default());
-        };
-        let Some(project) = self.get_project(project_id).await? else {
-            return Ok(EditOrders::default());
-        };
-        let root = Path::new(&project.path);
-        let text = format!("{}\n{}", lesson.title, lesson.content);
-        Ok(edit_orders(&text, &|path| root.join(path).exists()))
+        }))
     }
 
     /// Replaces a memory's triggers. An empty list clears them. A different

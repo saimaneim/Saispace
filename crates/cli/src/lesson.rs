@@ -6,14 +6,9 @@
 
 use crate::{CliError, CliResult};
 use clap::{Args, Subcommand};
-use saispace_core::db::memory_anchors::files_in_text;
 use saispace_core::memory_render::excerpt;
 use saispace_core::models::Memory;
-use saispace_core::paths::find_on_path;
-use saispace_core::promote::{
-    GuardProposal, Quotes, Replay, Source, code_regex, is_command, propose_guard, quotes,
-    rejects_the_fix, replay, stops_the_fix,
-};
+use saispace_core::promote::{GuardProposal, Replay, Source, propose_guard, replay};
 use saispace_core::recall::{is_guard, lesson_text, shared_guard};
 use saispace_core::secret_scrub::scrub;
 use saispace_core::shell_history::{
@@ -27,12 +22,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 const EXAMPLES: usize = 3;
-const MAX_FILES: usize = 8;
 
 #[derive(Subcommand)]
 pub enum LessonCommand {
     #[command(
-        about = "Propose the guard or check that would hold a lesson, and what it would have caught; writes nothing without --apply"
+        about = "Propose the guard that would hold a lesson, or try your own guard or check, and what it would have caught; writes nothing without --apply"
     )]
     Promote(PromoteArgs),
 }
@@ -130,7 +124,7 @@ async fn promote(args: &PromoteArgs) -> CliResult<()> {
         )));
     }
     print_header(&lesson, &db_path);
-    match propose(&db, args, &lesson, &root).await? {
+    match propose(args, &lesson, &root).await? {
         Measure::Guard(guard, history) => {
             print_guard(&lesson, &guard, &history);
             if !args.apply {
@@ -213,7 +207,7 @@ enum Measure {
     MemoryOnly(String, Vec<String>),
 }
 
-async fn propose(db: &Db, args: &PromoteArgs, lesson: &Lesson, root: &Path) -> CliResult<Measure> {
+async fn propose(args: &PromoteArgs, lesson: &Lesson, root: &Path) -> CliResult<Measure> {
     if let Some(pattern) = &args.forbid {
         if args.files.is_empty() {
             return Err(CliError::Usage(
@@ -236,20 +230,9 @@ async fn propose(db: &Db, args: &PromoteArgs, lesson: &Lesson, root: &Path) -> C
         &error_triggers,
     )
     .await;
-    let programs = history.programs();
-    let is_known = |word: &str| programs.contains(word) || find_on_path(word).is_some();
-    let quotes = quotes(&lesson.memory.title, &lesson.memory.content, &is_known);
     if let Some(regex) = &args.guard {
         saispace_core::recall::normalize_trigger(&format!("cmd-warn:{regex}"))
             .map_err(CliError::Usage)?;
-        if let Some(fix) = stops_the_fix(regex, &quotes) {
-            crate::out!(
-                "{}",
-                crate::style::yellow(format!(
-                    "this pattern also matches what the lesson recommends: {fix}"
-                ))
-            );
-        }
         let guard = GuardProposal {
             replay: replay(regex, &history.calls),
             regex: regex.clone(),
@@ -257,61 +240,16 @@ async fn propose(db: &Db, args: &PromoteArgs, lesson: &Lesson, root: &Path) -> C
         };
         return Ok(Measure::Guard(guard, history));
     }
-    let globs = if args.files.is_empty() {
-        code_globs(db, lesson, root).await?
-    } else {
-        args.files.clone()
-    };
-    let is_command = |span: &str| is_command(span, &is_known, !globs.is_empty());
-    let code: Vec<String> = quotes
-        .rejected
-        .iter()
-        .filter(|span| !is_command(span))
-        .cloned()
-        .collect();
-    let guard = propose_guard(
-        &lesson.memory.content,
-        &quotes,
-        !error_triggers.is_empty(),
-        &is_command,
-        &history.calls,
-    );
-    match guard {
-        Ok(guard) => Ok(Measure::Guard(guard, history)),
-        Err(reason) => {
-            let measure = propose_check(lesson, root, &quotes, &code, globs)?;
-            Ok(measure.unwrap_or_else(|| {
+    Ok(
+        match propose_guard(&lesson.memory.content, &history.calls) {
+            Ok(guard) => Measure::Guard(guard, history),
+            Err(reason) => {
                 let failed = history.calls.into_iter();
                 let failed = failed.filter(|call| call.outcome == Outcome::HitTheError);
                 Measure::MemoryOnly(reason, failed.map(|call| call.command).collect())
-            }))
-        }
-    }
-}
-
-fn propose_check(
-    lesson: &Lesson,
-    root: &Path,
-    quotes: &Quotes,
-    code: &[String],
-    globs: Vec<String>,
-) -> CliResult<Option<Measure>> {
-    let Some(code) = code.first() else {
-        return Ok(None);
-    };
-    let memory_only = |reason| Ok(Some(Measure::MemoryOnly(reason, Vec::new())));
-    let pattern = code_regex(code);
-    if let Some(fix) = rejects_the_fix(&pattern, quotes) {
-        return memory_only(format!(
-            "a check on `{code}` would also reject what the lesson recommends: {fix}"
-        ));
-    }
-    if globs.is_empty() {
-        return memory_only(format!(
-            "it rejects `{code}`, but not in which files. Pass them: --files 'src/**/*.ts'"
-        ));
-    }
-    check(lesson, root, pattern, globs).map(Some)
+            }
+        },
+    )
 }
 
 /// A check is a file of the repository, with the lesson's text in it: it never
@@ -350,21 +288,6 @@ fn check(lesson: &Lesson, root: &Path, pattern: String, files: Vec<String>) -> C
     Ok(Measure::Check(Box::new(rule), report))
 }
 
-/// `**/*.ts` for every kind of file the lesson is anchored to or names.
-async fn code_globs(db: &Db, lesson: &Lesson, root: &Path) -> CliResult<Vec<String>> {
-    let mut files = files_in_text(root, &lesson.memory.content, MAX_FILES);
-    let anchors = db.memory_anchors(lesson.memory.id).await?;
-    files.extend(anchors.into_iter().map(|anchor| anchor.file_path));
-    let extensions: BTreeSet<&str> = files
-        .iter()
-        .filter_map(|file| Path::new(file).extension()?.to_str())
-        .collect();
-    Ok(extensions
-        .into_iter()
-        .map(|extension| format!("**/*.{extension}"))
-        .collect())
-}
-
 fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
@@ -398,8 +321,6 @@ fn print_guard(lesson: &Lesson, guard: &GuardProposal, history: &ShellHistory) {
     crate::out!(
         "source   {}",
         match guard.source {
-            Source::Lesson => "the command the lesson rejects",
-            Source::Named => "the command the lesson says went wrong",
             Source::FailedCommands => "what the commands that hit this error share",
             Source::Given => "given by hand",
         }

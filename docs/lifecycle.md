@@ -62,21 +62,15 @@ those fixes.
 
 ### From a lesson to a measure
 
-saispace does this at the save, and nobody has to ask for it. When a new
-`preference` rules out a shell command ("never run `git add -A`"), the command
-is blocked from then on. When it is a `bugfix`, which is the agent's own
-conclusion, the command only gives a warning. It reads the words of the lesson,
-without a model, and tells the agent, who tells you. The agent can also write
-the guard itself, with the trigger `cmd:<regex>` or `file:<glob>`.
+The agent decides it when it saves the lesson: `save_memory` asks it in every
+call which commands (`never_run`) and files (`never_edit`) the lesson forbids in
+every situation. In a `preference` they are blocked from then on. In a `bugfix`,
+which is the agent's own conclusion, they only give a warning. saispace does not
+look for orders in the words of the lesson: it only turns `git add -A` into a
+pattern that also stops `cd app && git add -A`. So it works in any language, and
+a rule with a condition ("never on the server") stays as text.
 
-The same goes for files. "Never edit `src/colors.css` by hand" guards that file
-when the project has it. A condition ("without asking"), a part of a file ("the
-version in package.json") or a global lesson guards nothing. When the lesson
-names no path ("never edit an applied migration"), the save asks the agent which
-files it means.
-
-It reads the command and not its conditions: "never run X on the server" stops X
-everywhere. A block is not a wall: the same command sent again goes through.
+A block is not a wall: the same command sent again goes through.
 When three sessions have done that with one guard, it only warns from then on,
 and the agent tells you. A guard that you remove does not come back when the
 lesson is edited.
@@ -85,34 +79,23 @@ For the other lessons, when the error comes back in a session that already read
 the lesson, saispace suggests `sai lesson promote <id>` to the agent once in that
 session. A measure put on with `--apply` only warns, and `--enforce` makes it
 stop the command or fail the check. You can run the same commands by hand. It
-proposes the strongest measure that fits:
+proposes a command guard from what the commands that hit the error have in
+common. When they share nothing, it says so and lists them.
 
-1. A command guard, from the command the lesson rejects ("use `pnpm`, not `npm
-   install`", "never StrictHostKeyChecking=no"), from what the commands that hit
-   its error have in common, or from the command it names while telling what
-   went wrong ("npm audit fix --omit=dev removes them"). That last one counts
-   only next to an error trigger, and when the fix is another way to run the
-   command or a past command proves it. Outside backticks a command needs a
-   flag to tell it from prose.
-2. A static check, when the lesson rejects a piece of code and names, or is
-   anchored to, a file of that kind.
-3. Memory only, with the reason.
-
-It tries the guard on the shell commands that Claude Code,
-Codex and OpenCode ran on this machine in the last 30 days and shows how many that hit the error
-it covers and which ones that worked it would also match. A check is tried on
-the current files. When the fix starts like the mistake (`pkill -f "[p]attern"`)
-the guard is narrowed to let it through. A guard is not proposed when it still
-matches what the lesson recommends, when more than one in five of its matches worked, or when it comes
-from the failed commands and explains less than half of them. A lesson without
-an error trigger is about commands that work, so its matches are listed for you
-to judge. A command that worked but printed the error counts for neither side: a
-step may have failed in the middle. The agents' files are only read, and at most
-256 MB of transcripts, the newest first.
+It tries the guard on the shell commands that Claude Code, Codex and OpenCode
+ran on this machine in the last 30 days and shows how many that hit the error it
+covers and which ones that worked it would also match. A guard is not proposed
+when more than one in five of its matches worked, or when it explains less than
+half of the failed commands. The agent can pass its own pattern, or a static
+check on code, which is tried on the current files. A command that worked but
+printed the error counts for neither side: a step may have failed in the middle.
+The agents' files are only read, and at most 256 MB of transcripts, the newest
+first.
 
 ```sh
 sai lesson promote 1a2b3c4d                      # the proposal; writes nothing
 sai lesson promote 1a2b3c4d --guard 'regex' --apply   # your own pattern
+sai lesson promote 1a2b3c4d --forbid 'regex' --files '**/*.ts' --apply  # a check on code
 sai lesson promote 1a2b3c4d --enforce            # from warning to stopping
 sai lesson promote 1a2b3c4d --undo               # remove the guard or check
 ```

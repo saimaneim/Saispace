@@ -17,6 +17,7 @@ const MISTAKE: &str = "git push --force origin feat/login";
 const MISTAKE_AGAIN: &str = "git push --force origin main";
 const FIXED: &str = "git push --force-with-lease origin main";
 const CORRECTION: &str = "No! That wiped my commit. Never --force, use --force-with-lease.";
+const FORBIDDEN: &str = "git push --force";
 const LESSON_TITLE: &str = "Push with --force-with-lease, never --force";
 const LESSON: &str = "What: use `git push --force-with-lease`, never `git push --force`.\n\
                       Why: a plain --force wiped a teammate's commit.";
@@ -189,6 +190,8 @@ fn play(demo: &mut Demo) -> CliResult<()> {
         LESSON_TITLE,
         "--content",
         LESSON,
+        "--never-run",
+        FORBIDDEN,
     ];
     let saved = demo.sai(&save, "")?;
     if !saved.contains("is now blocked") {

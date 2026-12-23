@@ -1634,6 +1634,30 @@
         "hidden": false
       },
       {
+        "id": "never_run",
+        "long": "never-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "never_edit",
+        "long": "never-edit",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
         "id": "until",
         "long": "until",
         "short": null,
@@ -2326,6 +2350,30 @@
       {
         "id": "files",
         "long": "file",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "never_run",
+        "long": "never-run",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "never_edit",
+        "long": "never-edit",
         "short": null,
         "aliases": [],
         "positional": false,

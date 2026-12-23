@@ -461,8 +461,8 @@ pub fn render_promotion(lesson: &Memory) -> String {
     let id = crate::short_id(lesson.id);
     format!(
         "saispace: the lesson \"{}\" [{id}] was shown in this session and its error came back. \
-         Run `sai lesson promote {id}` yourself: it proposes a guard or check and what it would have caught. \
-         If that is right, add --apply (it only warns); if it finds none, pass your own with --guard '<regex>'. \
+         Run `sai lesson promote {id}` yourself: it proposes a guard and what it would have caught. \
+         If that is right, add --apply (it only warns); if it finds none, pass your own with --guard '<regex>', or --forbid '<regex>' --files '<glob>' for code. \
          Tell the user in one line, and add --enforce to block it only if they ruled it out for good or agree.",
         excerpt(&lesson.title, 90)
     )

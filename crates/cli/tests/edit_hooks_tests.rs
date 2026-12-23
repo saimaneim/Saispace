@@ -313,42 +313,13 @@ fn a_subagent_gets_the_lesson_its_parent_already_read() {
 }
 
 #[test]
-fn a_lesson_that_forbids_editing_a_file_guards_it_at_the_save() {
+fn the_files_that_a_saved_lesson_forbids_editing_are_blocked() {
     let project = Project::new();
-    let save = |kind: &str, title: &str, content: &str| {
-        let args = [
-            "memory",
-            "save",
-            "--kind",
-            kind,
-            "--title",
-            title,
-            "--content",
-            content,
-        ];
-        project.sai(&args, "", "")
-    };
-    let told = save(
-        "preference",
-        "Applied migrations stay",
-        "Never edit migrations/001.sql: it already ran.",
-    );
-    assert!(
-        told.contains("editing migrations/001.sql is now blocked"),
-        "{told}"
-    );
+    let save = "memory save --kind preference --title Schema --content Applied";
+    let mut args: Vec<&str> = save.split(' ').collect();
+    args.extend(["--never-edit", "migrations/*.sql"]);
+    let told = project.sai(&args, "", "");
+    assert!(told.contains("is now blocked"), "{told}");
     let edit = json!({ "file_path": project.path("migrations/001.sql"), "old_string": "a", "new_string": "b" });
     assert!(project.denies("s1", "Edit", &edit));
-
-    let asked = save(
-        "preference",
-        "Generated code",
-        "Never edit generated files by hand.",
-    );
-    assert!(
-        asked.contains("--trigger 'file:<glob>'"),
-        "it asks which: {asked}"
-    );
-    let decision = save("decision", "Schema", "Never edit migrations/001.sql.");
-    assert!(!decision.contains("guard:"), "{decision}");
 }

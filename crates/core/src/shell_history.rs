@@ -43,18 +43,6 @@ pub struct ShellHistory {
     pub agents: Vec<&'static str>,
 }
 
-impl ShellHistory {
-    /// Every word that stands where a program does, in any command.
-    #[must_use]
-    pub fn programs(&self) -> HashSet<&str> {
-        self.calls
-            .iter()
-            .flat_map(|call| call.command.split(['\n', ';', '&', '|', '(']))
-            .filter_map(|step| step.split_whitespace().next())
-            .collect()
-    }
-}
-
 /// Where each agent keeps what it ran.
 #[derive(Debug, Clone, Default)]
 pub struct HistorySources {

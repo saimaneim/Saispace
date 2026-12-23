@@ -37,8 +37,12 @@ sai memory merge 90f0ad12 55b298f2 --title "…" --content -   # archive, never 
 sai memory tidy [--apply]       # merge look-alikes, archive surplus sessions, attach orphans
 sai memory purge <id> --yes     # irreversible, trace-free delete
 sai memory save --personal …    # personal note: never exported
+sai memory edit 90f0ad12 --never-run "git clean -fdx" --never-edit "migrations/*.sql"
 sai memory edit 90f0ad12 --trigger "would remove .env" --trigger 'cmd:\bgit\s+clean\s+-\w*x'
 ```
+
+`--never-run` takes a command as you type it and `--never-edit` a glob of files,
+and both write the trigger for you.
 
 A trigger brings a lesson back on its own: error text recalls it after the
 tool fails, `env:<host>` loads it in that host, and `cmd:<regex>` stops a

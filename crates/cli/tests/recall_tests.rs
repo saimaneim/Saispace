@@ -1096,8 +1096,6 @@ fn a_lesson_whose_error_comes_back_becomes_a_guard_that_stops_it() {
         "What: never use `git push --force`.\nLearned: use `git push --force-with-lease` on your own branch.",
         &["--trigger", "protected branch hook declined"],
     );
-    // Its own words already gave it a guard: this is the way without one.
-    sb.ok(&["lesson", "promote", &id, "--undo"], &[]);
     let fails = || sb.hook(&failure("s1", &cwd, mistake, REJECTED));
 
     assert!(
@@ -1167,12 +1165,17 @@ fn a_lesson_whose_error_comes_back_becomes_a_guard_that_stops_it() {
 
 /// The user rules a command out once, in the chat. Nobody types anything else.
 #[test]
-fn saving_a_rule_against_a_command_blocks_it() {
+fn what_a_saved_lesson_forbids_is_blocked() {
     let sb = Sandbox::new("own-guard");
-    let save = |kind: &str, title: &str, content: &str| {
+    let save = |kind: &str, title: &str, extra: &[&str]| {
         let args = ["memory", "save", "--kind", kind, "--topic", title];
-        let text = ["--title", title, "--content", content];
-        let saved = sb.ok(&[&args[..], &text[..]].concat(), &[]);
+        let text = [
+            "--title",
+            title,
+            "--content",
+            "\u{4e0d}\u{8981}\u{8fd9}\u{6837}",
+        ];
+        let saved = sb.ok(&[&args[..], &text[..], extra].concat(), &[]);
         let id = saved
             .split_whitespace()
             .next()
@@ -1180,8 +1183,8 @@ fn saving_a_rule_against_a_command_blocks_it() {
             .to_string();
         (id, saved)
     };
-    let rule = "Use `git push --force-with-lease`, never `git push --force`.";
-    let (id, saved) = save("preference", "force", rule);
+    let force = ["--never-run", "git push --force"];
+    let (id, saved) = save("preference", "force", &force);
     assert!(saved.contains("is now blocked"), "{saved}");
     assert!(denies(&sb, "s1", "git push --force origin main"));
     assert!(!denies(
@@ -1190,24 +1193,29 @@ fn saving_a_rule_against_a_command_blocks_it() {
         "git push --force-with-lease origin main"
     ));
 
-    sb.ok(&["lesson", "promote", &id, "--undo"], &[]);
-    let (_, edited) = save("preference", "force", rule);
-    assert!(edited.contains("sai lesson promote"), "{edited}");
+    save("preference", "force", &["--trigger", "protected branch"]);
     assert!(
-        !denies(&sb, "s2", "git push --force origin main"),
-        "a guard somebody removed does not come back with an edit"
+        denies(&sb, "s2", "git push --force origin main"),
+        "saving it again with another trigger keeps the guard"
     );
+    sb.ok(&["lesson", "promote", &id, "--undo"], &[]);
+    let (_, edited) = save("preference", "force", &[]);
+    assert!(!edited.contains("guard:"), "{edited}");
+    assert!(!denies(&sb, "s3", "git push --force origin main"));
 
-    let (_, own) = save("bugfix", "clean", "Never `git clean -fdx`: it wiped .env.");
+    let (_, own) = save("bugfix", "clean", &["--never-run", "git clean -fdx"]);
     assert!(own.contains("gives a warning"), "{own}");
-    assert!(!denies(&sb, "s3", "git clean -fdx"));
+    assert!(!denies(&sb, "s4", "git clean -fdx"));
 
-    let (_, other) = save(
-        "preference",
-        "language",
-        "Answer in Spanish, never in English.",
+    let (late, asked) = save("preference", "amend", &[]);
+    assert!(asked.contains("--never-run"), "it asks: {asked}");
+    sb.ok(
+        &["memory", "edit", &late, "--never-run", "git commit --amend"],
+        &[],
     );
-    assert!(!other.contains("guard:"), "{other}");
+    assert!(denies(&sb, "s5", "git commit --amend"));
+    let (_, decision) = save("decision", "schema", &[]);
+    assert!(!decision.contains("guard:"), "{decision}");
 }
 
 #[test]
@@ -1256,12 +1264,16 @@ fn a_lesson_about_code_becomes_a_check_that_warns_and_then_fails() {
         .project()
         .join(format!(".agents/checks/lesson-{id}.toml"));
 
-    let plan = sb.ok(&["lesson", "promote", &id], &[]);
+    let forbid = ["--forbid", r"console\.log\(", "--files", "**/*.ts"];
+    let plan = sb.ok(&[&["lesson", "promote", &id], &forbid[..]].concat(), &[]);
     assert!(plan.contains("static check"), "{plan}");
     assert!(plan.contains("matches  1 lines in 1 files"), "{plan}");
     assert!(!rule.exists(), "a proposal writes nothing");
 
-    sb.ok(&["lesson", "promote", &id, "--apply"], &[]);
+    sb.ok(
+        &[&["lesson", "promote", &id, "--apply"], &forbid[..]].concat(),
+        &[],
+    );
     let warned = sb.sai(&["check"], None, &[]);
     assert!(warned.status.success(), "it starts as a warning");
     assert!(String::from_utf8_lossy(&warned.stdout).contains("src/a.ts:1"));
@@ -1286,20 +1298,18 @@ fn a_check_is_never_written_in_the_repository_of_another_project() {
     fs::create_dir_all(other.join(".git")).expect("mkdir other");
     fs::write(other.join(".git/HEAD"), "ref: refs/heads/main\n").expect("git head");
     let forbid = ["--forbid", "console", "--files", "**/*.ts"];
-    for pattern in [&forbid[..], &["--files", "**/*.ts"]] {
-        let promoted = Command::new(env!("CARGO_BIN_EXE_sai"))
-            .args(["lesson", "promote", &id, "--apply"])
-            .args(pattern)
-            .current_dir(&other)
-            .env("SAISPACE_DB_PATH", sb.root.join("data/saispace.db"))
-            .env("HOME", sb.root.join("home"))
-            .output()
-            .expect("run sai");
-        let error = String::from_utf8_lossy(&promoted.stderr);
-        assert!(!promoted.status.success(), "{pattern:?}");
-        assert!(error.contains("belongs to proj"), "{error}");
-        assert!(!other.join(".agents").exists(), "{pattern:?}");
-    }
+    let promoted = Command::new(env!("CARGO_BIN_EXE_sai"))
+        .args(["lesson", "promote", &id, "--apply"])
+        .args(forbid)
+        .current_dir(&other)
+        .env("SAISPACE_DB_PATH", sb.root.join("data/saispace.db"))
+        .env("HOME", sb.root.join("home"))
+        .output()
+        .expect("run sai");
+    let error = String::from_utf8_lossy(&promoted.stderr);
+    assert!(!promoted.status.success());
+    assert!(error.contains("belongs to proj"), "{error}");
+    assert!(!other.join(".agents").exists());
 }
 
 #[test]

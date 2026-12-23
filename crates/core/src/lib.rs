@@ -4,7 +4,6 @@ pub mod code;
 pub mod correction_model;
 pub mod db;
 pub mod doctor;
-pub mod edit_orders;
 pub mod error;
 pub mod git_history;
 pub mod glossary;
