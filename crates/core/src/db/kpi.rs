@@ -943,13 +943,6 @@ impl Db {
     /// # Errors
     ///
     /// Returns an error if the history query fails.
-    pub async fn kpi_history(&self, scope: &str, days: i64) -> CoreResult<KpiHistory> {
-        self.kpi_history_at(scope, days, Utc::now()).await
-    }
-
-    /// # Errors
-    ///
-    /// Returns an error if the history query fails.
     pub async fn kpi_history_at(
         &self,
         scope: &str,

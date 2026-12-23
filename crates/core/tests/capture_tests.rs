@@ -108,21 +108,10 @@ async fn conventional_commits_become_anchored_memories_once() {
 }
 
 #[tokio::test]
-async fn a_failing_rule_is_counted_and_explained_by_its_memory() {
+async fn a_failing_rule_is_explained_by_its_memory() {
     let dir = tempfile::tempdir().expect("tempdir");
     let root = repo();
     let db = Db::open(&dir.path().join("s.db")).await.expect("db");
-    db.record_check_failures(&[("no-unwrap".to_string(), "src/a.rs".to_string())])
-        .await
-        .expect("record");
-    db.record_check_failures(&[("no-unwrap".to_string(), "src/a.rs".to_string())])
-        .await
-        .expect("record");
-
-    let frequent = db.frequent_check_failures(5).await.expect("list");
-    assert_eq!(frequent.len(), 1);
-    assert_eq!(frequent[0].failures, 2);
-
     assert!(
         db.memory_for_file(root.path(), "src/a.rs")
             .await

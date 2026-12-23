@@ -1279,97 +1279,6 @@ impl Db {
         Ok((removed, parsed_symbols, stored_files, vanished))
     }
 
-    /// Replaces one file's symbols, marking missing ones as removed instead of
-    /// deleting them, and drops its parse metadata.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the transaction fails.
-    pub async fn index_symbols(
-        &self,
-        repo_root: &str,
-        file_path: &str,
-        lang: Lang,
-        commit: Option<&str>,
-        symbols: &[ParsedSymbol],
-    ) -> CoreResult<usize> {
-        let now = Utc::now().to_rfc3339();
-        let mut tx = self.pool().begin().await?;
-        let existing: Vec<(i64, String, String)> = sqlx::query_as(
-            "SELECT id, qualified_name, kind FROM symbols
-                 WHERE repo_root = ?1 AND file_path = ?2",
-        )
-        .bind(repo_root)
-        .bind(file_path)
-        .fetch_all(&mut *tx)
-        .await?;
-        let fresh: BTreeSet<(&str, &str)> = symbols
-            .iter()
-            .map(|symbol| (symbol.qualified_name.as_str(), symbol.kind.as_str()))
-            .collect();
-
-        for symbol in symbols {
-            sqlx::query(
-                "INSERT INTO symbols
-                 (repo_root, file_path, lang, kind, qualified_name, start_byte, end_byte,
-                  start_line, end_line, content_hash, signature_hash, body_hash,
-                  last_seen_commit, removed_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, NULL)
-                 ON CONFLICT(repo_root, file_path, qualified_name, kind) DO UPDATE SET
-                   lang = excluded.lang,
-                   start_byte = excluded.start_byte,
-                   end_byte = excluded.end_byte,
-                   start_line = excluded.start_line,
-                   end_line = excluded.end_line,
-                   content_hash = excluded.content_hash,
-                   signature_hash = excluded.signature_hash,
-                   body_hash = excluded.body_hash,
-                   last_seen_commit = excluded.last_seen_commit,
-                   removed_at = NULL",
-            )
-            .bind(repo_root)
-            .bind(file_path)
-            .bind(lang.as_str())
-            .bind(&symbol.kind)
-            .bind(&symbol.qualified_name)
-            .bind(symbol.start_byte)
-            .bind(symbol.end_byte)
-            .bind(symbol.start_line)
-            .bind(symbol.end_line)
-            .bind(&symbol.content_hash)
-            .bind(&symbol.signature_hash)
-            .bind(&symbol.body_hash)
-            .bind(commit)
-            .execute(&mut *tx)
-            .await?;
-        }
-
-        let mut removed = 0;
-        for (id, qualified_name, kind) in existing {
-            if fresh.contains(&(qualified_name.as_str(), kind.as_str())) {
-                continue;
-            }
-            let updated = sqlx::query(
-                "UPDATE symbols SET removed_at = COALESCE(removed_at, ?1), last_seen_commit = ?2
-                 WHERE id = ?3 AND removed_at IS NULL",
-            )
-            .bind(&now)
-            .bind(commit)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-            removed += usize::try_from(updated.rows_affected()).unwrap_or(0);
-        }
-        // This path has no blob hash, so the next index must reparse the file.
-        sqlx::query("DELETE FROM symbol_parse_meta WHERE repo_root = ?1 AND file_path = ?2")
-            .bind(repo_root)
-            .bind(file_path)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(removed)
-    }
-
     /// Marks every live symbol of a file as removed.
     ///
     /// # Errors
@@ -2120,23 +2029,6 @@ impl Db {
         .execute(self.pool())
         .await?;
         Ok(written.rows_affected() > 0)
-    }
-
-    /// Line span of a live indexed symbol. History lookups need the range so
-    /// they can report the commit that touched the symbol, not just its file.
-    /// A removed symbol has no span: its old lines hold other code now.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the row cannot be read.
-    pub async fn symbol_span(&self, symbol_id: i64) -> CoreResult<Option<(i64, i64)>> {
-        let span: Option<(i64, i64)> = sqlx::query_as(
-            "SELECT start_line, end_line FROM symbols WHERE id = ?1 AND removed_at IS NULL",
-        )
-        .bind(symbol_id)
-        .fetch_optional(self.pool())
-        .await?;
-        Ok(span.filter(|(start, end)| *start >= 1 && end >= start))
     }
 
     /// Line span of a live indexed symbol, only when the index still

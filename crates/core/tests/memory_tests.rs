@@ -140,12 +140,6 @@ async fn validation_unknown_project_and_import_timestamps() {
         .expect("project");
     // create_project links orphan memories saved under its name.
     assert_eq!(
-        db.link_memories_by_name(project.id, "rome_store")
-            .await
-            .expect("link"),
-        0
-    );
-    assert_eq!(
         db.get_memory(imported.id).await.expect("get").project_id,
         Some(project.id)
     );

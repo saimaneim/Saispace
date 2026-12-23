@@ -1,48 +1,11 @@
-//! Traces of failing `.agents/checks` rules: enough to see a rule that keeps
-//! firing, deduplicated per file, and to surface the memory that explains it.
+//! The memories that explain a file or a symbol, for a failing rule and for
+//! `sai code`.
 
 use crate::db::Db;
 use crate::error::CoreResult;
-use chrono::Utc;
 use uuid::Uuid;
 
-/// One recorded failure row.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct CheckFailure {
-    pub check_id: String,
-    pub file_path: String,
-    pub failures: i64,
-    pub last_seen: String,
-}
-
 impl Db {
-    /// Counts the findings by rule and file. Repeat runs add up, so a rule
-    /// that keeps failing stands out without storing every occurrence.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the counts cannot be stored.
-    pub async fn record_check_failures(&self, findings: &[(String, String)]) -> CoreResult<()> {
-        let now = Utc::now();
-        let mut tx = self.pool.begin().await?;
-        for (check_id, file_path) in findings {
-            sqlx::query(
-                "INSERT INTO check_failures (check_id, file_path, failures, first_seen, last_seen)
-                 VALUES (?1, ?2, 1, ?3, ?3)
-                 ON CONFLICT(check_id, file_path) DO UPDATE SET
-                   failures = check_failures.failures + 1,
-                   last_seen = excluded.last_seen",
-            )
-            .bind(check_id)
-            .bind(file_path)
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
-        }
-        tx.commit().await?;
-        Ok(())
-    }
-
     /// Active memories about a symbol: the ones anchored to its file first,
     /// then the ones that name it. A short plain word (`run`) is too common
     /// to search by name.
@@ -188,29 +151,5 @@ impl Db {
             }
         }
         Ok(orphaned.or(backfill))
-    }
-
-    /// The rules that fail most often, newest first.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the counts cannot be read.
-    pub async fn frequent_check_failures(&self, limit: i64) -> CoreResult<Vec<CheckFailure>> {
-        let rows: Vec<(String, String, i64, String)> = sqlx::query_as(
-            "SELECT check_id, file_path, failures, last_seen FROM check_failures
-             ORDER BY failures DESC, last_seen DESC LIMIT ?1",
-        )
-        .bind(limit)
-        .fetch_all(self.pool())
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(check_id, file_path, failures, last_seen)| CheckFailure {
-                check_id,
-                file_path,
-                failures,
-                last_seen,
-            })
-            .collect())
     }
 }

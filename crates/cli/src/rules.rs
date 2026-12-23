@@ -133,30 +133,6 @@ fn print_findings(findings: &[Finding]) {
     }
 }
 
-/// Counts the findings, also when the output is JSON. Never fails the check.
-fn record_failures(findings: &[Finding]) {
-    if findings.is_empty() {
-        return;
-    }
-    let pairs: Vec<(String, String)> = findings
-        .iter()
-        .map(|f| (f.rule.clone(), f.path.clone()))
-        .collect();
-    let Ok(path) = saispace_core::default_db_path() else {
-        return;
-    };
-    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    else {
-        return;
-    };
-    let Ok(db) = runtime.block_on(saispace_core::Db::open(&path)) else {
-        return;
-    };
-    let _ = runtime.block_on(db.record_check_failures(&pairs));
-}
-
 /// Shows the memory anchored to each failing file, so a rule carries its
 /// reason. Never fails the check: a missing or broken database just means no
 /// context.
@@ -285,7 +261,6 @@ pub fn check(args: &CheckArgs) -> CliResult<ExitCode> {
         || crate::link::failed(&link_findings, args.strict)
         || (args.strict && report.warnings() > 0);
 
-    record_failures(&report.findings);
     if args.json {
         let mut value = serde_json::to_value(&report)?;
         if let serde_json::Value::Object(map) = &mut value {

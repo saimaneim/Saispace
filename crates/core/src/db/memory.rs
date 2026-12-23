@@ -908,20 +908,6 @@ impl Db {
         }
         Ok(())
     }
-
-    /// # Errors
-    ///
-    /// Returns an error if the memories cannot be updated.
-    pub async fn link_memories_by_name(&self, project_id: Uuid, name: &str) -> CoreResult<u64> {
-        let result = sqlx::query(
-            "UPDATE OR IGNORE memories SET project_id = ?1 WHERE project_id IS NULL AND project_name = ?2",
-        )
-        .bind(project_id)
-        .bind(name)
-        .execute(&self.pool)
-        .await?;
-        Ok(result.rows_affected())
-    }
 }
 
 #[cfg(test)]

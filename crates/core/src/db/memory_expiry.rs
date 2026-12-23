@@ -95,20 +95,6 @@ impl Db {
         Ok(row.map(|(at,)| at))
     }
 
-    /// Ids of memories already past their expiry at `now`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the query fails.
-    pub async fn expired_memory_ids(&self, now: DateTime<Utc>) -> CoreResult<Vec<Uuid>> {
-        let rows: Vec<(Uuid,)> =
-            sqlx::query_as("SELECT memory_id FROM memory_expiry WHERE expires_at <= ?1")
-                .bind(now)
-                .fetch_all(&self.pool)
-                .await?;
-        Ok(rows.into_iter().map(|(id,)| id).collect())
-    }
-
     /// Drops expired memories from a session-start context and moves the
     /// still-valid temporary ones into their own section, so each shows once.
     ///
