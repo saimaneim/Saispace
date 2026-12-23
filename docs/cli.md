@@ -57,6 +57,10 @@ because it comes from whoever can push to the repository. To let it stop
 commands on this machine, set it again with
 `sai memory edit <id> --trigger 'cmd:<regex>'`; the choice is not shared.
 
+`file:<glob>` stops changes to the files that match and exist, relative to the
+project: `file:migrations/*.sql`, `file:bun.lock` (at any depth) or `file:vendor`
+(all it holds). `file-warn:<glob>` only warns.
+
 Saving again with the same `--topic` updates the memory instead of creating a
 duplicate. Mentioning another memory's id or `topic_key` in the content creates
 a link, and only the latest 3 session summaries per project remain active.

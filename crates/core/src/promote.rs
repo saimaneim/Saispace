@@ -466,16 +466,24 @@ pub fn is_command(span: &str, is_known: &dyn Fn(&str) -> bool, about_code: bool)
         && ((!many && is_option(program)) || (is_program(program) && is_known(program)))
 }
 
+/// What a guard does when the lesson itself is all there is to go by.
+#[must_use]
+pub const fn action_of(kind: MemoryKind) -> Option<GuardAction> {
+    match kind {
+        // The user's word: the call does not run.
+        MemoryKind::Preference => Some(GuardAction::Stop),
+        // The agent's conclusion: it may be wrong, so it only warns.
+        MemoryKind::Bugfix => Some(GuardAction::Warn),
+        _ => None,
+    }
+}
+
 /// A guard for each command that the lesson itself rules out. It reads only
 /// the lesson: its words come from the user or from the agent's own mistake.
 #[must_use]
 pub fn guards_of(lesson: &Memory, is_known: &dyn Fn(&str) -> bool) -> Vec<String> {
-    let action = match lesson.kind {
-        // The user's word: the command does not run.
-        MemoryKind::Preference => GuardAction::Stop,
-        // The agent's conclusion: it may be wrong, so it only warns.
-        MemoryKind::Bugfix => GuardAction::Warn,
-        _ => return Vec::new(),
+    let Some(action) = action_of(lesson.kind) else {
+        return Vec::new();
     };
     let quotes = quotes(&lesson.title, &lesson.content, is_known);
     let mut guards: Vec<String> = quotes

@@ -877,9 +877,8 @@ fn denies(sb: &Sandbox, session: &str, command: &str) -> bool {
     .contains("deny")
 }
 
-/// Each agent's own payload before and after a shell command. The denials were
-/// checked against the real CLIs, but Cursor's and Antigravity's, which follow
-/// their documentation.
+/// Each agent's own payload before and after a shell command, as its real CLI
+/// sends it.
 fn agent_payloads(agent: &str, cwd: &str, command: &str) -> (serde_json::Value, serde_json::Value) {
     match agent {
         "gemini" => {

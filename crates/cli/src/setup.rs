@@ -32,12 +32,39 @@ const CLAUDE_HOOKS: &[(&str, &str)] = &[
         "Stop",
         "sai drift check --changed 1>&2 || true; sai memory nudge 2>/dev/null || true",
     ),
-    // A shell command matching a lesson's `cmd:` guard is stopped before it runs.
+    // A call matching a lesson's `cmd:` or `file:` guard is stopped before it runs.
     ("PreToolUse", "sai memory nudge 2>/dev/null || true"),
     // A lesson whose trigger matches a tool's error comes back right away.
     ("PostToolUse", "sai memory nudge 2>/dev/null || true"),
     ("PostToolUseFailure", "sai memory nudge 2>/dev/null || true"),
 ];
+
+/// The calls a guard reads: shell commands and changes to files. The hook does
+/// not start for any other tool. After it, what earlier versions installed.
+const CLAUDE_GUARDED: (&str, &str) = ("Bash|Edit|Write|MultiEdit|NotebookEdit", "Bash");
+const CODEX_GUARDED: (&str, &str) = ("Bash|apply_patch", "Bash");
+const GEMINI_GUARDED: (&str, &str) = ("run_shell_command|replace|write_file", "run_shell_command");
+const QWEN_GUARDED: (&str, &str) = ("run_shell_command|edit|write_file", "run_shell_command");
+const ANTIGRAVITY_GUARDED: (&str, &str) = ("run_command|edit_file|write_file", "run_command");
+/// `beforeShellExecution` already reads the shell.
+const CURSOR_GUARDED: &str = "Write|Delete";
+
+/// Widens the matcher of the group that only runs `command` and that `sai`
+/// wrote. One that somebody edited stays as it is.
+fn widen_matcher(groups: &mut [Value], command: &str, (now, before): (&str, &str)) -> bool {
+    let mut widened = false;
+    for group in groups {
+        let only_ours = group
+            .get("hooks")
+            .and_then(Value::as_array)
+            .is_some_and(|hooks| hooks.len() == 1 && runs_command(&hooks[0], command));
+        if only_ours && group.get("matcher").and_then(Value::as_str) == Some(before) {
+            group["matcher"] = Value::from(now);
+            widened = true;
+        }
+    }
+    widened
+}
 
 /// Cursor's events, in its own camelCase. `beforeSubmitPrompt` is left out on
 /// purpose: its output can only block the prompt, so a reminder could not
@@ -48,6 +75,7 @@ const CURSOR_HOOKS: &[(&str, &str)] = &[
         "beforeShellExecution",
         "sai memory nudge 2>/dev/null || true",
     ),
+    ("preToolUse", "sai memory nudge 2>/dev/null || true"),
     ("postToolUse", "sai memory nudge 2>/dev/null || true"),
     ("postToolUseFailure", "sai memory nudge 2>/dev/null || true"),
     (
@@ -91,7 +119,9 @@ const ANTIGRAVITY_HOOKS: &[(&str, &str)] = &[
 fn antigravity_handler(event: &str, command: &str) -> Value {
     let handler = serde_json::json!({ "type": "command", "command": command });
     match event {
-        "PreToolUse" => serde_json::json!({ "matcher": "run_command", "hooks": [handler] }),
+        "PreToolUse" => {
+            serde_json::json!({ "matcher": ANTIGRAVITY_GUARDED.0, "hooks": [handler] })
+        }
         "PostToolUse" => serde_json::json!({ "matcher": "", "hooks": [handler] }),
         _ => handler,
     }
@@ -634,11 +664,12 @@ pub(crate) fn plan_install_claude(config: &Path) -> CliResult<Vec<Step>> {
                     "command": command,
                 }]
             });
-            // Guards only read shell commands: no process for other tools.
             if event == "PreToolUse" {
-                group["matcher"] = Value::String("Bash".to_string());
+                group["matcher"] = Value::from(CLAUDE_GUARDED.0);
             }
             groups.push(group);
+            added.push(event);
+        } else if event == "PreToolUse" && widen_matcher(groups, command, CLAUDE_GUARDED) {
             added.push(event);
         }
     }
@@ -814,7 +845,11 @@ pub fn plan_install_cursor(config: &Path) -> CliResult<Vec<Step>> {
                 added.push(event);
             }
         } else {
-            entries.push(serde_json::json!({ "command": pinned }));
+            let mut entry = serde_json::json!({ "command": pinned });
+            if event == "preToolUse" {
+                entry["matcher"] = Value::from(CURSOR_GUARDED);
+            }
+            entries.push(entry);
             added.push(event);
         }
         // Keep a single entry per hook. An older installer run after this one
@@ -911,11 +946,11 @@ pub fn plan_uninstall_cursor(config: &Path) -> CliResult<Vec<Step>> {
 /// Idempotently merges grouped hooks (Claude's shape) into an agent's JSON
 /// file. `hooks` carries each event and the exact command to install, `stale`
 /// those an older version installed and the agent no longer reads.
-/// `shell_tool` is the name the agent gives to its shell.
+/// `guarded` names the tools whose calls a guard reads, now and before.
 fn plan_install_grouped(
     path: &Path,
     hooks: &[(&str, String)],
-    shell_tool: &str,
+    guarded: (&str, &str),
     stale: &[(&str, String)],
 ) -> CliResult<Vec<Step>> {
     let mut root = read_settings_object(path)?;
@@ -958,11 +993,14 @@ fn plan_install_grouped(
                     "command": command,
                 }]
             });
-            // Guards only read shell commands: no process for other tools.
             if matches!(*event, "PreToolUse" | "BeforeTool") {
-                group["matcher"] = Value::from(shell_tool);
+                group["matcher"] = Value::from(guarded.0);
             }
             groups.push(group);
+            added.push((*event).to_string());
+        } else if matches!(*event, "PreToolUse" | "BeforeTool")
+            && widen_matcher(groups, command, guarded)
+        {
             added.push((*event).to_string());
         }
     }
@@ -1082,7 +1120,7 @@ pub fn plan_install_gemini(config: &Path) -> CliResult<Vec<Step>> {
     plan_install_grouped(
         &config.join("settings.json"),
         &as_installed(GEMINI_HOOKS, Some("gemini")),
-        "run_shell_command",
+        GEMINI_GUARDED,
         &outdated(GEMINI_HOOKS, Some("gemini")),
     )
 }
@@ -1112,7 +1150,7 @@ pub fn plan_install_qwen(config: &Path) -> CliResult<Vec<Step>> {
     plan_install_grouped(
         &config.join("settings.json"),
         &as_installed(QWEN_HOOKS, None),
-        "run_shell_command",
+        QWEN_GUARDED,
         &stale_qwen_hooks(),
     )
 }
@@ -1141,7 +1179,7 @@ pub fn plan_install_codex(config: &Path) -> CliResult<Vec<Step>> {
     plan_install_grouped(
         &config.join("hooks.json"),
         &hooks,
-        "Bash",
+        CODEX_GUARDED,
         &outdated(CLAUDE_HOOKS, None),
     )
 }
@@ -1202,6 +1240,8 @@ pub fn plan_install_antigravity(config: &Path) -> CliResult<Vec<Step>> {
             .any(|handler| runs_command(handler, &command))
         {
             handlers.push(antigravity_handler(event, &command));
+            added.push(event);
+        } else if event == "PreToolUse" && widen_matcher(handlers, &command, ANTIGRAVITY_GUARDED) {
             added.push(event);
         }
     }
@@ -1595,6 +1635,31 @@ mod tests {
     }
 
     #[test]
+    fn a_guard_installed_only_for_the_shell_also_reads_edits_after_setup() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let path = tmp.path().join("settings.json");
+        let group = |matcher: &str, command: &str| serde_json::json!({ "matcher": matcher, "hooks": [{ "type": "command", "command": command }] });
+        let nudge = "sai memory nudge 2>/dev/null || true";
+        for (before, after) in [
+            ("Bash", super::CLAUDE_GUARDED.0),
+            ("Bash|Task", "Bash|Task"),
+        ] {
+            let settings = serde_json::json!({
+                "hooks": { "PreToolUse": [group("Bash", "lint.sh"), group(before, nudge)] }
+            });
+            std::fs::write(&path, settings.to_string()).expect("write");
+            install_claude(tmp.path()).expect("install");
+            let text = std::fs::read_to_string(&path).expect("read");
+            let installed: Value = serde_json::from_str(&text).expect("json");
+            let groups = &installed["hooks"]["PreToolUse"];
+            assert_eq!(groups[0]["matcher"], "Bash", "not ours");
+            assert_eq!(groups[1]["matcher"], after);
+            assert_eq!(groups.as_array().map(Vec::len), Some(2));
+            assert!(!install_claude(tmp.path()).expect("again"));
+        }
+    }
+
+    #[test]
     fn cursor_install_merges_entries_backs_up_once_and_uninstalls() {
         let dir = tempfile::tempdir().expect("tempdir");
         let config = dir.path();
@@ -1828,7 +1893,7 @@ mod tests {
         );
         assert_eq!(
             installed["hooks"]["BeforeTool"][0]["matcher"],
-            "run_shell_command"
+            super::GEMINI_GUARDED.0
         );
         assert!(
             super::plan_install_gemini(config)
@@ -1867,7 +1932,7 @@ mod tests {
             let groups = hooks[event].as_array().expect(event);
             assert_eq!(groups.len(), 1, "{event}: {hooks}");
         }
-        assert_eq!(hooks["PreToolUse"][0]["matcher"], "run_shell_command");
+        assert_eq!(hooks["PreToolUse"][0]["matcher"], super::QWEN_GUARDED.0);
         for event in ["BeforeAgent", "BeforeTool", "AfterTool"] {
             assert!(hooks.get(event).is_none(), "{event}: {hooks}");
         }
@@ -1913,7 +1978,7 @@ mod tests {
         );
         assert_eq!(
             installed["saispace-memory"]["PreToolUse"][0]["matcher"],
-            "run_command"
+            super::ANTIGRAVITY_GUARDED.0
         );
         assert!(
             super::plan_install_antigravity(config)
@@ -1962,7 +2027,10 @@ mod tests {
                 "sai drift check --changed 1>&2 || true; sai memory nudge 2>/dev/null || true"
             )
         );
-        assert_eq!(installed["hooks"]["PreToolUse"][0]["matcher"], "Bash");
+        assert_eq!(
+            installed["hooks"]["PreToolUse"][0]["matcher"],
+            super::CODEX_GUARDED.0
+        );
         assert!(
             installed["hooks"].get("PostToolUseFailure").is_none(),
             "Codex has no PostToolUseFailure event"

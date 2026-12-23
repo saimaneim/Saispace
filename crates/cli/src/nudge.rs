@@ -45,6 +45,10 @@ pub struct HookPayload {
     /// Antigravity's conversation id.
     #[serde(default, rename = "conversationId")]
     conversation_id_camel: Option<String>,
+    /// Set in a subagent, which shares its parent's session id but not its
+    /// context.
+    #[serde(default)]
+    agent_id: Option<String>,
     #[serde(default)]
     stop_hook_active: Option<bool>,
     /// Antigravity's flag for a turn already continued by a `Stop` hook.
@@ -173,7 +177,7 @@ impl HookPayload {
             "sessionStart" => "SessionStart",
             "beforeSubmitPrompt" | "BeforeAgent" | "PreInvocation" => "UserPromptSubmit",
             "stop" | "AfterAgent" => "Stop",
-            "beforeShellExecution" | "BeforeTool" => "PreToolUse",
+            "beforeShellExecution" | "preToolUse" | "BeforeTool" => "PreToolUse",
             "postToolUse" | "AfterTool" => "PostToolUse",
             "postToolUseFailure" => "PostToolUseFailure",
             other => other,
@@ -188,6 +192,19 @@ impl HookPayload {
             .or(self.conversation_id_camel.as_deref())
             .map(str::trim)
             .filter(|id| is_single_normal_component(id))
+    }
+
+    /// What tells apart the contexts that read a lesson: the session, and the
+    /// subagent inside it.
+    #[must_use]
+    pub fn reader(&self) -> Option<String> {
+        let session = self.session()?;
+        Some(
+            self.agent_id
+                .as_deref()
+                .filter(|id| is_single_normal_component(id))
+                .map_or_else(|| session.to_string(), |id| format!("{session}.{id}")),
+        )
     }
 
     /// The hook's project directory: `cwd`, or the agent's first workspace.

@@ -4,6 +4,7 @@ pub mod code;
 pub mod correction_model;
 pub mod db;
 pub mod doctor;
+pub mod edit_orders;
 pub mod error;
 pub mod git_history;
 pub mod glossary;
@@ -23,12 +24,15 @@ pub mod standing_rule;
 pub mod tech;
 pub mod timeline;
 pub mod topic_key;
+pub mod written_files;
 
 pub use db::Db;
 pub use db::DuplicatePair;
 pub use db::StaleReport;
 pub use db::kpi::{compute_learning_kpis, kpi_catalog, metric_applies_to_scope};
-pub use db::kpi_lessons::{LessonRecord, lesson_records, lesson_records_of};
+pub use db::kpi_lessons::{
+    LessonRecord, lesson_records, lesson_records_of, sessions_that_overruled,
+};
 pub use db::memory_graph::{KEEP_SESSIONS, contains_token, short_id};
 pub use db::{ConflictReason, MemoryConflict};
 pub use error::{CoreError, CoreResult};

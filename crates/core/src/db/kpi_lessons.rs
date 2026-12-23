@@ -4,8 +4,8 @@
 
 use super::kpi::read_matching_events;
 use crate::error::CoreResult;
-use chrono::{DateTime, Duration, Utc};
-use std::collections::{BTreeMap, HashMap};
+use chrono::{DateTime, Duration, SubsecRound as _, Utc};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 const RECORD_DAYS: i64 = 30;
@@ -66,6 +66,33 @@ pub fn lesson_records_of(
     })?;
     records.retain(|id, _| ids.contains(id));
     Ok(records)
+}
+
+/// Sessions that sent a call again although the guard of `id` had stopped it,
+/// after `since`.
+///
+/// # Errors
+///
+/// Returns an error if an existing event log file cannot be opened.
+pub fn sessions_that_overruled(
+    log_path: &Path,
+    id: &str,
+    since: DateTime<Utc>,
+) -> CoreResult<usize> {
+    let mut sessions: HashSet<String> = HashSet::new();
+    // The log keeps whole seconds.
+    let since = since.trunc_subsecs(0);
+    read_matching_events(
+        log_path,
+        since,
+        |line| line.contains("guard_override") && line.contains(id),
+        |event| {
+            if event.event == "guard_override" && event.memories.iter().any(|m| m == id) {
+                sessions.extend(event.session_id);
+            }
+        },
+    )?;
+    Ok(sessions.len())
 }
 
 fn collect_records(

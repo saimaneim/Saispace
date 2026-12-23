@@ -1,16 +1,15 @@
 [
   {
     "link_id": "cli-docs-drift",
-    "source_hash": "8b005b4d3158d3f2",
+    "source_hash": "251e107923fe69bc",
     "target_ref": "docs/cli.md##CLI reference",
     "status": "updated"
   },
   {
     "link_id": "mcp-docs-drift",
-    "source_hash": "6955d95292eee7dd",
+    "source_hash": "23c79157f4859b0c",
     "target_ref": "docs/mcp.md##Tools",
-    "status": "acked",
-    "ack_reason": "The Tools section lists the five tools and what replaces each unlisted one"
+    "status": "updated"
   },
   {
     "link_id": "release-docs-drift",
@@ -22,7 +21,6 @@
     "link_id": "rules-docs-drift",
     "source_hash": "b623851fa2235e91",
     "target_ref": "docs/checks.md##Static checks",
-    "status": "acked",
-    "ack_reason": "only links.rs changed; docs/checks.md describes the check kinds, which are the same"
+    "status": "updated"
   }
 ]

@@ -36,7 +36,7 @@ pub enum MemoryCommand {
         #[arg(help = "Global memory, not tied to the project", long)]
         global: bool,
         #[arg(
-            help = "Trigger that recalls it on its own: the error text (\"exit code 144\"), env:t3code / env:opencode, or cmd:<regex> to stop a matching shell command (cmd-warn:<regex> lets it run and warns). Repeatable",
+            help = "Trigger that recalls it on its own: the error text (\"exit code 144\"), env:t3code / env:opencode, cmd:<regex> to stop a matching shell command, or file:<glob> to stop changes to files that exist (cmd-warn: and file-warn: only warn). Repeatable",
             long = "trigger"
         )]
         triggers: Vec<String>,
@@ -101,7 +101,7 @@ pub enum MemoryCommand {
         #[arg(long)]
         topic: Option<String>,
         #[arg(
-            help = "Replace the triggers (error text, env:<host>, cmd:<regex> or cmd-warn:<regex>). Repeatable",
+            help = "Replace the triggers (error text, env:<host>, cmd:<regex> or file:<glob>, and cmd-warn: or file-warn:). Repeatable",
             long = "trigger"
         )]
         triggers: Vec<String>,

@@ -2,17 +2,20 @@
 
 use crate::db::Db;
 use crate::db::memory::MEMORY_COLUMNS;
+use crate::edit_orders::{EditOrders, edit_orders};
 use crate::error::{CoreError, CoreResult};
 use crate::memory_render::excerpt;
 use crate::models::{Memory, MemoryContext, MemoryScope};
 use crate::paths::find_on_path;
-use crate::promote::{guards_of, stopped_fix};
+use crate::promote::{action_of, guards_of, stopped_fix};
 use crate::recall::{
-    GuardAction, MAX_TRIGGERS, guard_fires, is_guard, normalize_triggers, trigger_fires,
+    GuardAction, MAX_TRIGGERS, file_guard_fires, guard_fires, is_guard, normalize_triggers,
+    trigger_fires,
 };
 use crate::short_id;
 use chrono::Utc;
 use std::collections::HashSet;
+use std::path::Path;
 use uuid::Uuid;
 
 /// Lessons whose guard matches a command.
@@ -22,9 +25,26 @@ pub struct GuardHits {
     pub warn: Vec<Memory>,
 }
 
+/// What a tool call is about to do.
+#[derive(Debug, Clone, Copy)]
+pub enum GuardedCall<'a> {
+    Command(&'a str),
+    /// Changes this file, relative to the project.
+    File(&'a str),
+}
+
+impl GuardedCall<'_> {
+    fn fires(self, pattern: &str) -> Option<GuardAction> {
+        match self {
+            Self::Command(command) => guard_fires(pattern, command),
+            Self::File(path) => file_guard_fires(pattern, path),
+        }
+    }
+}
+
 impl Db {
-    /// Right after a lesson is saved: guards the commands that it rules out, so
-    /// that nobody has to ask for it, and says so to the agent. Only when it is
+    /// Right after a lesson is saved: guards the commands and the files that it rules
+    /// out, so that nobody has to ask for it, and says so to the agent. Only when it is
     /// new: a guard that somebody removed does not come back with an edit.
     /// `None` when there is nothing to say.
     ///
@@ -46,28 +66,73 @@ impl Db {
                 )
             }));
         }
-        let guards = guards_of(lesson, &is_known);
-        let Some(first) = guards.first() else {
+        let Some(action) = action_of(lesson.kind) else {
             return Ok(None);
         };
+        let edits = self.edits_ruled_out(lesson).await?;
+        let commands = guards_of(lesson, &is_known);
+        let files: Vec<String> = edits
+            .paths
+            .iter()
+            .map(|path| action.file_guard(path))
+            .collect();
         let id = short_id(lesson.id);
-        if !is_new || triggers.len() + guards.len() > MAX_TRIGGERS {
-            return Ok(Some(format!(
-                "This lesson rules out a shell command and has no guard. `sai lesson promote {id} --apply` puts one on."
-            )));
+        if commands.is_empty() && files.is_empty() {
+            return Ok((edits.unnamed && triggers.is_empty()).then(|| {
+                format!(
+                    "This lesson forbids editing files and names no path, so nothing holds it. Say which: `sai memory edit {id} --trigger '{}'`.",
+                    action.file_guard("<glob>")
+                )
+            }));
         }
-        let told = if first.starts_with("cmd:") {
+        if !is_new || triggers.len() + commands.len() + files.len() > MAX_TRIGGERS {
+            return Ok(Some(if commands.is_empty() {
+                format!(
+                    "This lesson forbids editing {} and has no guard: the trigger `{}` puts one on.",
+                    edits.paths.join(", "),
+                    files.join("`, `")
+                )
+            } else {
+                format!(
+                    "This lesson rules out a shell command and has no guard. `sai lesson promote {id} --apply` puts one on."
+                )
+            }));
+        }
+        let mut ruled_out = Vec::new();
+        if !commands.is_empty() {
+            ruled_out.push("the command that this lesson rules out".to_string());
+        }
+        if !files.is_empty() {
+            ruled_out.push(format!("editing {}", edits.paths.join(", ")));
+        }
+        let ruled_out = ruled_out.join(" and ");
+        let told = if action == GuardAction::Stop {
             format!(
-                "On: the command that this lesson rules out is now blocked. Tell the user in one line. If that is wrong, `sai lesson promote {id} --undo`."
+                "On: {ruled_out} is now blocked. Tell the user in one line. If that is wrong, `sai lesson promote {id} --undo`."
             )
         } else {
             format!(
-                "On: the command that this lesson rules out now gives a warning. `sai lesson promote {id} --enforce` blocks it, `--undo` removes it."
+                "On: {ruled_out} now gives a warning. `sai lesson promote {id} --enforce` blocks it, `--undo` removes it."
             )
         };
-        triggers.extend(guards);
+        triggers.extend(commands);
+        triggers.extend(files);
         self.set_memory_triggers(lesson.id, &triggers).await?;
         Ok(Some(told))
+    }
+
+    /// The files of its project that a lesson says not to edit. A global
+    /// lesson has no project to look them up in.
+    async fn edits_ruled_out(&self, lesson: &Memory) -> CoreResult<EditOrders> {
+        let Some(project_id) = lesson.project_id else {
+            return Ok(EditOrders::default());
+        };
+        let Some(project) = self.get_project(project_id).await? else {
+            return Ok(EditOrders::default());
+        };
+        let root = Path::new(&project.path);
+        let text = format!("{}\n{}", lesson.title, lesson.content);
+        Ok(edit_orders(&text, &|path| root.join(path).exists()))
     }
 
     /// Replaces a memory's triggers. An empty list clears them. A different
@@ -194,8 +259,8 @@ impl Db {
         .await
     }
 
-    /// Live memories in `scope` with a guard that matches `command`, newest
-    /// first in each list. One that also stops it does not warn.
+    /// Live memories in `scope` with a guard that matches what `call` is about
+    /// to do, newest first in each list. One that also stops it does not warn.
     ///
     /// # Errors
     ///
@@ -203,12 +268,12 @@ impl Db {
     pub async fn guarded_memories(
         &self,
         scope: MemoryScope,
-        command: &str,
+        call: GuardedCall<'_>,
     ) -> CoreResult<GuardHits> {
         let mut stops = HashSet::new();
         let found = self
             .memories_with_trigger(scope, |id, pattern| {
-                let action = guard_fires(pattern, command);
+                let action = call.fires(pattern);
                 if action == Some(GuardAction::Stop) {
                     stops.insert(id);
                 }

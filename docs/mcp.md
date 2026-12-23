@@ -65,7 +65,8 @@ most agents only call what they see. For the same job:
 | `upsert_tech_rule` | A `preference`, or `sai rule add` for what a check can hold. `search_memory` still finds the saved ones |
 
 `save_memory` takes `triggers`: the exact error line, `env:<host>`, or
-`cmd:<regex>` to block a shell command (`cmd-warn:<regex>` only warns). A
+`cmd:<regex>` to block a shell command, or `file:<glob>` to block changes to files
+that exist (`cmd-warn:` and `file-warn:` only warn). A
 new `preference` that rules out a command gets its guard at the save, and the
 `guard` field of the answer says so.
 

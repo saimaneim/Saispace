@@ -24,6 +24,7 @@ mod code;
 mod demo;
 mod doctor;
 mod drift;
+mod edits;
 mod git;
 mod hook_command;
 mod init;

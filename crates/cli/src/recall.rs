@@ -5,23 +5,27 @@
 //!
 //! `PreToolUse`: a shell command that matches a lesson's `cmd:` guard is
 //! denied with the fix, before the known mistake runs. A `cmd-warn:` guard
-//! lets it run and hands over the lesson, once per session.
+//! lets it run and hands over the lesson, once per session. `file:` guards do
+//! the same with a change to a file, by an edit tool or by the shell.
 //!
 //! A failed command that nothing recalled is remembered for a few minutes: when
 //! the same action works done another way, the agent is asked whether that is a
 //! lesson.
 
+use crate::edits::{changed_files, is_edit, new_findings};
 use crate::nudge::{Dialect, HookPayload, append_kpi_event, now_rfc3339, session_marker_path_in};
 use saispace_core::anchor::Lang;
+use saispace_core::db::memory_triggers::{GuardHits, GuardedCall};
 use saispace_core::models::Memory;
 use saispace_core::recall::{
     MAX_GUARD_DENIALS, MAX_RECALL_HITS, command_fingerprint, detect_hosts, is_guard,
-    normalize_text, render_guard, render_promotion, render_recall, render_warning,
+    normalize_text, render_file_guard, render_guard, render_promotion, render_recall,
+    render_warning, warning_guard,
 };
 use saispace_core::solved::{OpenFailures, render_solved};
 use saispace_core::{
     Db, LessonRecord, MemoryScope, contains_token, default_db_path, kpi_events_path_for,
-    lesson_records_of,
+    lesson_records_of, sessions_that_overruled,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -39,6 +43,11 @@ const RECALLED_DIR: &str = "recalled";
 const GUARDED_DIR: &str = "guarded";
 const SUGGESTED_DIR: &str = "suggested";
 const FAILED_DIR: &str = "failed";
+const CHECKED_DIR: &str = "checked";
+
+/// Sessions that send a stopped call again on purpose before its guard only
+/// warns.
+const MAX_OVERRULING_SESSIONS: usize = 3;
 
 /// Calls sent together fail together: this soon after a lesson was shown, the
 /// agent could not have read it.
@@ -312,40 +321,100 @@ async fn open_project_scope(payload: &HookPayload) -> Option<(Db, MemoryScope)> 
     Some((db, scope))
 }
 
-/// Denies a shell command that matches a lesson's `cmd:` guard. The same
-/// command sent again is taken as intended and goes through; another command
-/// that repeats the mistake is stopped again, up to `MAX_GUARD_DENIALS` times
+/// The lessons that guard what a call is about to do.
+#[derive(Default)]
+struct Guarded {
+    stop: Vec<Memory>,
+    warn: Vec<Memory>,
+    /// The file that a lesson protects, when no command guard stops the call.
+    file: Option<String>,
+}
+
+impl Guarded {
+    fn add(&mut self, hits: GuardHits, file: Option<&str>) {
+        if self.stop.is_empty() && !hits.stop.is_empty() {
+            self.file = file.map(str::to_string);
+        }
+        for (list, found) in [(&mut self.stop, hits.stop), (&mut self.warn, hits.warn)] {
+            for memory in found {
+                if list.iter().all(|m| m.id != memory.id) {
+                    list.push(memory);
+                }
+            }
+        }
+    }
+
+    fn reason(&self, hits: &[Memory]) -> String {
+        self.file
+            .as_deref()
+            .map_or_else(|| render_guard(hits), |file| render_file_guard(file, hits))
+    }
+}
+
+async fn guarded(payload: &HookPayload, db: &Db, scope: MemoryScope) -> Option<Guarded> {
+    let mut found = Guarded::default();
+    // What an edit writes may hold any command: nothing runs it.
+    if let Some(command) = payload.shell_command().filter(|_| !is_edit(payload)) {
+        let hits = db
+            .guarded_memories(scope, GuardedCall::Command(command))
+            .await;
+        found.add(hits.ok()?, None);
+    }
+    for file in changed_files(payload) {
+        let hits = db
+            .guarded_memories(scope, GuardedCall::File(&file.rel))
+            .await;
+        found.add(hits.ok()?, Some(&file.rel));
+    }
+    Some(found)
+}
+
+/// What identifies a call sent again: its command, or all that an edit says.
+fn call_fingerprint(payload: &HookPayload) -> Option<String> {
+    if is_edit(payload) {
+        return Some(command_fingerprint(
+            &payload.tool_input.as_ref()?.to_string(),
+        ));
+    }
+    payload.shell_command().map(command_fingerprint)
+}
+
+/// Denies a call that matches a lesson's `cmd:` or `file:` guard. The same
+/// call sent again is taken as intended and goes through; another one that
+/// repeats the mistake is stopped again, up to `MAX_GUARD_DENIALS` times
 /// per lesson and session, so a guard that is too broad cannot stall a session.
 /// Both limits live in the session's marker: when it cannot be read or written
-/// the command goes through, or it would be denied forever.
+/// the call goes through, or it would be denied forever.
 pub async fn guard(payload: HookPayload) {
-    let Some(command) = payload.shell_command() else {
+    let Some(fingerprint) = call_fingerprint(&payload) else {
         return;
     };
-    let Some(session) = payload.session() else {
+    let (Some(session), Some(reader)) = (payload.session(), payload.reader()) else {
         return;
     };
     let Some((db, scope)) = open_project_scope(&payload).await else {
         return;
     };
-    let Ok(found) = db.guarded_memories(scope, command).await else {
+    let Some(mut found) = guarded(&payload, &db, scope).await else {
         return;
     };
-    let Some(marker) = session_marker_path_in(GUARDED_DIR, session) else {
+    let Some(marker) = session_marker_path_in(GUARDED_DIR, &reader) else {
         return;
     };
     let Some(denials) = guard_denials(&marker) else {
         return;
     };
-    let fingerprint = command_fingerprint(command);
-    let (sent_again, stop): (Vec<_>, Vec<_>) = found.stop.into_iter().partition(|m| {
-        denials
-            .iter()
-            .any(|(id, fp)| *id == m.id && *fp == fingerprint)
-    });
+    let (sent_again, stop): (Vec<_>, Vec<_>) =
+        std::mem::take(&mut found.stop).into_iter().partition(|m| {
+            denials
+                .iter()
+                .any(|(id, fp)| *id == m.id && *fp == fingerprint)
+        });
+    let mut lowered = Vec::new();
     if !sent_again.is_empty() {
         let ids = sent_again.iter().map(|m| m.id);
         log_lesson_event("guard_override", session, &payload, ids);
+        lowered = lower_overruled(&db, sent_again).await;
     }
     let hits: Vec<_> = stop
         .into_iter()
@@ -353,8 +422,13 @@ pub async fn guard(payload: HookPayload) {
         .take(MAX_RECALL_HITS)
         .collect();
     if hits.is_empty() {
-        if warns_before(payload.dialect()) {
+        if !warns_before(payload.dialect()) {
+            return;
+        }
+        if lowered.is_empty() {
             warn(&payload, session, &db, found.warn).await;
+        } else {
+            print_context(&payload, &render_lowered(&lowered));
         }
         return;
     }
@@ -363,9 +437,48 @@ pub async fn guard(payload: HookPayload) {
     if append_marker_lines(&marker, lines).is_err() {
         return;
     }
-    crate::out!("{}", denial(payload.dialect(), &render_guard(&hits)));
+    crate::out!("{}", denial(payload.dialect(), &found.reason(&hits)));
     let _ = db.touch_memories(&ids).await;
     log_lesson_event("guard", session, &payload, ids);
+}
+
+/// A guard that sessions keep overruling is wrong more often than right: from
+/// then on it only warns. Editing its lesson or its pattern counts from zero.
+async fn lower_overruled(db: &Db, sent_again: Vec<Memory>) -> Vec<Memory> {
+    let Some(log) = default_db_path()
+        .ok()
+        .map(|path| kpi_events_path_for(&path))
+    else {
+        return Vec::new();
+    };
+    let mut lowered = Vec::new();
+    for lesson in sent_again {
+        let id = saispace_core::short_id(lesson.id);
+        let sessions = sessions_that_overruled(&log, &id, lesson.updated_at).unwrap_or_default();
+        if sessions < MAX_OVERRULING_SESSIONS {
+            continue;
+        }
+        let Ok(triggers) = db.memory_triggers(lesson.id).await else {
+            continue;
+        };
+        let warns: Vec<String> = triggers.iter().map(|t| warning_guard(t)).collect();
+        if db.set_memory_triggers(lesson.id, &warns).await.is_ok() {
+            lowered.push(lesson);
+        }
+    }
+    lowered
+}
+
+fn render_lowered(lessons: &[Memory]) -> String {
+    let ids: Vec<String> = lessons
+        .iter()
+        .map(|m| format!("\"{}\" [{}]", m.title, saispace_core::short_id(m.id)))
+        .collect();
+    format!(
+        "saispace: {MAX_OVERRULING_SESSIONS} sessions sent a call again that the guard of {} had stopped, so from now on it only warns. \
+         Tell the user in one line. If its pattern is too wide, narrow it in the triggers of the lesson.",
+        ids.join(", ")
+    )
 }
 
 /// The answer that stops the command, with `reason` for the agent.
@@ -400,26 +513,56 @@ fn warns_before(dialect: Dialect) -> bool {
     dialect == Dialect::Claude
 }
 
-/// Whether a warning was printed for a command that already ran.
+/// Whether a warning was printed for a call that already ran.
 async fn late_warning(payload: &HookPayload) -> bool {
     if warns_before(payload.dialect()) {
         return false;
     }
-    let (Some(command), Some(session)) = (payload.shell_command(), payload.session()) else {
+    let Some(session) = payload.session() else {
         return false;
     };
     let Some((db, scope)) = open_project_scope(payload).await else {
         return false;
     };
-    let Ok(found) = db.guarded_memories(scope, command).await else {
+    let Some(found) = guarded(payload, &db, scope).await else {
         return false;
     };
     warn(payload, session, &db, found.warn).await
 }
 
+/// Whether the call left something that a check of the project forbids. Only
+/// what `HEAD` had not, and once per session.
+fn broken_checks(payload: &HookPayload) -> bool {
+    if payload.event() != "PostToolUse" || !default_db_path().is_ok_and(|path| path.exists()) {
+        return false;
+    }
+    let Some(marker) = payload
+        .reader()
+        .and_then(|reader| session_marker_path_in(CHECKED_DIR, &reader))
+    else {
+        return false;
+    };
+    let mut found = new_findings(&changed_files(payload));
+    if found.is_empty() {
+        return false;
+    }
+    let told = fs::read_to_string(&marker).unwrap_or_default();
+    found.retain(|(id, _)| told.lines().all(|line| line != id));
+    let findings: Vec<_> = found.iter().map(|(_, finding)| finding).collect();
+    let ids = found.iter().map(|(id, _)| id.clone());
+    if findings.is_empty() || append_marker_lines(&marker, ids).is_err() {
+        return false;
+    }
+    print_context(payload, &crate::edits::render(&findings));
+    true
+}
+
 /// Hands over the lessons whose guard only warns and the session has not seen.
 async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Vec<Memory>) -> bool {
-    let Some(marker) = session_marker_path_in(RECALLED_DIR, session) else {
+    let Some(marker) = payload
+        .reader()
+        .and_then(|reader| session_marker_path_in(RECALLED_DIR, &reader))
+    else {
         return false;
     };
     let already = shown_ids(&marker);
@@ -439,7 +582,11 @@ async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Vec<Memory>)
 }
 
 pub async fn run(payload: HookPayload) {
-    if !recall(&payload).await && !late_warning(&payload).await && !solved(&payload).await {
+    if !recall(&payload).await
+        && !late_warning(&payload).await
+        && !broken_checks(&payload)
+        && !solved(&payload).await
+    {
         code_hint(&payload);
     }
 }
@@ -458,10 +605,13 @@ fn error_text(payload: &HookPayload) -> String {
 
 /// Whether the question about an error that was just solved was printed.
 async fn solved(payload: &HookPayload) -> bool {
-    let (Some(command), Some(session)) = (payload.shell_command(), payload.session()) else {
+    if is_edit(payload) {
+        return false;
+    }
+    let (Some(command), Some(reader)) = (payload.shell_command(), payload.reader()) else {
         return false;
     };
-    let Some(marker) = session_marker_path_in(FAILED_DIR, session) else {
+    let Some(marker) = session_marker_path_in(FAILED_DIR, &reader) else {
         return false;
     };
     let mut open: OpenFailures = fs::read(&marker)
@@ -545,11 +695,11 @@ fn code_hint(payload: &HookPayload) {
     if payload.event() != "PostToolUse" || payload.dialect() == Dialect::Antigravity {
         return;
     }
-    let (Some(command), Some(session)) = (payload.shell_command(), payload.session()) else {
+    let (Some(command), Some(reader)) = (payload.shell_command(), payload.reader()) else {
         return;
     };
     let has_database = default_db_path().is_ok_and(|path| path.exists());
-    let Some(marker) = session_marker_path_in(HINTED_DIR, session) else {
+    let Some(marker) = session_marker_path_in(HINTED_DIR, &reader) else {
         return;
     };
     if has_database && !marker.exists() && reads_code(command) && claim(&marker) {
@@ -587,7 +737,7 @@ async fn recall(payload: &HookPayload) -> bool {
         return false;
     };
     // Without a session the once-per-session guard cannot work.
-    let Some(session) = payload.session() else {
+    let (Some(session), Some(reader)) = (payload.session(), payload.reader()) else {
         return false;
     };
     let Some((db, scope)) = open_project_scope(payload).await else {
@@ -597,7 +747,7 @@ async fn recall(payload: &HookPayload) -> bool {
     let Ok(found) = db.triggered_memories(scope, &haystack, &hosts, false).await else {
         return false;
     };
-    let marker = session_marker_path_in(RECALLED_DIR, session);
+    let marker = session_marker_path_in(RECALLED_DIR, &reader);
     let already = marker.as_ref().map_or_else(Vec::new, shown_ids);
     let had_time = marker.as_deref().is_some_and(older_than_a_batch);
     let (again, hits): (Vec<_>, Vec<_>) = found

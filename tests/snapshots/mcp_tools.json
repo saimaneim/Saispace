@@ -113,7 +113,7 @@
           ]
         },
         "triggers": {
-          "description": "Exact error lines, or `env:<host>`, that bring the lesson back; `cmd:<regex>` blocks a shell command, `cmd-warn:<regex>` warns. Replaces the list.",
+          "description": "Exact error lines, or `env:<host>`, that bring the lesson back; `cmd:<regex>` blocks a shell command, `file:<glob>` changes to existing files (`cmd-warn:`, `file-warn:` only warn). Replaces the list.",
           "type": [
             "array",
             "null"
