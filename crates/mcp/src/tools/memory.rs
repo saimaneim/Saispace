@@ -9,8 +9,6 @@ use saispace_core::models::{
     MemoryLink, MemoryRelation, MemoryScope, Project, RecordActivityInput, SaveMemoryInput,
     SimilarMemory, Visibility,
 };
-use saispace_core::paths::find_on_path;
-use saispace_core::promote::guard_offer;
 use saispace_core::{CoreError, short_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -292,7 +290,7 @@ struct SaveResponse {
     similar: Vec<BriefMemory>,
     #[serde(skip_serializing_if = "Option::is_none")]
     hint: Option<String>,
-    /// How the agent can guard the command this lesson rejects.
+    /// What happened with the command this lesson rules out.
     #[serde(skip_serializing_if = "Option::is_none")]
     guard: Option<String>,
 }
@@ -490,8 +488,11 @@ impl SaiSpaceServer {
             .await
             .unwrap_or_default();
         let hint = unanchored.or_else(|| save_hint(&saved, &similar));
-        let guards = self.db.memory_triggers(saved.id).await.unwrap_or_default();
-        let guard = guard_offer(&saved, &guards, &|program| find_on_path(program).is_some());
+        let guard = self
+            .db
+            .guard_saved_lesson(&saved, action == ActionKind::Create)
+            .await
+            .unwrap_or_default();
         let linked = self
             .db
             .memory_links(saved.id)

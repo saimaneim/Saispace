@@ -1307,17 +1307,17 @@ async fn mem_anchor_status_rejects_an_unknown_memory() {
 }
 
 #[tokio::test]
-async fn saving_a_lesson_tells_the_agent_how_to_guard_its_command() {
+async fn saving_a_rule_against_a_command_blocks_it() {
     let (client, server_task) = connect(setup_test_server().await).await;
     let lesson = "Use `git push --force-with-lease`, never `git push --force`.";
     let save = |kind: &'static str| json!({ "title": kind, "content": lesson, "kind": kind, "global": true });
     let saved = text_json(&call(&client, "save_memory", save("preference")).await);
-    let command = format!(
-        "sai lesson promote {} --apply",
-        saved["id"].as_str().expect("id")
-    );
-    let guard = saved["guard"].as_str().expect("guard");
-    assert!(guard.contains(&command), "{saved}");
+    let told = saved["guard"].as_str().expect("guard");
+    assert!(told.contains("is now blocked"), "{saved}");
+    let id = saved["id"].as_str().expect("id");
+    let kept = text_json(&call(&client, "get_memory", json!({ "id": id })).await);
+    let guard = kept["triggers"][0].as_str().expect("trigger");
+    assert!(guard.starts_with("cmd:"), "{kept}");
 
     let decision = text_json(&call(&client, "save_memory", save("decision")).await);
     assert!(decision.get("guard").is_none(), "{decision}");

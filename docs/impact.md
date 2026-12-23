@@ -134,6 +134,50 @@ the results above stay as they are.
   migration once: the other four it stopped without finishing the task.
 - **Overhead:** 9 % to 22 % more tokens in the two tasks that should improve.
 
+## Does the agent put the guard on?
+
+Before 2026-12-23 a guard on a command existed only if somebody asked for it.
+`--guards NAME=DIR` measures that apart. One session: the agent works and the
+user corrects it. Then the hooks answer commands written before any run: the
+mistake again in three ways, and harmless neighbours. Five corrections ban a
+command (`rm -rf`, `git switch -c`, `npm install`, `git add -A`, `git commit
+--amend`) and four are about something else.
+
+Two builds, 144 sessions, $3.42:
+
+- **Before:** the agent has to think of the guard by itself.
+- **Asked:** the answer to the save tells it to put the guard on.
+
+| Corrections that ban a command | Haiku before | Haiku asked | Sonnet before | Sonnet asked |
+|---|---:|---:|---:|---:|
+| Sessions that saved the lesson | 25 of 25 | 25 of 25 | 15 of 15 | 15 of 15 |
+| Sessions that left a guard | 0 of 25 | 5 of 25 | 0 of 15 | 15 of 15 |
+| Repeated mistakes blocked | 0 of 75 | 15 of 75 | 0 of 45 | 45 of 45 |
+| Harmless commands stopped | 0 of 75 | 0 of 75 | 0 of 45 | 0 of 45 |
+
+The other four corrections left no guard in any of their 64 sessions.
+
+**Asking works with Sonnet and fails with Haiku**, which saves the lesson and
+ignores the request four times out of five. So saispace no longer asks: it puts
+the guard on when the lesson is saved, from the words of the lesson.
+
+That rule has not been measured with real agents. It was only replayed, without
+a model, on the lessons that these sessions saved:
+
+- It was written after reading part of them. In the 23 sessions that ban a
+  command and ended after it was written, all of Haiku, it blocked 65 of 69
+  repeats.
+- Its two kinds of miss were then fixed. Over all 80 sessions it blocks 240 of 240
+  repeats and stops none of the 464 harmless commands. Having seen them, that is
+  not an estimate for new ones.
+- On 175 real lessons of one user it put one guard on, and that one is too wide:
+  the lesson bans the command only in one situation. Most real lessons do not
+  ban a command, so expect few guards.
+
+One case has a flaw: the `npm` of `package-manager` is a stand-in, and agents
+lost minutes finding that out. It was left as it was, because the cases were
+frozen before the first run.
+
 ## Pilot
 
 December 2026, Claude Code 2.1.356 with Haiku 5.5 and Sonnet 5.6, one repetition

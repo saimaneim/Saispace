@@ -40,7 +40,7 @@ Save the lesson when it happens, not at the end:
 
 - The user corrects you or states a rule: `kind: preference` once resolved (same `topic_key` if that preference exists).
 - Your own mistake with a non-obvious cause: `kind: bugfix` with the root cause, plus `triggers`: a stable, specific piece of the error message, never a generic word like `error`. When that text shows up in a later tool call, the hook hands the lesson back before you retry.
-- A shell command to avoid: add the trigger `cmd:<regex>` yourself. It blocks the command in every session with the lesson as the reason; `cmd-warn:<regex>` only warns, for a command that is sometimes right. When the answer to a save has a `guard` line, follow it.
+- A shell command to avoid: write it in backticks after "never" ("Never run `git add -A`"). A new `preference` then blocks it in every session, and a `bugfix` warns. When the answer to the save has a `guard` line, tell the user in one line. For anything finer, add the trigger `cmd:<regex>` (blocks) or `cmd-warn:<regex>` (warns) yourself.
 - A quirk of the host you run in: add the trigger `env:<host>` (`t3code`, `opencode`, `claude-code`…). Those lessons open the session index under "Entorno".
 - Before handing a step to the user (a password, a command for their terminal), check whether a saved lesson already solves it.
 - `memory_context` lists pairs under `consolidate` (the CLI index calls it "Para consolidar"): merge them with `consolidate_memories` before finishing.

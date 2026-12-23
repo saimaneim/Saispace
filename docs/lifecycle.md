@@ -53,16 +53,22 @@ those fixes.
 
 ### From a lesson to a measure
 
-The agent does this, not you. It can save the lesson with its guard
-(`cmd:<regex>`). When it saves a `preference` or a `bugfix` that names a command
-to avoid and has no guard, the answer to the save tells it to run
-`sai lesson promote <id> --apply`. When the error comes back in a session that
-already read the lesson, saispace suggests the same once in that session.
+saispace does this at the save, and nobody has to ask for it. When a new
+`preference` rules out a shell command ("never run `git add -A`"), the command
+is blocked from then on. When it is a `bugfix`, which is the agent's own
+conclusion, the command only gives a warning. It reads the words of the lesson,
+without a model, and tells the agent, who tells you. The agent can also write
+the guard itself, with the trigger `cmd:<regex>`.
 
-A guard put on with `--apply` only warns. The agent blocks the command with
-`--enforce` when you ruled it out for good or agree, and tells you. You can run
-the same commands by hand. `sai lesson promote` proposes the strongest measure
-that fits:
+It reads the command and not its conditions: "never run X on the server" stops X
+everywhere. A block is not a wall: the same command sent again goes through. A
+guard that you remove does not come back when the lesson is edited.
+
+For the other lessons, when the error comes back in a session that already read
+the lesson, saispace suggests `sai lesson promote <id>` to the agent once in that
+session. A measure put on with `--apply` only warns, and `--enforce` makes it
+stop the command or fail the check. You can run the same commands by hand. It
+proposes the strongest measure that fits:
 
 1. A command guard, from the command the lesson rejects ("use `pnpm`, not `npm
    install`", "never StrictHostKeyChecking=no"), from what the commands that hit
@@ -94,7 +100,7 @@ sai lesson promote 1a2b3c4d --enforce            # from warning to stopping
 sai lesson promote 1a2b3c4d --undo               # remove the guard or check
 ```
 
-An applied measure starts as a warning: `cmd-warn:` for a guard, `severity =
+A measure put on with `--apply` starts as a warning: `cmd-warn:` for a guard, `severity =
 "warn"` for a check, written to `.agents/checks/lesson-<id>.toml` in the repository
 of the lesson's project and in no other. Most lessons are not about a command or
 a line of code and stay as memory.

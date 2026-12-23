@@ -3,8 +3,14 @@
 use crate::db::Db;
 use crate::db::memory::MEMORY_COLUMNS;
 use crate::error::{CoreError, CoreResult};
+use crate::memory_render::excerpt;
 use crate::models::{Memory, MemoryContext, MemoryScope};
-use crate::recall::{GuardAction, MAX_TRIGGERS, guard_fires, normalize_triggers, trigger_fires};
+use crate::paths::find_on_path;
+use crate::promote::{guards_of, stopped_fix};
+use crate::recall::{
+    GuardAction, MAX_TRIGGERS, guard_fires, is_guard, normalize_triggers, trigger_fires,
+};
+use crate::short_id;
 use chrono::Utc;
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -17,6 +23,53 @@ pub struct GuardHits {
 }
 
 impl Db {
+    /// Right after a lesson is saved: guards the commands that it rules out, so
+    /// that nobody has to ask for it, and says so to the agent. Only when it is
+    /// new: a guard that somebody removed does not come back with an edit.
+    /// `None` when there is nothing to say.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the triggers cannot be read or written.
+    pub async fn guard_saved_lesson(
+        &self,
+        lesson: &Memory,
+        is_new: bool,
+    ) -> CoreResult<Option<String>> {
+        let is_known = |program: &str| find_on_path(program).is_some();
+        let mut triggers = self.memory_triggers(lesson.id).await?;
+        if triggers.iter().any(|trigger| is_guard(trigger)) {
+            return Ok(stopped_fix(lesson, &triggers, &is_known).map(|fix| {
+                format!(
+                    "The guard also matches `{}`, which this lesson recommends. Narrow its pattern.",
+                    excerpt(&fix, 60)
+                )
+            }));
+        }
+        let guards = guards_of(lesson, &is_known);
+        let Some(first) = guards.first() else {
+            return Ok(None);
+        };
+        let id = short_id(lesson.id);
+        if !is_new || triggers.len() + guards.len() > MAX_TRIGGERS {
+            return Ok(Some(format!(
+                "This lesson rules out a shell command and has no guard. `sai lesson promote {id} --apply` puts one on."
+            )));
+        }
+        let told = if first.starts_with("cmd:") {
+            format!(
+                "On: the command that this lesson rules out is now blocked. Tell the user in one line. If that is wrong, `sai lesson promote {id} --undo`."
+            )
+        } else {
+            format!(
+                "On: the command that this lesson rules out now gives a warning. `sai lesson promote {id} --enforce` blocks it, `--undo` removes it."
+            )
+        };
+        triggers.extend(guards);
+        self.set_memory_triggers(lesson.id, &triggers).await?;
+        Ok(Some(told))
+    }
+
     /// Replaces a memory's triggers. An empty list clears them. A different
     /// list counts as an edit, so `sai sync` carries it to other machines.
     ///

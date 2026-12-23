@@ -58,9 +58,9 @@ session tokens and the CLI covers them (`sai doctor`, `sai project list`,
 `sai anchor status`). They go in the next minor release.
 
 `save_memory` takes `triggers`: the exact error line, `env:<host>`, or
-`cmd:<regex>` to block a shell command (`cmd-warn:<regex>` only warns). When a
-lesson names a command to avoid and has no guard, the answer has a `guard` field
-that tells the agent how to put one on.
+`cmd:<regex>` to block a shell command (`cmd-warn:<regex>` only warns). A
+new `preference` that rules out a command gets its guard at the save, and the
+`guard` field of the answer says so.
 
 `save_memory` also takes `supersedes` (the id of the memory this one replaces:
 it stays for audit but leaves search, and its triggers move here when the new

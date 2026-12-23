@@ -191,17 +191,12 @@ fn play(demo: &mut Demo) -> CliResult<()> {
         LESSON,
     ];
     let saved = demo.sai(&save, "")?;
-    let id = saved
-        .split_whitespace()
-        .next()
-        .unwrap_or_default()
-        .to_string();
-    if !saved.contains(&format!("sai lesson promote {id} --apply")) {
+    if !saved.contains("is now blocked") {
         return Err(unexpected("lesson", &saved));
     }
     let shown = [
         format!("Lesson saved: {lesson}"),
-        "Tells the agent how to block that command.".to_string(),
+        "Guard on: that command is now blocked.".to_string(),
     ];
     demo.show(
         "agent",
@@ -209,13 +204,6 @@ fn play(demo: &mut Demo) -> CliResult<()> {
         "$ sai memory save …",
         Answer::new(&saved, &shown),
     );
-
-    let guard = ["Guard on: that command is now blocked.".to_string()];
-    for (flag, shown) in [("--apply", &[][..]), ("--enforce", &guard)] {
-        let answer = demo.sai(&["lesson", "promote", &id, flag], "")?;
-        let call = format!("$ sai lesson promote {id} {flag}");
-        demo.show("agent", FIRST, &call, Answer::new(&answer, shown));
-    }
 
     let reason = demo
         .denial(MISTAKE_AGAIN)?

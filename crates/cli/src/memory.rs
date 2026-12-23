@@ -11,8 +11,6 @@ use saispace_core::models::{
     MemoryRelation, MemoryScope, Project, RecordActivityInput, SaveMemoryInput, SearchKind,
     UpdateMemoryInput, Visibility,
 };
-use saispace_core::paths::find_on_path;
-use saispace_core::promote::guard_offer;
 use saispace_core::{Db, default_db_path, short_id};
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -574,13 +572,6 @@ async fn validate_supersede(
     Ok(())
 }
 
-async fn guard_offer_for(db: &Db, saved: &Memory) -> CliResult<Option<String>> {
-    let triggers = db.memory_triggers(saved.id).await?;
-    Ok(guard_offer(saved, &triggers, &|program| {
-        find_on_path(program).is_some()
-    }))
-}
-
 #[allow(clippy::too_many_lines)] // one linear save: scope, anchors, activity, supersede.
 async fn save(db: &Db, request: SaveRequest) -> CliResult<Uuid> {
     let SaveRequest {
@@ -668,8 +659,11 @@ async fn save(db: &Db, request: SaveRequest) -> CliResult<Uuid> {
         let set = db.set_memory_triggers(saved.id, &triggers).await?;
         crate::out!("triggers: {}", set.join(" · "));
     }
-    if let Some(offer) = guard_offer_for(db, &saved).await? {
-        crate::out!("guard: {offer}");
+    if let Some(told) = db
+        .guard_saved_lesson(&saved, action == ActionKind::Create)
+        .await?
+    {
+        crate::out!("guard: {told}");
     }
     let linked: Vec<String> = db
         .memory_links(saved.id)
