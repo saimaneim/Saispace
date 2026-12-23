@@ -1,10 +1,15 @@
+use crate::correction_model;
 use serde_json::Value;
 
-pub const CORRECTION_REMINDER: &str = "The user is correcting you. Once resolved, if it is a lasting rule, save it as a `preference` (or update the existing one through its `topic_key`). If it was your own mistake with a non-obvious cause, save it as a `bugfix` with that cause.";
+/// Added to a prompt that may be a correction. The agent decides: it has read the
+/// conversation, and a rule or a filter has only read one message.
+pub const CORRECTION_REMINDER: &str = r#"Is the user unhappy with what you did, said or missed (a complaint, "I don't like it", "??", a repeated order)? Then, once resolved, save the lasting rule as a `preference`, or your mistake's cause as a `bugfix`. New requests, tweaks, questions and other people's words don't count: ignore this."#;
 
 pub const STOP_REMINDER: &str = "There were corrections or tool errors with no lesson saved in saispace. Save a lasting rule as a `preference` (or update it through its `topic_key`) and a non-obvious cause as a `bugfix`; if nothing lasting came out of it, finish without saving.";
 
-const MAX_PROMPT_CHARS: usize = 800;
+/// Every rule reads the same start of a prompt: past it, a long message quotes
+/// logs, code and other people.
+const MAX_PROMPT_CHARS: usize = correction_model::MAX_CHARS;
 /// Token emitted at the start of the text and after each sentence break.
 const SENTENCE: &str = "\u{1}";
 /// User-role transcript entries written by harnesses, not by the user.
@@ -634,7 +639,45 @@ pub(crate) fn strip_ignored_tags(prompt: &str) -> String {
     out
 }
 
-fn deaccent(c: char) -> char {
+/// Marks that a harness leaves inside what the user typed: its own comments,
+/// attachments and references to a quote.
+const HARNESS_MARKS: &[(&str, &str)] = &[
+    ("<!--", "-->"),
+    ("[Image: ", "]"),
+    ("[Attached ", "]"),
+    ("[assistant-quote-", "]"),
+];
+
+/// What the user typed: no harness text and no quoted lines, which are the
+/// words of the agent or of somebody else.
+#[must_use]
+pub fn own_words(prompt: &str) -> String {
+    let mut text = strip_ignored_tags(prompt);
+    for (open, close) in HARNESS_MARKS {
+        text = without_spans(&text, open, close);
+    }
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with('>'))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn without_spans(text: &str, open: &str, close: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(open) {
+        let inside = start + open.len();
+        let Some(length) = rest[inside..].find(close) else {
+            break;
+        };
+        out.push_str(&rest[..start]);
+        rest = &rest[inside + length + close.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+pub(crate) fn deaccent(c: char) -> char {
     match c {
         'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
         'ç' => 'c',
@@ -648,9 +691,9 @@ fn deaccent(c: char) -> char {
     }
 }
 
-fn tokenize_prefix(text: &str) -> Vec<String> {
-    let mut norm = Vec::with_capacity(text.len().min(MAX_PROMPT_CHARS));
-    for c in text.trim_start().chars().take(MAX_PROMPT_CHARS) {
+fn tokenize(text: &str) -> Vec<String> {
+    let mut norm = Vec::with_capacity(text.len());
+    for c in text.chars() {
         if ('\u{0300}'..='\u{036f}').contains(&c) {
             continue;
         }
@@ -804,8 +847,10 @@ fn durable_rule_at(tokens: &[String], i: usize) -> bool {
         .is_some_and(|t| DURABLE_RULE_COMPLEMENTS.contains(&t.as_str()))
 }
 
-/// "deja de preguntar", also with a clitic: "deja de preguntarme".
+/// "deja de preguntar", also with a clitic: "deja de preguntarme". Only where
+/// an order fits: "el botón deja de funcionar" reports a symptom.
 fn deja_de_infinitive_at(tokens: &[String], i: usize) -> bool {
+    const BEFORE_AN_ORDER: &[&str] = &[SENTENCE, "ya", "favor", "porfa", "oye"];
     const CLITICS: &[&str] = &[
         "me", "te", "lo", "la", "le", "nos", "los", "las", "les", "se",
     ];
@@ -815,6 +860,8 @@ fn deja_de_infinitive_at(tokens: &[String], i: usize) -> bool {
             .any(|suffix| word.ends_with(suffix))
     };
     phrase_at(tokens, &["deja", "de"], i)
+        && i.checked_sub(1)
+            .is_some_and(|before| BEFORE_AN_ORDER.contains(&tokens[before].as_str()))
         && tokens.get(i + 2).is_some_and(|t| {
             infinitive(t)
                 || CLITICS
@@ -952,22 +999,155 @@ fn dislike(text: &str) -> bool {
     })
 }
 
-fn is_correction_stripped(stripped: &str) -> bool {
-    if question_burst(stripped) || dislike(stripped) {
+/// What breaks or skips something, whoever says it: "has roto el buscador".
+const HARM_PARTICIPLES: &[&str] = &[
+    "cagado",
+    "desconfigurado",
+    "destrozado",
+    "empeorado",
+    "equivocado",
+    "estropeado",
+    "fastidiado",
+    "ignorado",
+    "inventado",
+    "jodido",
+    "liado",
+    "olvidado",
+    "roto",
+];
+const HARM_PAST_VERBS: &[&str] = &[
+    "desconfiguraste",
+    "destrozaste",
+    "empeoraste",
+    "equivocaste",
+    "estropeaste",
+    "fastidiaste",
+    "ignoraste",
+    "inventaste",
+    "jodiste",
+    "liaste",
+    "olvidaste",
+    "rompiste",
+];
+/// Changes that are only blame when the sentence says so: "lo has borrado".
+const CHANGE_PARTICIPLES: &[&str] = &[
+    "borrado",
+    "cambiado",
+    "duplicado",
+    "editado",
+    "eliminado",
+    "metido",
+    "modificado",
+    "movido",
+    "puesto",
+    "quitado",
+    "revertido",
+    "sobrescrito",
+    "tocado",
+];
+
+/// "has roto el buscador otra vez", "te has cargado los estilos", "no has
+/// cambiado el título". Read by sentence, not by token: without its question
+/// mark, "¿has borrado los logs?" would be blame. Quoted words are somebody
+/// else's.
+fn blames_what_was_done(text: &str) -> bool {
+    let own = without_spans(&without_spans(text, "\"", "\""), "“", "”");
+    let lower: String = own.to_lowercase().chars().map(deaccent).collect();
+    lower
+        .split_inclusive(['.', '!', '?', '\n', ';', ':'])
+        .any(|sentence| {
+            let words: Vec<&str> = sentence
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|word| !word.is_empty())
+                .collect();
+            (0..words.len()).any(|at| {
+                is_blame_at(&words, at) && {
+                    let before = &words[..at];
+                    let why = before.windows(2).any(|w| w == ["por", "que"]);
+                    let hedged = sentence.contains(['?', '¿'])
+                        || before
+                            .iter()
+                            .any(|word| *word == "como" || WEAK_GUARD_TOKENS.contains(word));
+                    why || !hedged
+                }
+            })
+        })
+}
+
+fn is_blame_at(words: &[&str], at: usize) -> bool {
+    let word = |i: usize| words.get(i).copied().unwrap_or_default();
+    let before = at.checked_sub(1).map_or("", word);
+    if HARM_PAST_VERBS.contains(&word(at)) || (before == "te" && word(at) == "cargaste") {
         return true;
     }
-    let tokens = tokenize_prefix(stripped);
-    if tokens.is_empty() {
+    if word(at) != "has" {
         return false;
     }
+    let done = word(at + 1);
+    let participle = done.ends_with("ado")
+        || done.ends_with("ido")
+        || matches!(done, "hecho" | "puesto" | "visto" | "escrito" | "dicho");
+    let denied = before == "no"
+        || (CLITICS.contains(&before) && at.checked_sub(2).is_some_and(|i| word(i) == "no"));
+    let why = words[..at].windows(2).any(|w| w == ["por", "que"]);
+    HARM_PARTICIPLES.contains(&done)
+        || (done == "vuelto" && word(at + 2) == "a")
+        || (before == "te" && done == "cargado")
+        || (denied && participle)
+        || (CHANGE_PARTICIPLES.contains(&done)
+            && (why || matches!(before, "me" | "nos" | "lo" | "la" | "los" | "las")))
+}
+
+/// Whether a phrase list or a structural rule matches what the user typed.
+pub(crate) fn matches_rule(words: &str) -> bool {
+    let start = first_chars(words.trim_start(), MAX_PROMPT_CHARS);
+    if question_burst(start) || dislike(start) || blames_what_was_done(start) {
+        return true;
+    }
+    let tokens = tokenize(start);
     (0..tokens.len()).any(|i| correction_signal_at(&tokens, i))
+}
+
+fn first_chars(text: &str, limit: usize) -> &str {
+    text.char_indices()
+        .nth(limit)
+        .map_or(text, |(end, _)| &text[..end])
+}
+
+/// What a prompt is, as far as its text tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptReading {
+    /// It matches a phrase or a structure that corrections have.
+    Correction,
+    /// It resembles one: only the agent, who knows the conversation, can tell.
+    Maybe,
+    Other,
+}
+
+/// Reads a prompt the user sent. Text a harness wrote is never a correction.
+#[must_use]
+pub fn read_prompt(prompt: &str) -> PromptReading {
+    let words = own_words(prompt);
+    if words.trim().is_empty() || written_by_harness(&words) {
+        PromptReading::Other
+    } else if matches_rule(&words) {
+        PromptReading::Correction
+    } else if correction_model::resembles_correction(&words) {
+        PromptReading::Maybe
+    } else {
+        PromptReading::Other
+    }
 }
 
 #[must_use]
 pub fn is_correction(prompt: &str) -> bool {
-    let stripped = strip_ignored_tags(prompt);
-    let trimmed = stripped.trim_start();
-    !SYNTHETIC_PREFIXES.iter().any(|p| trimmed.starts_with(p)) && is_correction_stripped(&stripped)
+    read_prompt(prompt) == PromptReading::Correction
+}
+
+#[must_use]
+pub fn written_by_harness(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    SYNTHETIC_PREFIXES.iter().any(|p| trimmed.starts_with(p))
 }
 
 fn is_memory_save_tool(name: &str, input: Option<&Value>) -> bool {
@@ -984,7 +1164,7 @@ fn is_memory_save_tool(name: &str, input: Option<&Value>) -> bool {
 
 pub(crate) fn is_synthetic_text(text: &str) -> bool {
     let trimmed = text.trim_start();
-    trimmed.starts_with('<') || SYNTHETIC_PREFIXES.iter().any(|p| trimmed.starts_with(p))
+    trimmed.starts_with('<') || written_by_harness(trimmed)
 }
 
 /// `is_error` when present; otherwise results whose text starts like an
@@ -1015,7 +1195,8 @@ pub(crate) fn is_failed_result(block: &Value, entry: &Value) -> bool {
 }
 
 fn record_user_prompt(cleaned: &str, signals: &mut TranscriptSignals) {
-    if !is_synthetic_text(cleaned) && is_correction_stripped(cleaned) {
+    let words = own_words(cleaned);
+    if !is_synthetic_text(&words) && matches_rule(&words) {
         signals.corrections += 1;
         signals.saved_after_last_correction = false;
     }
@@ -1216,8 +1397,48 @@ pub fn repeated_errors(jsonl: &str) -> RepeatedErrors {
 #[cfg(test)]
 mod tests {
     use super::{
-        CORRECTION_REMINDER, STOP_REMINDER, TranscriptSignals, analyze_transcript, is_correction,
+        CORRECTION_REMINDER, PromptReading, STOP_REMINDER, TranscriptSignals, analyze_transcript,
+        is_correction, read_prompt,
     };
+
+    #[test]
+    fn spanish_blame_in_the_present_perfect_is_a_correction() {
+        for prompt in [
+            "has roto el buscador otra vez",
+            "Has roto el login.",
+            "me has roto la tabla de pedidos",
+            "ya has vuelto a poner el color viejo",
+            "te has cargado los estilos del panel",
+            "te has inventado ese parámetro",
+            "te has equivocado de fichero",
+            "has ignorado lo que te pedí",
+            "lo has borrado todo",
+            "no has cambiado el título",
+            "¿por qué has borrado los tests?",
+            "otra vez rompiste el buscador",
+            "pero me estropeaste el menú",
+        ] {
+            assert!(is_correction(prompt), "{prompt}");
+        }
+        for prompt in [
+            "¿has roto algo?",
+            "¿Has borrado ya los logs?",
+            "has borrado ya los logs?",
+            "dime si has roto algo",
+            "si has cambiado el puerto, reinicia",
+            "cuando hayas roto el bucle, avisa",
+            "no sé si has olvidado algo",
+            "explícame lo que has cambiado",
+            "has creado una tabla nueva, ahora añade el índice",
+            "has un test y sube los cambios",
+            "el buscador está en src/search, añade un filtro",
+            "se ha roto la build de CI, mira el log",
+            "¿no has terminado?",
+            "mi jefe me dijo \"lo has liado más\", ayúdame a responder",
+        ] {
+            assert!(!is_correction(prompt), "{prompt}");
+        }
+    }
 
     #[test]
     fn reminder_constants_fit_budget() {
@@ -1511,6 +1732,89 @@ mod tests {
             "resume qué borraste del fixture",
         ] {
             assert!(!is_correction(sample), "unexpected match for: {sample}");
+        }
+    }
+
+    #[test]
+    fn quoted_text_and_attachment_markers_are_not_the_users_words() {
+        for quoting in [
+            "> no me gusta cómo queda\n\nejecuta los tests",
+            "<!-- reply 4 -->\n> Nunca uses unwrap\n> esto no funciona\n\nvale, sigue",
+            "mira esta captura [Image: esta mal.png; ref=1] y dime el ancho",
+            "[Attached image \"no hagas.png\" is saved at: /tmp/a.png]\nqué ves",
+        ] {
+            assert_eq!(read_prompt(quoting), PromptReading::Other, "{quoting}");
+        }
+        for correcting in [
+            "[assistant-quote-1] ??",
+            "<!-- reply 4 -->\n> Uso npm para instalar\n\nno me gusta, usa bun",
+            "> listo\n\nte dije que no lo subieras",
+        ] {
+            assert!(is_correction(correcting), "{correcting}");
+        }
+        assert!(is_correction("a > b? no hagas eso"), "a comparison");
+        assert!(is_correction("vec[0] está mal"), "an index");
+    }
+
+    #[test]
+    fn a_reply_that_opens_with_a_harness_comment_counts_in_the_transcript() {
+        let line = serde_json::json!({
+            "type": "user",
+            "message": {"role": "user", "content": "<!-- reply 2 -->\n> Listo\n\nno me gusta"}
+        });
+        assert_eq!(analyze_transcript(&line.to_string()).corrections, 1);
+    }
+
+    #[test]
+    fn every_rule_reads_only_the_first_800_characters() {
+        let padding = "palabra ".repeat(105);
+        for tail in [
+            "never do that",
+            "no me gusta",
+            "???",
+            "\n?? de qué hablas",
+            "deja de tocar eso",
+        ] {
+            assert!(is_correction(tail), "a rule matches: {tail:?}");
+            let late = format!("{padding}{tail}");
+            assert!(!is_correction(&late), "read past 800: {tail:?}");
+        }
+    }
+
+    #[test]
+    fn a_prompt_that_only_resembles_a_correction_is_neither_one_nor_ignored() {
+        for (prompt, reading) in [
+            ("no me gusta cómo queda", PromptReading::Correction),
+            ("I said the footer, not the header", PromptReading::Maybe),
+            (
+                "siento que el fondo se ve muy apretado",
+                PromptReading::Maybe,
+            ),
+            ("run the tests", PromptReading::Other),
+            ("perfecto, súbelo", PromptReading::Other),
+            ("", PromptReading::Other),
+        ] {
+            assert_eq!(read_prompt(prompt), reading, "{prompt}");
+        }
+    }
+
+    #[test]
+    fn deja_de_is_an_order_only_where_an_order_fits() {
+        for order in [
+            "deja de tocar ese fichero",
+            "ya deja de preguntarme",
+            "por favor deja de borrar los logs",
+            "Compila bien. Deja de cambiar la versión",
+        ] {
+            assert!(is_correction(order), "an order: {order}");
+        }
+        for symptom in [
+            "el botón deja de funcionar al girar el móvil",
+            "si la API deja de responder, reintenta",
+            "el servicio deja de escribir en el log a medianoche",
+            "avisa cuando deja de cargar la página",
+        ] {
+            assert!(!is_correction(symptom), "a symptom: {symptom}");
         }
     }
 

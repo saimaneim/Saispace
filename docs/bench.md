@@ -5,7 +5,7 @@
 
 It covers:
 
-- correction detection (train, holdout and false-positive rate)
+- correction detection (see [below](#correction-detection))
 - Stop hook accuracy
 - error-trigger recall
 - FTS5 search quality (`Recall@5`, `MRR`, `Precision@1`)
@@ -25,6 +25,91 @@ sai bench --external-longmemeval <PATH> [--json]   # same as --dataset longmemev
 
 `--compare` fails when a quality ratio drops more than 0.01 or when the index
 or MCP surface grows more than 3%; CI runs it on every push.
+
+## Correction detection
+
+Whether a message corrects the agent often depends on the conversation, so the
+decision has two steps:
+
+1. The prompt hook picks the prompts worth a question. Phrase rules match known
+   wordings, and a linear model over words and pieces of words lets through
+   whatever resembles a correction. It is built into the binary (32 KiB): no
+   network, no API key.
+2. The hook adds a short conditional reminder (about 75 tokens) to those
+   prompts, and the agent, who has read the conversation, decides.
+
+`correction_*` and `holdout_correction_{precision,recall,f1,fpr}` measure the
+phrase rules, which also count corrections for the Stop hook.
+`holdout_correction_asked` and `holdout_other_asked` are the shares of prompts
+that reach the agent.
+
+### Measured on real sessions
+
+The last set is 216 prompts of 61 real coding sessions of one user, mostly in
+Spanish, that share no prompt with the training data. Everything was frozen
+before it was opened, and it was scored once (December 2026). The agent was
+simulated: a model read the previous exchange, the prompt and the reminder, and
+said whether it was a correction.
+
+Two raters labelled every prompt without seeing the detector: one Claude, one
+Gemini. The first table counts the 172 prompts where both gave the same clear
+answer (39 corrections). Both raters are models, not people.
+
+| Both raters agree | Recall | Precision | False positives |
+|---|---|---|---|
+| Phrase rules alone | 0.49 (0.34-0.64) | 0.86 (0.67-0.95) | 0.02 (0.01-0.06) |
+| Whole path, Claude Sonnet 5.6 as the agent | 0.85 (0.70-0.93) | 1.00 (0.90-1.00) | 0.00 (0.00-0.03) |
+| Whole path, Claude Haiku 5.5 as the agent | 0.85 (0.70-0.93) | 0.92 (0.78-0.97) | 0.02 (0.01-0.06) |
+
+The other 44 prompts are the ones two careful readers can disagree on, so the
+table above is the easier part. Against each rater alone, doubtful answers left
+out:
+
+| Whole path | Recall | Precision | False positives |
+|---|---|---|---|
+| Sonnet, Claude labels | 0.85 | 0.94 | 0.01 |
+| Haiku, Claude labels | 0.85 | 0.85 | 0.04 |
+| Sonnet, Gemini labels | 0.61 | 1.00 | 0.00 |
+| Haiku, Gemini labels | 0.61 | 0.90 | 0.03 |
+
+The ranges are 95% intervals. The hook asked about 42% of these prompts.
+
+An earlier set of 420 prompts, scored with a looser filter that asked about 65%
+of them, gave recall 0.95, precision 0.90 (0.896) and false positives 0.03 with
+Sonnet, and precision 0.69 with false positives 0.11 with Haiku. The filter was
+made stricter after that run, which is why a new set was needed.
+
+An agent busy with a real task was tried on a small scale: two-turn sessions
+with real edits and a throwaway database, where the second message corrected
+the first result and asked for more work. It counts the sessions that saved the
+lesson.
+
+| Agent | With the reminder | Without it | Saved on an ordinary message |
+|---|---|---|---|
+| Claude Haiku 5.5 | 10 of 12 | 0 of 12 | 0 of 8 |
+| Claude Sonnet 5.6 | 6 of 6 | 6 of 6 | 0 of 4 |
+
+Sonnet saved it with the MCP instructions alone, so in this test the reminder
+only made a difference for the smaller model.
+
+Limits: one user, one main language, and few corrections, so the intervals are
+wide. In English the filter was only checked on prompts of WildFeedback
+conversations about software.
+
+### Rebuilding the weights
+
+```sh
+cargo run --release -p saispace-core --example train_corrections -- real.jsonl wildfeedback.jsonl
+```
+
+The weights come from 1,371 labelled prompts of that same user's other sessions,
+which are private and not in the repository, and from 4,000 prompts of
+[WildFeedback](https://huggingface.co/datasets/microsoft/WildFeedback)
+(Microsoft, [ODC-BY](https://opendatacommons.org/licenses/by/1-0/)): 1,000 that
+its annotation marks as dissatisfied (negative feedback, revision, factual
+error, ignored, style or lower quality) and 3,000 that it does not, all from
+conversations about software. The script prints figures for sessions left out of
+the training and never reads `bench/holdout/`.
 
 ## External runs
 
@@ -196,10 +281,12 @@ Auto-generated from the newest `bench/history.jsonl` record; `sai check --fix` k
 | `correction_recall` | 0.906 |
 | `dupes_precision` | 1.000 |
 | `dupes_recall` | 1.000 |
+| `holdout_correction_asked` | 0.838 |
 | `holdout_correction_f1` | 0.681 |
 | `holdout_correction_fpr` | 0.026 |
 | `holdout_correction_precision` | 0.926 |
 | `holdout_correction_recall` | 0.538 |
+| `holdout_other_asked` | 0.500 |
 | `index_bytes` | 1881.000 |
 | `index_tokens_est` | 471.000 |
 | `mcp_surface_tokens_est` | 1397.000 |

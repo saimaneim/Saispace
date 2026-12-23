@@ -110,6 +110,21 @@ fn nudge_user_prompt_submit_and_opencode_shape() {
     assert!(neutral.status.success());
     assert_eq!(stdout_str(&neutral), "");
 
+    let events = || {
+        fs::read_to_string(sb.root.join("data/kpi-events.jsonl")).expect("the correction is logged")
+    };
+    let logged = events();
+    let maybe = sb.run_sai(
+        &["memory", "nudge"],
+        Some(
+            r#"{"hook_event_name":"UserPromptSubmit","prompt":"I said the footer, not the header"}"#,
+        ),
+        &[],
+    );
+    assert!(maybe.status.success());
+    assert_eq!(stdout_str(&maybe).trim(), CORRECTION_REMINDER);
+    assert_eq!(events(), logged, "a doubt is not counted as a correction");
+
     let malformed = sb.run_sai(&["memory", "nudge"], Some("{{{not json"), &[]);
     assert!(malformed.status.success());
     assert_eq!(stdout_str(&malformed), "");

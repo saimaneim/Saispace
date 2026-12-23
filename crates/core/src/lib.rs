@@ -1,5 +1,6 @@
 pub mod anchor;
 pub mod code;
+pub mod correction_model;
 pub mod db;
 pub mod doctor;
 pub mod error;

@@ -67,10 +67,12 @@ Shipped fixtures, from the last `sai bench --record` run:
 | `correction_recall` | 0.906 |
 | `dupes_precision` | 1.000 |
 | `dupes_recall` | 1.000 |
+| `holdout_correction_asked` | 0.838 |
 | `holdout_correction_f1` | 0.681 |
 | `holdout_correction_fpr` | 0.026 |
 | `holdout_correction_precision` | 0.926 |
 | `holdout_correction_recall` | 0.538 |
+| `holdout_other_asked` | 0.500 |
 | `index_bytes` | 1881.000 |
 | `index_tokens_est` | 471.000 |
 | `mcp_surface_tokens_est` | 1397.000 |

@@ -1,6 +1,7 @@
 use chrono::{SecondsFormat, Utc};
 use saispace_core::learning::{
-    CORRECTION_REMINDER, STOP_REMINDER, analyze_transcript, is_correction, repeated_errors,
+    CORRECTION_REMINDER, PromptReading, STOP_REMINDER, analyze_transcript, read_prompt,
+    repeated_errors,
 };
 use saispace_core::{default_db_path, kpi_events_path_for};
 use serde::Deserialize;
@@ -437,13 +438,20 @@ fn handle_user_prompt(payload: &HookPayload) {
     else {
         return;
     };
-    if payload.is_follow_up_invocation() || !is_correction(prompt) {
+    if payload.is_follow_up_invocation() {
+        return;
+    }
+    let reading = read_prompt(prompt);
+    if reading == PromptReading::Other {
         return;
     }
     crate::out!(
         "{}",
         reminder_response(payload.dialect(), CORRECTION_REMINDER)
     );
+    if reading == PromptReading::Maybe {
+        return;
+    }
     let mut event = serde_json::json!({
         "ts": now_rfc3339(),
         "event": "correction",
