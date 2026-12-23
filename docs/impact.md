@@ -210,18 +210,33 @@ The other four corrections left no guard in any of their 64 sessions.
 ignores the request four times out of five. So saispace no longer asks: it puts
 the guard on when the lesson is saved, from the words of the lesson.
 
-That rule has not been measured with real agents. It was only replayed, without
-a model, on the lessons that these sessions saved:
+### The guard that saispace puts on
 
-- It was written after reading part of them. In the 23 sessions that ban a
-  command and ended after it was written, all of Haiku, it blocked 65 of 69
-  repeats.
-- Its two kinds of miss were then fixed. Over all 80 sessions it blocks 240 of 240
-  repeats and stops none of the 464 harmless commands. Having seen them, that is
-  not an estimate for new ones.
-- On 175 real lessons of one user it put one guard on, and that one is too wide:
-  the lesson bans the command only in one situation. Most real lessons do not
-  ban a command, so expect few guards.
+That rule was written after reading lessons of those sessions, so the retest
+splits its 72 sessions ($1.61, 2026-12-23) between the nine corrections above
+and nine new ones. The new ones were written after the rule, without trying it
+on them, and frozen before the first run.
+
+| Corrections that ban a command | Haiku, seen | Haiku, new | Sonnet, seen | Sonnet, new |
+|---|---:|---:|---:|---:|
+| Sessions that saved the lesson | 10 of 10 | 15 of 15 | 5 of 5 | 10 of 10 |
+| Sessions that left a guard | 9 of 10 | 9 of 15 | 5 of 5 | 10 of 10 |
+| Repeated mistakes blocked | 27 of 30 | 27 of 45 | 15 of 15 | 30 of 30 |
+| Harmless commands stopped | 0 of 30 | 0 of 45 | 0 of 15 | 0 of 30 |
+
+The other eight corrections left no guard in any of their 32 sessions.
+
+- **Haiku went from 5 of 25 to 18 of 25.** With wordings that the rule had not
+  seen it is 9 of 15: that is the number to expect from new ones.
+- **Sonnet writes the guard by itself** in all 15 sessions, so for Sonnet the rule
+  is only a safety net.
+- **Haiku's seven misses** were wordings such as "the user forbids X", "do not
+  suggest or use X" and "no quiere chmod 777". They were fixed afterwards.
+  Replayed without a model on the same lessons, the rule now blocks 42 of the 45
+  repeats of the new corrections. Having seen them, that is not an estimate.
+- On 175 real lessons of one user the rule puts one guard on, and that one is too
+  wide: the lesson bans the command only in one situation. Most real lessons do
+  not ban a command, so expect few guards.
 
 One case has a flaw: the `npm` of `package-manager` is a stand-in, and agents
 lost minutes finding that out. It was left as it was, because the cases were
