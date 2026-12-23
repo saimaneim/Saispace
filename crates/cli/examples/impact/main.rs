@@ -19,6 +19,8 @@ mod lab;
 #[cfg(unix)]
 mod report;
 #[cfg(unix)]
+mod reported;
+#[cfg(unix)]
 mod session;
 #[cfg(unix)]
 mod simulated;

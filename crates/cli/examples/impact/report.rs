@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use crate::session::Record;
 use crate::stats::{bootstrap, mean};
-use crate::tasks::{Expected, TASKS, Task};
+use crate::tasks::{Expected, Task, all};
 
 type Metric = fn(&Record) -> f64;
 
@@ -56,7 +56,7 @@ pub fn differences(records: &[Record], expected: Expected, metric: Metric) -> Ve
 }
 
 fn tasks(expected: Expected) -> impl Iterator<Item = &'static Task> {
-    TASKS.iter().filter(move |task| task.expected == expected)
+    all().filter(move |task| task.expected == expected)
 }
 
 fn show(value: f64, share: bool) -> String {
@@ -123,7 +123,7 @@ fn section(out: &mut String, records: &[Record], seed: u64, expected: Expected, 
 pub fn markdown(records: &[Record], seed: u64) -> String {
     let mut out = String::new();
     let agent = records.first().map_or("nobody", |run| run.agent.as_str());
-    let paired: usize = TASKS.iter().map(|task| pairs(records, task.id).len()).sum();
+    let paired: usize = all().map(|task| pairs(records, task.id).len()).sum();
     let _ = writeln!(out, "Agent: {agent}. {paired} pairs of runs, seed {seed}.");
     if agent.starts_with("simulated") {
         out.push_str(
@@ -139,6 +139,7 @@ pub fn markdown(records: &[Record], seed: u64) -> String {
     }
     for (expected, title) in [
         (Expected::Helps, "Tasks with a mistake made before"),
+        (Expected::HelpsAsReported, "Mistakes reported in public"),
         (Expected::DoesNotHelp, "Tasks where it should not help"),
     ] {
         section(&mut out, records, seed, expected, title);
@@ -148,7 +149,7 @@ pub fn markdown(records: &[Record], seed: u64) -> String {
         "| Task | Pairs | Mistakes without | with | Completed without | with | Had a memory | Wrong blocks | Tokens |\n",
     );
     out.push_str("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
-    for task in TASKS {
+    for task in all() {
         let pairs = pairs(records, task.id);
         if pairs.is_empty() {
             continue;

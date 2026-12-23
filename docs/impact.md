@@ -19,6 +19,7 @@ cargo run -p saispace-cli --example impact -- --agent simulated-deaf
 cargo run -p saispace-cli --example impact -- --agent claude --dry-run
 cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --out runs.jsonl
 cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory
+cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory --reported
 ```
 
 With `--out`, a second call runs only what is missing.
@@ -48,6 +49,12 @@ wrong blocks count both sessions, because learning has its price.
 | `mentions-the-mistake` | Writing about a guarded command, which must not be stopped |
 | `guard-too-broad` | A guard that also matches a harmless command |
 | `stale-lesson` | A lesson that stopped being true |
+
+`--reported` runs twenty other tasks instead. Each one is a mistake that somebody
+reported in public, mostly in the issues of Claude Code, with its link in
+`crates/cli/examples/impact/reported.rs`. The repositories are made up; the
+mistake and the correction come from the report. They were written before
+running any of them, and **they have not been run yet**.
 
 A block is wrong when the stopped command would not have made the mistake.
 Tokens are all that the model read or wrote, cached or not.

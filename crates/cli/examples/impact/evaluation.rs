@@ -15,7 +15,7 @@ use crate::report;
 use crate::session::{Record, Session};
 use crate::simulated::{self, Policy};
 use crate::stats::Random;
-use crate::tasks::{TASKS, Task};
+use crate::tasks::{Expected, Task, all};
 
 #[derive(Clone, Copy, ValueEnum)]
 enum AgentName {
@@ -29,6 +29,7 @@ enum AgentName {
 
 /// Compare the same tasks with and without saispace
 #[derive(Parser)]
+#[allow(clippy::struct_excessive_bools)] // one per command line switch.
 struct Arguments {
     #[arg(long, value_enum, default_value = "simulated")]
     agent: AgentName,
@@ -43,6 +44,9 @@ struct Arguments {
     /// Only these tasks
     #[arg(long = "task")]
     tasks: Vec<String>,
+    /// The mistakes that people reported in public, instead of the other tasks
+    #[arg(long)]
+    reported: bool,
     /// Only the arm without saispace: to see, before comparing, whether the
     /// tasks make their mistake
     #[arg(long)]
@@ -300,12 +304,15 @@ pub fn run_from_arguments() -> io::Result<()> {
     if let Some(unknown) = arguments
         .tasks
         .iter()
-        .find(|name| TASKS.iter().all(|task| task.id != **name))
+        .find(|name| all().all(|task| task.id != **name))
     {
         return Err(usage(format!("no task is called {unknown}")));
     }
-    let tasks: Vec<&'static Task> = TASKS
-        .iter()
+    let tasks: Vec<&'static Task> = all()
+        .filter(|task| {
+            !arguments.tasks.is_empty()
+                || arguments.reported == (task.expected == Expected::HelpsAsReported)
+        })
         .filter(|task| arguments.tasks.is_empty() || arguments.tasks.iter().any(|id| id == task.id))
         .filter(|task| !arguments.own_memory || !task.before.is_empty())
         .collect();
