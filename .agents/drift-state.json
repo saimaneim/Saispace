@@ -1,9 +1,10 @@
 [
   {
     "link_id": "cli-docs-drift",
-    "source_hash": "7c55f4afc4b36637",
+    "source_hash": "70043033b472ba86",
     "target_ref": "docs/cli.md##CLI reference",
-    "status": "updated"
+    "status": "acked",
+    "ack_reason": "no command or flag changed; lifecycle.md covers the new behaviour"
   },
   {
     "link_id": "mcp-docs-drift",

@@ -31,7 +31,7 @@ const MAX_ERRORS_PER_SESSION: usize = 10;
 const FIX_WINDOW: usize = 12;
 const SNIPPET_CHARS: usize = 240;
 /// A refused or interrupted tool call is the user's choice, not an error.
-const REFUSALS: [&str; 3] = [
+pub(crate) const REFUSALS: [&str; 3] = [
     "doesn't want to proceed",
     "request interrupted",
     "user rejected",
@@ -57,7 +57,7 @@ pub fn default_claude_code_path(home: Option<&Path>) -> Option<PathBuf> {
 
 /// Every `*.jsonl` under `root` (or `root` itself when it is one), sorted.
 /// Symlinked directories are not followed.
-fn transcript_files(root: &Path, skipped: &mut Vec<String>) -> CoreResult<Vec<PathBuf>> {
+pub(crate) fn transcript_files(root: &Path, skipped: &mut Vec<String>) -> CoreResult<Vec<PathBuf>> {
     if root.is_file() {
         return Ok(vec![root.to_path_buf()]);
     }
@@ -134,7 +134,7 @@ fn snippet(text: &str, max: usize) -> String {
 /// The project name of a session's `cwd`: the one its marker declares, else
 /// the folder of the nearest ancestor with a `.git` when it still exists on
 /// disk, else the folder itself. A linked worktree counts as its repository.
-fn project_of(cwd: &str) -> Option<String> {
+pub(crate) fn project_of(cwd: &str) -> Option<String> {
     let path = canonical_project_path(Path::new(cwd));
     let path = path.as_path();
     if let Some((_, name)) = find_project_marker(path) {
@@ -147,7 +147,7 @@ fn project_of(cwd: &str) -> Option<String> {
     non_empty(root.file_name().map(|n| n.to_string_lossy().into_owned()))
 }
 
-fn text_blocks(content: &Value) -> String {
+pub(crate) fn text_blocks(content: &Value) -> String {
     match content {
         Value::String(text) => text.clone(),
         Value::Array(blocks) => blocks
@@ -491,7 +491,7 @@ fn lossy_lines(mut reader: BufReader<File>, path: &Path, report: &mut ImportRepo
 
 /// The first `cwd` in a transcript, so every candidate knows its project
 /// before any entry is processed.
-fn first_cwd(path: &Path) -> Option<String> {
+pub(crate) fn first_cwd(path: &Path) -> Option<String> {
     let mut reader = BufReader::new(File::open(path).ok()?);
     let mut buffer = Vec::new();
     while reader.read_until(b'\n', &mut buffer).ok()? > 0 {

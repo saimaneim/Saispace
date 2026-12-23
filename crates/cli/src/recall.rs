@@ -11,8 +11,8 @@ use crate::nudge::{Dialect, HookPayload, append_kpi_event, now_rfc3339, session_
 use saispace_core::anchor::Lang;
 use saispace_core::models::Memory;
 use saispace_core::recall::{
-    MAX_GUARD_DENIALS, MAX_RECALL_HITS, command_fingerprint, detect_hosts, normalize_text,
-    render_guard, render_recall, render_warning,
+    MAX_GUARD_DENIALS, MAX_RECALL_HITS, command_fingerprint, detect_hosts, is_guard,
+    normalize_text, render_guard, render_promotion, render_recall, render_warning,
 };
 use saispace_core::{
     Db, LessonRecord, MemoryScope, contains_token, default_db_path, kpi_events_path_for,
@@ -32,6 +32,11 @@ const HAYSTACK_EDGE_BYTES: usize = 16 * 1024;
 const HINTED_DIR: &str = "hinted";
 const RECALLED_DIR: &str = "recalled";
 const GUARDED_DIR: &str = "guarded";
+const SUGGESTED_DIR: &str = "suggested";
+
+/// Calls sent together fail together: this soon after a lesson was shown, the
+/// agent could not have read it.
+const SAME_BATCH: Duration = Duration::from_secs(10);
 
 /// Shown once per session, when a shell command reads code that `sai code`
 /// answers in one call.
@@ -282,16 +287,6 @@ fn quotes_title(haystack: &str, title: &str) -> bool {
     title.chars().count() >= MIN_QUOTED_TITLE_CHARS && haystack.contains(&title)
 }
 
-/// The shell command of a `PreToolUse` call, when the tool runs one.
-fn shell_command(payload: &HookPayload) -> Option<&str> {
-    payload
-        .tool_input
-        .as_ref()?
-        .get("command")?
-        .as_str()
-        .filter(|command| !command.trim().is_empty())
-}
-
 async fn open_project_scope(payload: &HookPayload) -> Option<(Db, MemoryScope)> {
     let db_path = default_db_path().ok()?;
     // Never create the database from a hook: no database, no lessons.
@@ -318,11 +313,7 @@ async fn open_project_scope(payload: &HookPayload) -> Option<(Db, MemoryScope)> 
 /// Both limits live in the session's marker: when it cannot be read or written
 /// the command goes through, or it would be denied forever.
 pub async fn guard(payload: HookPayload) {
-    // Only Claude's schema (Claude Code, Codex) can deny a call with a reason.
-    if payload.dialect() != Dialect::Claude {
-        return;
-    }
-    let Some(command) = shell_command(&payload) else {
+    let Some(command) = payload.shell_command() else {
         return;
     };
     let Some(session) = payload.session() else {
@@ -356,7 +347,9 @@ pub async fn guard(payload: HookPayload) {
         .take(MAX_RECALL_HITS)
         .collect();
     if hits.is_empty() {
-        warn(&payload, session, &db, found.warn).await;
+        if warns_before(payload.dialect()) {
+            warn(&payload, session, &db, found.warn).await;
+        }
         return;
     }
     let ids: Vec<Uuid> = hits.iter().map(|m| m.id).collect();
@@ -364,22 +357,64 @@ pub async fn guard(payload: HookPayload) {
     if append_marker_lines(&marker, lines).is_err() {
         return;
     }
-    let output = serde_json::json!({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": render_guard(&hits),
-        }
-    });
-    crate::out!("{output}");
+    crate::out!("{}", denial(payload.dialect(), &render_guard(&hits)));
     let _ = db.touch_memories(&ids).await;
     log_lesson_event("guard", session, &payload, ids);
 }
 
+/// The answer that stops the command, with `reason` for the agent.
+fn denial(dialect: Dialect, reason: &str) -> Value {
+    match dialect {
+        // Codex rejects any field it does not know.
+        Dialect::Claude => serde_json::json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": reason,
+            }
+        }),
+        Dialect::Gemini | Dialect::Antigravity => {
+            serde_json::json!({ "decision": "deny", "reason": reason })
+        }
+        Dialect::Cursor => serde_json::json!({
+            "permission": "deny",
+            "user_message": reason,
+            "agent_message": reason,
+        }),
+        Dialect::Copilot => serde_json::json!({
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        }),
+    }
+}
+
+/// Whether the agent takes context for a command it is about to run. The
+/// others get the warning with the command's result.
+fn warns_before(dialect: Dialect) -> bool {
+    dialect == Dialect::Claude
+}
+
+/// Whether a warning was printed for a command that already ran.
+async fn late_warning(payload: &HookPayload) -> bool {
+    if warns_before(payload.dialect()) {
+        return false;
+    }
+    let (Some(command), Some(session)) = (payload.shell_command(), payload.session()) else {
+        return false;
+    };
+    let Some((db, scope)) = open_project_scope(payload).await else {
+        return false;
+    };
+    let Ok(found) = db.guarded_memories(scope, command).await else {
+        return false;
+    };
+    warn(payload, session, &db, found.warn).await
+}
+
 /// Hands over the lessons whose guard only warns and the session has not seen.
-async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Vec<Memory>) {
+async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Vec<Memory>) -> bool {
     let Some(marker) = session_marker_path_in(RECALLED_DIR, session) else {
-        return;
+        return false;
     };
     let already = shown_ids(&marker);
     let hits: Vec<_> = found
@@ -389,15 +424,16 @@ async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Vec<Memory>)
         .collect();
     let ids: Vec<Uuid> = hits.iter().map(|m| m.id).collect();
     if ids.is_empty() || append_marker_lines(&marker, ids.iter().map(Uuid::to_string)).is_err() {
-        return;
+        return false;
     }
     print_context(payload, &render_warning(&hits));
     let _ = db.touch_memories(&ids).await;
     log_lesson_event("recall", session, payload, ids);
+    true
 }
 
 pub async fn run(payload: HookPayload) {
-    if !recall(&payload).await {
+    if !recall(&payload).await && !late_warning(&payload).await {
         code_hint(&payload);
     }
 }
@@ -439,7 +475,7 @@ fn code_hint(payload: &HookPayload) {
     if payload.event() != "PostToolUse" || payload.dialect() == Dialect::Antigravity {
         return;
     }
-    let (Some(command), Some(session)) = (shell_command(payload), payload.session()) else {
+    let (Some(command), Some(session)) = (payload.shell_command(), payload.session()) else {
         return;
     };
     let has_database = default_db_path().is_ok_and(|path| path.exists());
@@ -493,6 +529,7 @@ async fn recall(payload: &HookPayload) -> bool {
     };
     let marker = session_marker_path_in(RECALLED_DIR, session);
     let already = marker.as_ref().map_or_else(Vec::new, shown_ids);
+    let had_time = marker.as_deref().is_some_and(older_than_a_batch);
     let (again, hits): (Vec<_>, Vec<_>) = found
         .into_iter()
         // Output that names the memory's id or quotes its title is a listing
@@ -504,12 +541,23 @@ async fn recall(payload: &HookPayload) -> bool {
     if !again.is_empty() {
         log_lesson_event("repeat", session, payload, again.iter().map(|m| m.id));
     }
+    let promotion = match again.first() {
+        Some(lesson) if had_time => suggest_promotion(&db, session, lesson).await,
+        _ => None,
+    };
     let hits: Vec<_> = hits.into_iter().take(MAX_RECALL_HITS).collect();
     if hits.is_empty() {
-        return false;
+        if let Some(promotion) = &promotion {
+            print_context(payload, promotion);
+        }
+        return promotion.is_some();
     }
     let ids: Vec<Uuid> = hits.iter().map(|m| m.id).collect();
-    let context = render_recall(&hits, &records(&ids));
+    let mut context = render_recall(&hits, &records(&ids));
+    if let Some(promotion) = promotion {
+        context.push('\n');
+        context.push_str(&promotion);
+    }
     print_context(payload, &context);
     if let Some(path) = &marker {
         // Not remembered, the lesson shows once more: nothing is blocked.
@@ -518,6 +566,26 @@ async fn recall(payload: &HookPayload) -> bool {
     let _ = db.touch_memories(&ids).await;
     log_lesson_event("recall", session, payload, ids);
     true
+}
+
+fn older_than_a_batch(marker: &Path) -> bool {
+    marker
+        .metadata()
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|shown| SystemTime::now().duration_since(shown).ok())
+        .is_some_and(|age| age > SAME_BATCH)
+}
+
+/// Once per session, and never for a lesson that already has a guard: the
+/// lesson was read and its error came back, so reading it is not enough.
+async fn suggest_promotion(db: &Db, session: &str, lesson: &Memory) -> Option<String> {
+    let triggers = db.memory_triggers(lesson.id).await.ok()?;
+    let marker = session_marker_path_in(SUGGESTED_DIR, session)?;
+    if triggers.iter().any(|t| is_guard(t)) || !claim(&marker) {
+        return None;
+    }
+    Some(render_promotion(lesson))
 }
 
 #[cfg(test)]

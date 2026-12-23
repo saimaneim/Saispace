@@ -4,6 +4,7 @@ import {
   type CommandRunner,
   createSaispacePlugin,
   ENTRY_KEY,
+  type FinishedCall,
   NUDGE_ENTRY_KEY,
   type OpenCodeEvent,
   RECALL_ENTRY_KEY,
@@ -358,5 +359,39 @@ describe("tool recall", () => {
     await createSaispacePlugin(runner).setup(ctx);
     await drained();
     expect(puts.filter((p) => p.key === RECALL_ENTRY_KEY)).toHaveLength(0);
+  });
+
+  it("stops a guarded command and hands over the lesson before the next request", async () => {
+    const reason = "saispace guard: use the PID";
+    const denial = JSON.stringify({
+      hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: reason },
+    });
+    const { runner, calls } = makeRunner((_args, stdin) => {
+      if (stdin?.includes("PreToolUse") && stdin.includes("pkill")) return { exitCode: 0, stdout: denial };
+      if (stdin?.includes("PostToolUse")) return { exitCode: 0, stdout: hookOutput };
+      return { exitCode: 0, stdout: "" };
+    });
+    const { ctx, puts, drained } = makeContext([
+      { type: "session.tool.success", data: { sessionID: "s1", id: "c1", name: "shell", content: [] } },
+    ]);
+    const hooks = new Map<string, (call: FinishedCall) => Promise<void>>();
+    ctx.tool = { hook: async (name, callback) => hooks.set(name, callback) };
+    await createSaispacePlugin(runner).setup(ctx);
+    await drained();
+    expect(calls.filter((c) => c.stdin?.includes("PostToolUse"))).toHaveLength(0);
+
+    const before = (tool: string, command: string) =>
+      hooks.get("execute.before")?.({ tool, sessionID: "s1", input: { command } });
+    await expect(before("shell", "pkill -f x")).rejects.toThrow(reason);
+    await expect(before("shell", "ls")).resolves.toBeUndefined();
+    const asked = calls.length;
+    await expect(before("read", "pkill -f x")).resolves.toBeUndefined();
+    expect(calls).toHaveLength(asked);
+
+    await hooks.get("execute.after")?.({
+      tool: "shell", sessionID: "s1", id: "c2", status: "completed",
+      input: { command: "ls" }, result: { content: [{ type: "text", text: "boom" }] },
+    });
+    expect(puts).toContainEqual({ sessionID: "s1", key: RECALL_ENTRY_KEY, value: lesson });
   });
 });

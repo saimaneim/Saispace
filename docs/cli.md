@@ -267,6 +267,7 @@ sai migrate [--dry-run] [--to VERSION]  # apply schema migrations, or print thei
 sai doctor [--deep] [--json]  # database, index and connected agents
 sai kpi                       # daily memory and learning KPIs
 sai kpi lessons               # which lessons work, and which errors come back anyway
+sai lesson promote <id>       # the guard or check that would hold a lesson; --apply, --enforce, --undo
 sai demo [--json]             # search, error recall and checks on a throwaway database
 sai upgrade [--check]         # install the latest GitHub release, or restore missing parts
 sai tui [--lang en|es]        # browse memories, links, plan, history and status (needs a terminal)
@@ -333,7 +334,8 @@ sai learn pr 52 --save        # drafts in .agents/learn/pr-52 + KPI event
 ```
 
 Each finding is mapped to the lowest durable rung: a static link, a static
-check, a regression test or an active memory. `--save` writes rung 1/2 drafts,
+check, a regression test or an active memory. `--save` writes rung 1/2 drafts
+(a check draft forbids the code the comment rejects in backticks, if any),
 persists rung 4 as active memories (`review/<category>/<hash of the comment>`), and records the KPI
 event. `sai kpi` reports
 `pr_reviews_ingested_7d`, `promoted_to_rule_or_link_7d` and

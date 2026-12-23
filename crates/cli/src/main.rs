@@ -28,6 +28,7 @@ mod git;
 mod init;
 mod kpi;
 mod learn;
+mod lesson;
 mod link;
 mod memory;
 mod migrate;
@@ -89,6 +90,9 @@ enum Command {
     #[command(about = "Turn pull request reviews into links, checks, tests or memories")]
     #[command(subcommand)]
     Learn(learn::LearnCommand),
+    #[command(about = "Turn a saved lesson into a guard or check that holds it")]
+    #[command(subcommand)]
+    Lesson(lesson::LessonCommand),
     #[command(about = "Apply embedded schema migrations, or print their SQL")]
     Migrate(migrate::MigrateArgs),
     #[command(about = "Index symbols and inspect symbol-level memory anchors")]
@@ -202,6 +206,7 @@ fn main() -> ExitCode {
         Command::Check(args) => rules::check(&args),
         Command::Link(cmd) => link::run(&cmd),
         Command::Learn(cmd) => learn::run(&cmd),
+        Command::Lesson(cmd) => lesson::run(&cmd).map(|()| ExitCode::SUCCESS),
         Command::Migrate(args) => migrate::run(&args),
         Command::Anchor(cmd) => anchor::run(&cmd),
         Command::Drift(args) => drift::run(&args),

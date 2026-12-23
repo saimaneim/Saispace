@@ -1,7 +1,8 @@
 name: saispace
 version: 1.0.0
-description: "saispace memory in Hermes: the project's memory index on the first turn, a reminder to save lessons when you correct the agent, and the saved fix when a tool fails with an error seen before. Calls the local `sai` CLI; nothing leaves the machine."
+description: "saispace memory in Hermes: the project's memory index on the first turn, a reminder to save lessons when you correct the agent, a guard on commands a lesson stops, and the saved fix when a tool fails with an error seen before. Calls the local `sai` CLI; nothing leaves the machine."
 author: saispace
 provides_hooks:
   - pre_llm_call
+  - pre_tool_call
   - transform_tool_result

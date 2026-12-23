@@ -7,6 +7,7 @@
 use crate::{CliError, CliResult};
 use chrono::{SecondsFormat, Utc};
 use clap::{Args, Subcommand};
+use saispace_core::promote::{code_regex, quotes};
 use saispace_core::{Db, MemoryKind, SaveMemoryInput, default_db_path};
 use serde::Deserialize;
 use serde_json::Value;
@@ -468,11 +469,7 @@ fn save(
                         excerpt = toml::Value::from(finding.excerpt.as_str())
                     )
                 } else {
-                    format!(
-                        "# draft from PR #{n}: describe the repeated pattern\nid = \"{slug}\"\ndescription = {excerpt}\nseverity = \"warn\"\nfiles = [\"**/*\"]\n\n[check]\nkind = \"forbid\"\npattern = 'TODO'\n",
-                        n = args.number,
-                        excerpt = toml::Value::from(finding.excerpt.as_str())
-                    )
+                    check_draft(args.number, &slug, finding)
                 };
                 fs::write(&path, scaffold)?;
                 drafts += 1;
@@ -514,6 +511,29 @@ fn save(
         promoted
     );
     Ok(())
+}
+
+/// A comment that quotes the code it rejects fills the pattern in; any other
+/// leaves it to whoever finishes the draft.
+fn check_draft(number: u64, slug: &str, finding: &Finding) -> String {
+    let rejected = quotes("", &finding.body, &|_| false)
+        .rejected
+        .into_iter()
+        .next();
+    let pattern = rejected.map_or_else(|| "TODO".to_string(), |code| code_regex(&code));
+    let files = Path::new(&finding.file)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map_or_else(
+            || "**/*".to_string(),
+            |extension| format!("**/*.{extension}"),
+        );
+    format!(
+        "# draft from PR #{number}: describe the repeated pattern\nid = \"{slug}\"\ndescription = {}\nseverity = \"warn\"\nfiles = [{}]\n\n[check]\nkind = \"forbid\"\npattern = {}\n",
+        toml::Value::from(finding.excerpt.as_str()),
+        toml::Value::from(files),
+        toml::Value::from(pattern),
+    )
 }
 
 /// A stable topic per finding, from its text: the line is missing on outdated
@@ -607,6 +627,17 @@ mod tests {
             "src/x.rs",
         ));
         assert_eq!(memory.rung, "4 memory");
+    }
+
+    #[test]
+    fn a_draft_forbids_the_code_the_comment_rejects() {
+        let quoted = classify(&comment("Use `expect` instead of `unwrap()`.", "src/x.rs"));
+        let draft = check_draft(7, "pr7-code-pattern-0", &quoted);
+        let rule: saispace_rules::RuleDef = toml::from_str(&draft).expect("draft");
+        assert_eq!(rule.files, ["**/*.rs"]);
+        assert!(draft.contains("unwrap"), "{draft}");
+        let vague = classify(&comment("This naming is odd", "src/x.rs"));
+        assert!(check_draft(7, "pr7-code-pattern-1", &vague).contains("TODO"));
     }
 
     #[test]

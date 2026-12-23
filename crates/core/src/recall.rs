@@ -225,26 +225,53 @@ fn normalize_guard(action: GuardAction, regex: &str) -> Result<String, String> {
     Ok(format!("{prefix}{regex}"))
 }
 
+/// A command guard ready to be tried on many commands.
+pub struct Guard {
+    action: GuardAction,
+    regex: regex::Regex,
+}
+
+impl Guard {
+    /// `None` when `pattern` is not a command guard.
+    #[must_use]
+    pub fn parse(pattern: &str) -> Option<Self> {
+        let (action, regex) = split_guard(pattern)?;
+        let regex = regex::Regex::new(regex).ok()?;
+        Some(Self { action, regex })
+    }
+
+    /// The line of `command` the guard matches. The match has to start in the
+    /// command's code: a commit message or a script in a heredoc that mentions
+    /// the mistake does not make it.
+    #[must_use]
+    pub fn matched_line<'a>(&self, command: &'a str) -> Option<&'a str> {
+        if !self.regex.is_match(command) {
+            return None;
+        }
+        let text = crate::shell::text_spans(command);
+        let mut from = 0;
+        while let Some(hit) = self.regex.find_at(command, from) {
+            if let Some(span) = text.iter().find(|span| span.contains(&hit.start())) {
+                from = span.end;
+                continue;
+            }
+            let blank = hit.as_str().len() - hit.as_str().trim_start().len();
+            let at = hit.start() + blank;
+            let start = command[..at].rfind('\n').map_or(0, |i| i + 1);
+            let end = command[at..].find('\n').map_or(command.len(), |i| at + i);
+            return Some(command[start..end].trim());
+        }
+        None
+    }
+}
+
 /// What a guard does with a shell command about to run, or `None` when it does
-/// not match. The match has to start in the command's code: a commit message or a script in a heredoc
-/// that mentions the mistake does not make it. Any other trigger never guards,
-/// and a guard never fires on tool output.
+/// not match. Any other trigger never guards, and a guard never fires on tool
+/// output.
 #[must_use]
 pub fn guard_fires(pattern: &str, command: &str) -> Option<GuardAction> {
-    let (action, regex) = split_guard(pattern)?;
-    let regex = regex::Regex::new(regex).ok()?;
-    if !regex.is_match(command) {
-        return None;
-    }
-    let text = crate::shell::text_spans(command);
-    let mut from = 0;
-    while let Some(hit) = regex.find_at(command, from) {
-        match text.iter().find(|span| span.contains(&hit.start())) {
-            Some(span) => from = span.end,
-            None => return Some(action),
-        }
-    }
-    None
+    let guard = Guard::parse(pattern)?;
+    guard.matched_line(command).map(|_| guard.action)
 }
 
 /// Normalizes, dedupes and caps a trigger list.
@@ -280,12 +307,11 @@ pub fn trigger_fires(pattern: &str, haystack: &str, hosts: &[&str]) -> bool {
     }
 }
 
-/// The part of a memory worth repeating when it is recalled: the `Learned:`
-/// line when there is one (the fix), otherwise the start of the content.
+/// What a memory's `Learned:` line says, on one line: the fix.
 #[must_use]
-pub fn lesson_text(content: &str, max: usize) -> String {
+pub fn learned_part(content: &str) -> Option<String> {
     let flat = excerpt(content, usize::MAX);
-    let lesson = [
+    [
         "**Learned:**",
         "**Learned**:",
         "Learned:",
@@ -295,8 +321,14 @@ pub fn lesson_text(content: &str, max: usize) -> String {
     .iter()
     .find_map(|marker| flat.find(marker).map(|i| flat[i + marker.len()..].trim()))
     .filter(|rest| !rest.is_empty())
-    .unwrap_or(&flat);
-    excerpt(lesson, max)
+    .map(str::to_string)
+}
+
+/// The part of a memory worth repeating when it is recalled: the fix when it
+/// names one, otherwise the start of the content.
+#[must_use]
+pub fn lesson_text(content: &str, max: usize) -> String {
+    learned_part(content).map_or_else(|| excerpt(content, max), |lesson| excerpt(&lesson, max))
 }
 
 /// Context handed to the agent right after a tool call whose output matched a
@@ -327,6 +359,19 @@ pub fn render_recall(hits: &[Memory], records: &BTreeMap<String, LessonRecord>) 
         "If the lesson no longer applies or was wrong, fix it under the same topic_key instead of ignoring it.",
     );
     out
+}
+
+/// Context for an error that came back in the session that was shown its
+/// lesson: a stronger measure is the user's call.
+#[must_use]
+pub fn render_promotion(lesson: &Memory) -> String {
+    let id = crate::short_id(lesson.id);
+    format!(
+        "saispace: the lesson \"{}\" [{id}] was shown in this session and its error came back. \
+         `sai lesson promote {id}` proposes a guard or check and what it would have caught; if it finds none, \
+         pass your own with --guard '<regex>'. Show the user the proposal and add --apply only if they agree.",
+        excerpt(&lesson.title, 90)
+    )
 }
 
 /// Opens a guard's deny reason, so a transcript can tell a call saispace

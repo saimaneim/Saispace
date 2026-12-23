@@ -39,6 +39,10 @@ const CLAUDE_HOOKS: &[(&str, &str)] = &[
 /// reach the agent, and the stop hook already counts corrections.
 const CURSOR_HOOKS: &[(&str, &str)] = &[
     ("sessionStart", "sai memory context 2>/dev/null || true"),
+    (
+        "beforeShellExecution",
+        "sai memory nudge 2>/dev/null || true",
+    ),
     ("postToolUse", "sai memory nudge 2>/dev/null || true"),
     ("postToolUseFailure", "sai memory nudge 2>/dev/null || true"),
     (
@@ -47,21 +51,33 @@ const CURSOR_HOOKS: &[(&str, &str)] = &[
     ),
 ];
 
-/// Gemini CLI and Qwen Code share one schema and answer JSON only. `AfterTool`
+/// Gemini CLI answers JSON only. `BeforeTool` can deny a command, `AfterTool`
 /// appends `additionalContext`, `BeforeAgent` can add it to the prompt and
 /// `SessionStart` injects it; neither writes Claude's nested output.
 const GEMINI_HOOKS: &[(&str, &str)] = &[
     ("SessionStart", "sai memory context 2>/dev/null || true"),
     ("BeforeAgent", "sai memory nudge 2>/dev/null || true"),
+    ("BeforeTool", "sai memory nudge 2>/dev/null || true"),
     ("AfterTool", "sai memory nudge 2>/dev/null || true"),
 ];
 
+/// Qwen Code left Gemini's schema for Claude's: it skips `BeforeAgent` and
+/// `AfterTool`, which older versions of `sai` installed.
+const QWEN_HOOKS: &[(&str, &str)] = &[
+    ("SessionStart", "sai memory context 2>/dev/null || true"),
+    ("UserPromptSubmit", "sai memory nudge 2>/dev/null || true"),
+    ("PreToolUse", "sai memory nudge 2>/dev/null || true"),
+    ("PostToolUse", "sai memory nudge 2>/dev/null || true"),
+    ("PostToolUseFailure", "sai memory nudge 2>/dev/null || true"),
+];
+
 /// Antigravity: the index at `SessionStart`, the correction reminder at the
-/// first `PreInvocation` of a turn, the saved fix appended to a failed tool's
+/// first `PreInvocation` of a turn, the guard on `PreToolUse`, the saved fix appended to a failed tool's
 /// output (`overwriteResult`) and the `Stop` nudge.
 const ANTIGRAVITY_HOOKS: &[(&str, &str)] = &[
     ("SessionStart", "sai memory context 2>/dev/null || true"),
     ("PreInvocation", "sai memory nudge 2>/dev/null || true"),
+    ("PreToolUse", "sai memory nudge 2>/dev/null || true"),
     ("PostToolUse", "sai memory nudge 2>/dev/null || true"),
     ("Stop", "sai memory nudge 2>/dev/null || true"),
 ];
@@ -69,10 +85,10 @@ const ANTIGRAVITY_HOOKS: &[(&str, &str)] = &[
 /// Tool events wrap their handlers in a matcher; the others list them flat.
 fn antigravity_handler(event: &str, command: &str) -> Value {
     let handler = serde_json::json!({ "type": "command", "command": command });
-    if event == "PostToolUse" {
-        serde_json::json!({ "matcher": "", "hooks": [handler] })
-    } else {
-        handler
+    match event {
+        "PreToolUse" => serde_json::json!({ "matcher": "run_command", "hooks": [handler] }),
+        "PostToolUse" => serde_json::json!({ "matcher": "", "hooks": [handler] }),
+        _ => handler,
     }
 }
 
@@ -228,7 +244,7 @@ fn mcp_client(cmd: &SetupCommand) -> Option<(crate::setup_mcp::Client, McpArgs)>
     })
 }
 
-fn home_dir() -> CliResult<PathBuf> {
+pub(crate) fn home_dir() -> CliResult<PathBuf> {
     std::env::var_os("HOME")
         .filter(|h| !h.is_empty())
         .map(PathBuf::from)
@@ -958,8 +974,15 @@ pub fn plan_uninstall_cursor(config: &Path) -> CliResult<Vec<Step>> {
 }
 
 /// Idempotently merges grouped hooks (Claude's shape) into an agent's JSON
-/// file. `hooks` carries each event and the exact command to install.
-fn plan_install_grouped(path: &Path, hooks: &[(&str, String)]) -> CliResult<Vec<Step>> {
+/// file. `hooks` carries each event and the exact command to install, `stale`
+/// those an older version installed and the agent no longer reads.
+/// `shell_tool` is the name the agent gives to its shell.
+fn plan_install_grouped(
+    path: &Path,
+    hooks: &[(&str, String)],
+    shell_tool: &str,
+    stale: &[(&str, String)],
+) -> CliResult<Vec<Step>> {
     let mut root = read_settings_object(path)?;
     let root_obj = root
         .as_object_mut()
@@ -977,6 +1000,7 @@ fn plan_install_grouped(path: &Path, hooks: &[(&str, String)]) -> CliResult<Vec<
             ))
         })?;
 
+    let removed = remove_grouped(path, hooks_obj, stale)?;
     let mut added = Vec::new();
     for (event, command) in hooks {
         if hooks_obj.get(*event).is_none_or(Value::is_null) {
@@ -1000,17 +1024,22 @@ fn plan_install_grouped(path: &Path, hooks: &[(&str, String)]) -> CliResult<Vec<
                 }]
             });
             // Guards only read shell commands: no process for other tools.
-            if *event == "PreToolUse" {
-                group["matcher"] = Value::String("Bash".to_string());
+            if matches!(*event, "PreToolUse" | "BeforeTool") {
+                group["matcher"] = Value::from(shell_tool);
             }
             groups.push(group);
             added.push((*event).to_string());
         }
     }
-    if added.is_empty() {
+    if added.is_empty() && removed.is_empty() {
         return Ok(Vec::new());
     }
-    let detail = format!("adds hooks {}", added.join(", "));
+    let changes = [("adds", added), ("removes", removed)]
+        .iter()
+        .filter(|(_, events)| !events.is_empty())
+        .map(|(verb, events)| format!("{verb} hooks {}", events.join(", ")))
+        .collect::<Vec<_>>();
+    let detail = changes.join(", ");
     Ok(vec![json_step(path, &root, detail)?])
 }
 
@@ -1035,6 +1064,23 @@ fn plan_uninstall_grouped(path: &Path, hooks: &[(&str, String)]) -> CliResult<Ve
         ))
     })?;
 
+    let removed = remove_grouped(path, hooks_obj, hooks)?;
+    if removed.is_empty() {
+        return Ok(Vec::new());
+    }
+    if hooks_obj.is_empty() {
+        root_obj.remove("hooks");
+    }
+    let detail = format!("removes hooks {}", removed.join(", "));
+    Ok(vec![json_step(path, &root, detail)?])
+}
+
+/// Takes `hooks` out of their events, and out of the file the events left empty.
+fn remove_grouped(
+    path: &Path,
+    hooks_obj: &mut Map<String, Value>,
+    hooks: &[(&str, String)],
+) -> CliResult<Vec<String>> {
     let mut removed = Vec::new();
     for (event, command) in hooks {
         let Some(event_val) = hooks_obj.get_mut(*event) else {
@@ -1070,14 +1116,7 @@ fn plan_uninstall_grouped(path: &Path, hooks: &[(&str, String)]) -> CliResult<Ve
             }
         }
     }
-    if removed.is_empty() {
-        return Ok(Vec::new());
-    }
-    if hooks_obj.is_empty() {
-        root_obj.remove("hooks");
-    }
-    let detail = format!("removes hooks {}", removed.join(", "));
-    Ok(vec![json_step(path, &root, detail)?])
+    Ok(removed)
 }
 
 fn with_dialect<'a>(hooks: &[(&'a str, &str)], dialect: &str) -> Vec<(&'a str, String)> {
@@ -1094,8 +1133,6 @@ fn as_installed<'a>(hooks: &[(&'a str, &str)]) -> Vec<(&'a str, String)> {
         .collect()
 }
 
-/// Gemini CLI and Qwen Code share one `settings.json` hook schema.
-///
 /// # Errors
 ///
 /// Returns an error if `settings.json` is invalid JSON or `hooks` has the wrong
@@ -1104,6 +1141,8 @@ pub fn plan_install_gemini(config: &Path) -> CliResult<Vec<Step>> {
     plan_install_grouped(
         &config.join("settings.json"),
         &with_dialect(GEMINI_HOOKS, "gemini"),
+        "run_shell_command",
+        &[],
     )
 }
 
@@ -1115,6 +1154,33 @@ pub fn plan_uninstall_gemini(config: &Path) -> CliResult<Vec<Step>> {
         &config.join("settings.json"),
         &with_dialect(GEMINI_HOOKS, "gemini"),
     )
+}
+
+/// What `sai` installed while Qwen Code read Gemini's events.
+fn stale_qwen_hooks() -> Vec<(&'static str, String)> {
+    with_dialect(GEMINI_HOOKS, "gemini")
+}
+
+/// # Errors
+///
+/// Returns an error if `settings.json` is invalid JSON or `hooks` has the wrong
+/// shape, or if the file cannot be written.
+pub fn plan_install_qwen(config: &Path) -> CliResult<Vec<Step>> {
+    plan_install_grouped(
+        &config.join("settings.json"),
+        &as_installed(QWEN_HOOKS),
+        "run_shell_command",
+        &stale_qwen_hooks(),
+    )
+}
+
+/// # Errors
+///
+/// Returns an error if `settings.json` is invalid or cannot be written.
+pub fn plan_uninstall_qwen(config: &Path) -> CliResult<Vec<Step>> {
+    let mut hooks = as_installed(QWEN_HOOKS);
+    hooks.extend(stale_qwen_hooks());
+    plan_uninstall_grouped(&config.join("settings.json"), &hooks)
 }
 
 /// Codex reads Claude's grouped shape from its own `~/.codex/hooks.json`. It
@@ -1129,7 +1195,7 @@ pub fn plan_install_codex(config: &Path) -> CliResult<Vec<Step>> {
         .into_iter()
         .filter(|(event, _)| *event != "PostToolUseFailure")
         .collect();
-    plan_install_grouped(&config.join("hooks.json"), &hooks)
+    plan_install_grouped(&config.join("hooks.json"), &hooks, "Bash", &[])
 }
 
 /// # Errors
@@ -1292,8 +1358,8 @@ pub fn run(cmd: &SetupCommand) -> CliResult<ExitCode> {
             "Qwen Code",
             &home_dir()?.join(".qwen"),
             "settings.json",
-            plan_install_gemini,
-            plan_uninstall_gemini,
+            plan_install_qwen,
+            plan_uninstall_qwen,
             uninstall,
             dry_run,
         )?,
@@ -1877,7 +1943,10 @@ mod tests {
         let installed: Value =
             serde_json::from_str(&fs::read_to_string(&hooks).expect("read")).expect("json");
         assert_eq!(installed["version"], 1);
-        assert_eq!(installed["hooks"].as_object().unwrap().len(), 4);
+        assert_eq!(
+            installed["hooks"].as_object().unwrap().len(),
+            super::CURSOR_HOOKS.len()
+        );
         assert!(!config.join("hooks.json.bak").exists());
 
         let steps = super::plan_uninstall_cursor(config).expect("plan uninstall");
@@ -1925,6 +1994,10 @@ mod tests {
             installed["hooks"]["AfterTool"][0]["hooks"][0]["command"],
             ours
         );
+        assert_eq!(
+            installed["hooks"]["BeforeTool"][0]["matcher"],
+            "run_shell_command"
+        );
         assert!(
             super::plan_install_gemini(config)
                 .expect("idempotent")
@@ -1942,6 +2015,39 @@ mod tests {
         );
         assert!(remaining["hooks"].get("BeforeAgent").is_none());
         assert!(remaining["hooks"].get("AfterTool").is_none());
+    }
+
+    #[test]
+    fn qwen_gets_the_events_it_reads_and_loses_the_ones_it_skips() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = dir.path();
+        let read = || -> Value {
+            let text = fs::read_to_string(config.join("settings.json")).expect("read");
+            serde_json::from_str(&text).expect("json")
+        };
+        crate::setup_plan::execute(&super::plan_install_gemini(config).expect("old plan"))
+            .expect("what older versions installed");
+
+        let steps = super::plan_install_qwen(config).expect("plan");
+        crate::setup_plan::execute(&steps).expect("install");
+        let hooks = &read()["hooks"];
+        for (event, _) in super::QWEN_HOOKS {
+            let groups = hooks[event].as_array().expect(event);
+            assert_eq!(groups.len(), 1, "{event}: {hooks}");
+        }
+        assert_eq!(hooks["PreToolUse"][0]["matcher"], "run_shell_command");
+        for event in ["BeforeAgent", "BeforeTool", "AfterTool"] {
+            assert!(hooks.get(event).is_none(), "{event}: {hooks}");
+        }
+        assert!(
+            super::plan_install_qwen(config)
+                .expect("idempotent")
+                .is_empty()
+        );
+
+        let steps = super::plan_uninstall_qwen(config).expect("uninstall plan");
+        crate::setup_plan::execute(&steps).expect("uninstall");
+        assert!(!config.join("settings.json").exists());
     }
 
     #[test]
@@ -1972,6 +2078,10 @@ mod tests {
         assert_eq!(
             installed["saispace-memory"]["SessionStart"][0]["command"],
             "SAISPACE_HOOK_DIALECT=antigravity sai memory context 2>/dev/null || true"
+        );
+        assert_eq!(
+            installed["saispace-memory"]["PreToolUse"][0]["matcher"],
+            "run_command"
         );
         assert!(
             super::plan_install_antigravity(config)
