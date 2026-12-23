@@ -47,15 +47,22 @@ hooks and server while the plugin is on. To go back, uninstall the plugin and ru
 
 ## Tools
 
-`save_memory`, `search_memory`, `memory_context`, `get_memory`,
-`link_memories`, `consolidate_memories`, `resolve_conflict`, `delete_memory`,
-`register_project`, `get_project_context` (re-detects the stack),
-`upsert_tech_rule`, `memory_timeline`, `tidy_memories`.
+`save_memory`, `search_memory`, `memory_context`, `get_memory`, `delete_memory`.
 
-`doctor`, `list_projects` and `mem_anchor_status` are deprecated: they still
-answer a call but are no longer listed, because every listed tool costs each
-session tokens and the CLI covers them (`sai doctor`, `sai project list`,
-`sai anchor status`). They go in the next minor release.
+Every listed tool costs each session tokens, so the ones that agents did not
+call are no longer listed. They still answer a program that calls them by name;
+most agents only call what they see. For the same job:
+
+| Unlisted tool | Instead |
+| --- | --- |
+| `consolidate_memories`, `resolve_conflict` | `save_memory` with `supersedes`, or `sai memory merge` |
+| `link_memories` | Name the id or `topic_key` of the other memory in the text, or `sai memory connect` |
+| `tidy_memories` | `sai memory tidy` |
+| `register_project` | Saving the first memory registers it, or `sai init` |
+| `memory_timeline` | `sai tui`, the desktop app |
+| `doctor`, `mem_anchor_status` (deprecated) | `sai doctor`, `sai anchor status` |
+| `list_projects` (deprecated), `get_project_context` | The desktop app |
+| `upsert_tech_rule` | A `preference`, or `sai rule add` for what a check can hold. `search_memory` still finds the saved ones |
 
 `save_memory` takes `triggers`: the exact error line, `env:<host>`, or
 `cmd:<regex>` to block a shell command (`cmd-warn:<regex>` only warns). A

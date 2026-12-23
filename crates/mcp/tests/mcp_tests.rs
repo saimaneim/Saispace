@@ -76,7 +76,7 @@ async fn test_server_instructions_describe_memory_protocol() {
         "topic_key",
         "get_memory",
         "search_memory",
-        "consolidate_memories",
+        "supersedes",
         "preference",
         "bugfix",
         "triggers",
@@ -117,27 +117,27 @@ async fn assert_expected_tools(
         "create_goal",
         "update_goal",
         "complete_task",
-        // Deprecated: still callable, no longer listed.
+        // Still callable, no longer listed.
+        "consolidate_memories",
         "doctor",
+        "get_project_context",
+        "link_memories",
         "list_projects",
         "mem_anchor_status",
+        "memory_timeline",
+        "register_project",
+        "resolve_conflict",
+        "tidy_memories",
+        "upsert_tech_rule",
     ] {
         assert!(!tool_names.iter().any(|name| name == removed), "{removed}");
     }
     for expected in [
-        "register_project",
-        "get_project_context",
-        "upsert_tech_rule",
         "search_memory",
         "save_memory",
         "memory_context",
         "get_memory",
         "delete_memory",
-        "link_memories",
-        "consolidate_memories",
-        "memory_timeline",
-        "tidy_memories",
-        "resolve_conflict",
     ] {
         assert!(tool_names.iter().any(|name| name == expected));
     }

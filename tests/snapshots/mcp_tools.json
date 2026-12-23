@@ -1,46 +1,5 @@
 [
   {
-    "name": "consolidate_memories",
-    "description": "Merge 2+ memories that hold the same knowledge into your title/content; the rest are archived",
-    "inputSchema": {
-      "properties": {
-        "ids": {
-          "description": "2+ ids of one project (or all global).",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "title": {
-          "description": "Title of the merged memory.",
-          "type": "string"
-        },
-        "content": {
-          "description": "Every still-true fact, without repetition.",
-          "type": "string"
-        },
-        "kind": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "topic_key": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "ids",
-        "title",
-        "content"
-      ],
-      "type": "object"
-    }
-  },
-  {
     "name": "delete_memory",
     "description": "Delete a memory that turned out to be wrong",
     "inputSchema": {
@@ -68,53 +27,6 @@
       },
       "required": [
         "id"
-      ],
-      "type": "object"
-    }
-  },
-  {
-    "name": "get_project_context",
-    "description": "Project, detected stack and tech rules, by project_id or path",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "project_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "path": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    }
-  },
-  {
-    "name": "link_memories",
-    "description": "Link two memories: related (default) or depends_on (from needs to)",
-    "inputSchema": {
-      "properties": {
-        "from": {
-          "type": "string"
-        },
-        "to": {
-          "type": "string"
-        },
-        "relation": {
-          "description": "`related` (default) or `depends_on` (`from` needs `to`).",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "from",
-        "to"
       ],
       "type": "object"
     }
@@ -151,71 +63,6 @@
           "minimum": 0
         }
       }
-    }
-  },
-  {
-    "name": "memory_timeline",
-    "description": "Project history by day for the last `days` (14)",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "project_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "path": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "days": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        }
-      }
-    }
-  },
-  {
-    "name": "register_project",
-    "description": "Register a project directory and detect its stack",
-    "inputSchema": {
-      "properties": {
-        "name": {
-          "type": "string"
-        },
-        "path": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "path"
-      ],
-      "type": "object"
-    }
-  },
-  {
-    "name": "resolve_conflict",
-    "description": "Settle 2 contradicting memories (ids full or short): drop is archived into keep",
-    "inputSchema": {
-      "properties": {
-        "keep": {
-          "type": "string"
-        },
-        "drop": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "keep",
-        "drop"
-      ],
-      "type": "object"
     }
   },
   {
@@ -350,70 +197,6 @@
       },
       "required": [
         "query"
-      ],
-      "type": "object"
-    }
-  },
-  {
-    "name": "tidy_memories",
-    "description": "Cleanup plan: duplicates, unused (`days`, 60), surplus sessions, orphans, conflicts; apply=true applies it",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "project_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "path": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "all": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "days": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "apply": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        }
-      }
-    }
-  },
-  {
-    "name": "upsert_tech_rule",
-    "description": "Create or replace a short rule for a technology and optional version (e.g. tauri, 2)",
-    "inputSchema": {
-      "properties": {
-        "technology": {
-          "type": "string"
-        },
-        "version": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "rule": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "technology",
-        "rule"
       ],
       "type": "object"
     }

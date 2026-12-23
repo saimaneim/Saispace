@@ -888,7 +888,7 @@ fn print_tidy_plan(plan: &saispace_core::db::memory_tidy::TidyPlan, days: i64, a
     }
     if !plan.conflicts.is_empty() {
         crate::out!(
-            "# Contradictions, keep the valid one: `sai memory rm <wrong id>` or the MCP tool resolve_conflict · {}",
+            "# Contradictions, keep the valid one: `sai memory rm <wrong id>`, or save it with `supersedes` · {}",
             plan.conflicts.len()
         );
         for conflict in &plan.conflicts {

@@ -11,10 +11,22 @@ use saispace_core::models::{
 use saispace_core::{CoreError, Db};
 use uuid::Uuid;
 
-/// Tools no longer listed: the CLI covers them (`sai doctor`, `sai project
-/// list`, `sai anchor status`) and every listed tool costs each session
-/// tokens. They still answer a call for one minor release, then go.
-const DEPRECATED_TOOLS: &[&str] = &["doctor", "list_projects", "mem_anchor_status"];
+/// Tools that answer a call but are not listed: every listed tool costs each
+/// session tokens, and agents did not call these. `docs/mcp.md` says what does
+/// the same job.
+const UNLISTED_TOOLS: &[&str] = &[
+    "consolidate_memories",
+    "doctor",
+    "get_project_context",
+    "link_memories",
+    "list_projects",
+    "mem_anchor_status",
+    "memory_timeline",
+    "register_project",
+    "resolve_conflict",
+    "tidy_memories",
+    "upsert_tech_rule",
+];
 
 #[derive(Clone)]
 pub struct SaiSpaceServer {
@@ -66,13 +78,13 @@ impl SaiSpaceServer {
         tools.len() + INSTRUCTIONS.len()
     }
 
-    /// The tools a client sees: every route except the deprecated ones, which
-    /// still answer a call until they are removed.
+    /// The tools a client sees: every route except the unlisted ones, which
+    /// still answer a call.
     fn listed(router: &ToolRouter<Self>) -> Vec<rmcp::model::Tool> {
         router
             .list_all()
             .into_iter()
-            .filter(|tool| !DEPRECATED_TOOLS.contains(&tool.name.as_ref()))
+            .filter(|tool| !UNLISTED_TOOLS.contains(&tool.name.as_ref()))
             .collect()
     }
 

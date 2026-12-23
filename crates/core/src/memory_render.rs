@@ -347,7 +347,7 @@ pub fn render_context_within(
     });
     budget.section(
         &mut out,
-        "\n## To consolidate (same memory? merge with `consolidate_memories` or `sai memory merge`)\n",
+        "\n## To consolidate (same memory? `sai memory merge`, or save one with `supersedes`)\n",
         consolidate,
     );
     if context.preferences.is_empty()
@@ -659,7 +659,7 @@ mod tests {
         };
         let rendered = render_context(None, &context);
         assert!(rendered.contains("## To consolidate"));
-        assert!(rendered.contains("consolidate_memories"));
+        assert!(rendered.contains("sai memory merge"));
         assert!(rendered.contains(&format!(
             "- {} Auth con cookies ≈ {} Auth cookies v2",
             short_id(a.id),
