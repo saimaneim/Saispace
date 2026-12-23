@@ -8,14 +8,13 @@ error trigger.
 |---|---|
 | Session starts | Injects the memory index (the project's own memories before global ones), lessons tagged for the active host (`env:<host>`) and lessons recalled three or more times. A resumed or forked session gets nothing: its transcript already holds the index. |
 | User may be correcting the agent | Asks the agent to judge, with the conversation in view, and to save the lasting rule as a `preference` or the cause of its mistake as a `bugfix`. A phrase rule or a [small local filter](bench.md#correction-detection) picks the prompts; quoted text does not count. |
-| Shell command matches a `cmd:` guard | Denies the command with the lesson as the reason, so the agent rewrites it before the mistake runs (Claude Code and Codex). Sending the same command again goes through; another command with the same mistake is stopped again, up to three times per session. A command that only quotes the mistake (a commit message, a heredoc written to a file) runs. A `cmd-warn:` guard, or one that came with a shared repository, lets the command run and adds the lesson once per session. |
+| Shell command matches a `cmd:` guard | Denies the command with the lesson as the reason, so the agent rewrites it before the mistake runs. Sending the same command again goes through; another command with the same mistake is stopped again, up to three times per session. A command that only quotes the mistake (a commit message, a heredoc written to a file) runs. A `cmd-warn:` guard, or one that came with a shared repository, lets the command run and adds the lesson once per session: before the command in Claude Code, Codex and Qwen Code, with its result in the others. |
 | Tool call matches a trigger | Injects the matching lesson before the retry (once per session, and again after a compaction). A call that succeeded is matched on its stderr only, so reading code or docs that quote an error recalls nothing. |
 | Session ends | Nudges to persist lessons when corrections or repeated errors went unsaved. |
 
 `sai setup claude` installs the Claude Code hooks, `sai setup cursor-hooks`
-the Cursor ones (`~/.cursor/hooks.json`), `sai setup gemini-cli-hooks` and
-`sai setup qwen-code-hooks` the Gemini-style JSON hooks, `sai setup codex-hooks`
-Codex and `sai setup antigravity-hooks` Antigravity. `sai setup hermes` installs
+the Cursor ones (`~/.cursor/hooks.json`), `sai setup gemini-cli-hooks` Gemini
+CLI, `sai setup qwen-code-hooks` Qwen Code, `sai setup codex-hooks` Codex and `sai setup antigravity-hooks` Antigravity. `sai setup hermes` installs
 a Hermes plugin (`~/.hermes/plugins/saispace`) next to the MCP server, and the
 OpenCode plugin handles the same lifecycle events there. All of them write to the same
 database, so a lesson learned in one agent is available in the others.
@@ -28,12 +27,19 @@ Cursor has no command hook that adds context to a prompt, so its correction
 nudge is counted in `sai kpi` but not shown to the agent; lessons still come
 back after a tool error or a repeated failure.
 
+Guards work in all of them. Codex, Qwen Code, Gemini CLI, OpenCode and Hermes
+were checked with the real program against a scripted model: the command does
+not run and the agent reads the lesson. The Cursor and Antigravity guards follow
+their documentation and have not been tried in the editors. Every agent lets the
+command run when `sai` is missing or too slow, and Codex runs new hooks only
+after you trust them in `/hooks`.
+
 Antigravity gets the whole cycle: the index at `SessionStart`, the correction
 nudge at `PreInvocation` (first invocation of a turn only), recalled lessons
 appended to a failed tool's result through `overwriteResult`, and the `Stop`
 nudge. Hermes gets the same through its plugin hooks: `pre_llm_call` injects
-the index on the first turn and the nudge on every user message, and
-`transform_tool_result` appends the lesson to a failed tool call.
+the index on the first turn and the nudge on every user message,
+`pre_tool_call` holds the guard, and `transform_tool_result` appends the lesson to a failed tool call.
 
 ## Lessons that do not hold
 
@@ -44,6 +50,47 @@ lesson has been shown in five sessions and its error came back in half of them,
 the recalled text says so and asks the agent to fix the cause (a config, an
 alias, a script) or to tell you what to change. `sai setup shell` is one of
 those fixes.
+
+### From a lesson to a measure
+
+When the error comes back in a session that already read the lesson, saispace
+suggests `sai lesson promote <id>` once in that session. The command proposes
+the strongest measure that fits:
+
+1. A command guard, from the command the lesson rejects ("use `pnpm`, not `npm
+   install`", "never StrictHostKeyChecking=no"), from what the commands that hit
+   its error have in common, or from the command it names while telling what
+   went wrong ("npm audit fix --omit=dev removes them"). That last one counts
+   only next to an error trigger, and when the fix is another way to run the
+   command or a past command proves it. Outside backticks a command needs a
+   flag to tell it from prose.
+2. A static check, when the lesson rejects a piece of code and names, or is
+   anchored to, a file of that kind.
+3. Memory only, with the reason.
+
+Before you decide, it tries the guard on the shell commands that Claude Code,
+Codex and OpenCode ran on this machine in the last 30 days and shows how many that hit the error
+it covers and which ones that worked it would also match. A check is tried on
+the current files. When the fix starts like the mistake (`pkill -f "[p]attern"`)
+the guard is narrowed to let it through. A guard is not proposed when it still
+matches what the lesson recommends, when more than one in five of its matches worked, or when it comes
+from the failed commands and explains less than half of them. A lesson without
+an error trigger is about commands that work, so its matches are listed for you
+to judge. A command that worked but printed the error counts for neither side: a
+step may have failed in the middle. The agents' files are only read, and at most
+256 MB of transcripts, the newest first.
+
+```sh
+sai lesson promote 1a2b3c4d                      # the proposal; writes nothing
+sai lesson promote 1a2b3c4d --guard 'regex' --apply   # your own pattern
+sai lesson promote 1a2b3c4d --enforce            # from warning to stopping
+sai lesson promote 1a2b3c4d --undo               # remove the guard or check
+```
+
+An applied measure starts as a warning: `cmd-warn:` for a guard, `severity =
+"warn"` for a check, written to `.agents/checks/lesson-<id>.toml` in the repository
+of the lesson's project and in no other. Most lessons are not about a command or
+a line of code and stay as memory.
 
 ## Versioning
 

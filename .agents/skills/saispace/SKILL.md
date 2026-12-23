@@ -72,6 +72,7 @@ sai rule list | sai rule rm <id>
 - Kinds: `--forbid <regex>` (per line, optional `--stop-at`), `--require <regex>` (per file), `--max-lines <n>`.
 - `--guide "<text>"` adds scoped guidance shown by `sai context`, for rules that cannot be checked by code. A rule can have only a guide.
 - `--severity warn` for advisory rules; `sai check --strict` fails on warnings too.
+- A saved lesson whose mistake keeps coming back: `sai lesson promote <id>` proposes a command guard or a check and what it would have caught. Show the user the proposal; add `--apply` only if they agree.
 - `rule add` prints how many current violations the rule finds. Fix them or narrow the globs before finishing.
 - Silence one line on purpose with `sai-ignore: <rule-id>` on that line or the line above.
 

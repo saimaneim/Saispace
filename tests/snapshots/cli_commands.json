@@ -1136,6 +1136,112 @@
     ]
   },
   {
+    "command": "sai lesson",
+    "aliases": [],
+    "hidden": false,
+    "args": []
+  },
+  {
+    "command": "sai lesson promote",
+    "aliases": [],
+    "hidden": false,
+    "args": [
+      {
+        "id": "id",
+        "long": null,
+        "short": null,
+        "aliases": [],
+        "positional": true,
+        "required": true,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "guard",
+        "long": "guard",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "forbid",
+        "long": "forbid",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "files",
+        "long": "files",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "apply",
+        "long": "apply",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "enforce",
+        "long": "enforce",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      },
+      {
+        "id": "undo",
+        "long": "undo",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": false,
+        "multiple": false,
+        "possible_values": [
+          "true",
+          "false"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
     "command": "sai link",
     "aliases": [],
     "hidden": false,

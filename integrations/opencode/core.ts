@@ -16,7 +16,11 @@
 // Each finished tool call (`session.tool.success` / `session.tool.failed`) is
 // sent to `sai memory nudge` as a PostToolUse(Failure) payload: when its error
 // matches a saved lesson's trigger, the lesson is stored as a third entry until
-// the execution ends. `sai` runs with SAISPACE_HOST=opencode so `env:opencode`
+// the execution ends. A shell command goes through `sai` before it runs
+// (`tool.hook("execute.before")`): when a lesson's guard stops it, the hook
+// throws the lesson and the agent reads it as the tool's error.
+// `tool.hook("execute.after")` replaces the events above, which come too late
+// for the next request. `sai` runs with SAISPACE_HOST=opencode so `env:opencode`
 // lessons reach the session-start index.
 
 // Minimal ambient types: the plugin runs on Bun inside OpenCode and has no
@@ -67,10 +71,27 @@ export type OpenCodeEvent = {
   };
 };
 
+/** A tool call about to run. */
+export type PendingCall = { tool?: string; sessionID?: string; input?: unknown };
+
+/** A tool call that ended, before the model reads its result. */
+export type FinishedCall = PendingCall & {
+  id?: string;
+  status?: string;
+  result?: { content?: unknown; metadata?: unknown };
+  error?: { message?: string } | string;
+};
+
 /** The slice of OpenCode's v2 plugin context this plugin uses. */
 export type PluginContext = {
   location?: { directory?: string };
   event?: { subscribe(): AsyncIterable<OpenCodeEvent> };
+  tool?: {
+    hook?(
+      name: "execute.before" | "execute.after",
+      callback: (call: FinishedCall) => Promise<void>,
+    ): Promise<unknown>;
+  };
   session?: {
     get?(input: { sessionID: string }): Promise<{ parentID?: string } | undefined>;
     instructions?: {
@@ -99,6 +120,8 @@ const CONTENT_TOOLS = new Set([
   "read", "edit", "write", "grep", "glob", "list", "todowrite", "todoread",
   "webfetch", "websearch", "task", "patch", "apply_patch", "multiedit",
 ]);
+/** The only tools a guard reads. */
+const SHELL_TOOLS = new Set(["shell", "bash"]);
 const DEFAULT_TIMEOUT_MS = 3000;
 const DEFAULT_NUDGE_TIMEOUT_MS = 1500;
 const MAX_CONTEXT_BYTES = 8192;
@@ -212,23 +235,45 @@ export function toolHookPayload(
   });
 }
 
-/** The lesson `sai memory nudge` returned for a tool call, if any. */
-export async function runRecall(
+/** PreToolUse payload for a shell command, as Claude Code sends it. */
+export function guardPayload(call: PendingCall, dir: string): string | undefined {
+  if (!call.sessionID || !SHELL_TOOLS.has(call.tool ?? "")) return undefined;
+  return JSON.stringify({
+    hook_event_name: "PreToolUse",
+    session_id: call.sessionID,
+    cwd: dir,
+    tool_name: "Bash",
+    tool_input: call.input ?? {},
+  });
+}
+
+export type ToolAnswer = { lesson: string; denied: boolean };
+
+/** What `sai memory nudge` says about a tool call: a lesson, or a denial. */
+export async function askAboutTool(
   payload: string,
   runner: CommandRunner,
   dir: string,
   timeoutMs: number,
-): Promise<string> {
+): Promise<ToolAnswer> {
+  const nothing = { lesson: "", denied: false };
   try {
     const res = await runner(["memory", "nudge"], dir, timeoutMs, payload);
-    if (res.exitCode !== 0 || !res.stdout.trim()) return "";
+    if (res.exitCode !== 0 || !res.stdout.trim()) return nothing;
     const parsed = JSON.parse(res.stdout) as {
-      hookSpecificOutput?: { additionalContext?: unknown };
+      hookSpecificOutput?: {
+        additionalContext?: unknown;
+        permissionDecision?: unknown;
+        permissionDecisionReason?: unknown;
+      };
     };
-    const text = parsed.hookSpecificOutput?.additionalContext;
-    return typeof text === "string" ? text.trim() : "";
+    const answer = parsed.hookSpecificOutput;
+    const denied = answer?.permissionDecision === "deny";
+    const text = denied ? answer?.permissionDecisionReason : answer?.additionalContext;
+    if (typeof text !== "string" || !text.trim()) return nothing;
+    return { lesson: text.trim(), denied };
   } catch {
-    return "";
+    return nothing;
   }
 }
 
@@ -314,8 +359,11 @@ export function createSaispacePlugin(
           if (children.has(sessionID)) return;
           const payload = toolHookPayload(event, call, dir);
           if (!payload) return;
-          const lesson = await runRecall(payload, runner, dir, nudgeTimeoutMs);
-          if (!lesson) return;
+          const { lesson } = await askAboutTool(payload, runner, dir, nudgeTimeoutMs);
+          if (lesson) await show(sessionID, lesson);
+        };
+
+        const show = async (sessionID: string, lesson: string): Promise<void> => {
           const value = truncateUtf8(
             [recalled.get(sessionID), lesson].filter(Boolean).join("\n\n"),
             maxBytes,
@@ -380,7 +428,7 @@ export function createSaispacePlugin(
           } else if (event.type === "session.tool.called" && callID) {
             track(callID, { input: event.data?.input });
           } else if (event.type === "session.tool.success" || event.type === "session.tool.failed") {
-            await recall(event, sessionID);
+            if (recallsByEvent) await recall(event, sessionID);
           } else if (prompt) {
             await nudge(sessionID, prompt);
           } else if (event.type === "session.execution.started" && !injected.has(sessionID)) {
@@ -405,6 +453,40 @@ export function createSaispacePlugin(
             await clearRecall(sessionID);
           }
         };
+
+        const guard = async (call: PendingCall): Promise<void> => {
+          const payload = guardPayload(call, dir);
+          if (!payload || !call.sessionID) return;
+          const answer = await askAboutTool(payload, runner, dir, nudgeTimeoutMs);
+          if (answer.denied) throw new Error(answer.lesson);
+          if (answer.lesson) await show(call.sessionID, answer.lesson);
+        };
+        const recallBeforeTheModelReads = async (call: FinishedCall): Promise<void> => {
+          if (!call.sessionID) return;
+          const data = {
+            sessionID: call.sessionID,
+            id: call.id,
+            name: call.tool,
+            input: call.input,
+            content: call.result?.content,
+            metadata: call.result?.metadata,
+            error: call.error,
+          };
+          const type = call.status === "error" ? "session.tool.failed" : "session.tool.success";
+          await recall({ type, data }, call.sessionID);
+        };
+        // An event arrives while the next request is already on its way: only
+        // without the hooks does a lesson depend on it.
+        let recallsByEvent = true;
+        try {
+          if (ctx.tool?.hook) {
+            await ctx.tool.hook("execute.before", guard);
+            await ctx.tool.hook("execute.after", recallBeforeTheModelReads);
+            recallsByEvent = false;
+          }
+        } catch {
+          // The events still bring the lessons.
+        }
 
         void (async () => {
           try {

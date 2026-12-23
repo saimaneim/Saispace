@@ -16,6 +16,8 @@ const HOST_VARS: &[&str] = &[
     "CODEX_SANDBOX",
     "GEMINI_CLI",
     "SAISPACE_HOST",
+    "CLAUDE_CONFIG_DIR",
+    "XDG_DATA_HOME",
 ];
 
 struct Sandbox {
@@ -875,6 +877,100 @@ fn denies(sb: &Sandbox, session: &str, command: &str) -> bool {
     .contains("deny")
 }
 
+/// Each agent's own payload before and after a shell command. The denials were
+/// checked against the real CLIs, but Cursor's and Antigravity's, which follow
+/// their documentation.
+fn agent_payloads(agent: &str, cwd: &str, command: &str) -> (serde_json::Value, serde_json::Value) {
+    match agent {
+        "gemini" => {
+            let call = |event: &str| {
+                serde_json::json!({
+                    "hook_event_name": event, "session_id": "s", "cwd": cwd,
+                    "tool_name": "run_shell_command", "tool_input": { "command": command },
+                })
+            };
+            (call("BeforeTool"), call("AfterTool"))
+        }
+        "cursor" => (
+            serde_json::json!({
+                "hook_event_name": "beforeShellExecution", "conversation_id": "s",
+                "cursor_version": "3.1", "workspace_roots": [cwd], "command": command, "cwd": "",
+            }),
+            serde_json::json!({
+                "hook_event_name": "postToolUse", "conversation_id": "s",
+                "cursor_version": "3.1", "workspace_roots": [cwd],
+                "tool_name": "Shell", "tool_input": { "command": command },
+            }),
+        ),
+        "antigravity" => {
+            let call = |event: &str| {
+                serde_json::json!({
+                    "hookEventName": event, "conversationId": "s", "cwd": cwd, "result": "ran",
+                    "toolCall": { "name": "run_command", "args": { "CommandLine": command } },
+                })
+            };
+            (call("PreToolUse"), call("PostToolUse"))
+        }
+        other => panic!("{other}"),
+    }
+}
+
+#[test]
+fn every_agent_gets_the_guard_in_its_own_words() {
+    for (agent, verdict, reason) in [
+        ("gemini", ("decision", "deny"), "reason"),
+        ("cursor", ("permission", "deny"), "agent_message"),
+        ("antigravity", ("decision", "deny"), "reason"),
+    ] {
+        let sb = Sandbox::new(agent);
+        guard_pkill(&sb);
+        let cwd = sb.project().display().to_string();
+        let env = [("SAISPACE_HOOK_DIALECT", agent)];
+        let (before, _) = agent_payloads(agent, &cwd, "pkill -f vite");
+        let answer: serde_json::Value =
+            serde_json::from_str(sb.hook_env(&before, &env).trim()).expect(agent);
+        assert_eq!(answer[verdict.0], verdict.1, "{agent}: {answer}");
+        let reason = answer[reason].as_str().expect(agent);
+        assert!(reason.contains("use the PID"), "{agent}: {reason}");
+
+        // Sent again it is meant, and any other command has nothing to say.
+        assert_eq!(sb.hook_env(&before, &env).trim(), "", "{agent}");
+        let (before, _) = agent_payloads(agent, &cwd, "ls");
+        assert_eq!(sb.hook_env(&before, &env).trim(), "", "{agent}");
+    }
+}
+
+/// Only Claude's schema takes context before a command runs.
+#[test]
+fn a_warning_waits_for_the_result_where_it_cannot_come_before() {
+    for agent in ["gemini", "cursor", "antigravity"] {
+        let sb = Sandbox::new(agent);
+        sb.ok(
+            &[
+                "memory",
+                "save",
+                "--global",
+                "--kind",
+                "bugfix",
+                "--title",
+                "git clean removes the env files",
+                "--content",
+                "Learned: list them first.",
+                "--trigger",
+                r"cmd-warn:\bgit\s+clean",
+            ],
+            &[],
+        );
+        let cwd = sb.project().display().to_string();
+        let env = [("SAISPACE_HOOK_DIALECT", agent)];
+        let (before, after) = agent_payloads(agent, &cwd, "git clean -fdx");
+        assert_eq!(sb.hook_env(&before, &env).trim(), "", "{agent}");
+        let answer = sb.hook_env(&after, &env);
+        assert!(answer.contains("list them first"), "{agent}: {answer}");
+        assert_eq!(sb.hook_env(&after, &env).trim(), "", "{agent}: once");
+    }
+}
+
 #[test]
 fn a_guard_that_cannot_remember_its_denials_lets_the_command_through() {
     let sb = Sandbox::new("guard-unwritable");
@@ -927,4 +1023,250 @@ fn a_hash_that_happens_to_hold_the_id_does_not_hide_the_lesson() {
     );
     let listing = format!("Exit code 144\n- some lesson [{id}]");
     assert_eq!(sb.hook(&failure("s2", &cwd, "x", &listing)).trim(), "");
+}
+
+/// Shell calls as Claude Code's transcript keeps them: `None` for a command
+/// that worked, or its error.
+fn write_transcript(sb: &Sandbox, calls: &[(&str, Option<&str>)]) {
+    let mut lines = Vec::new();
+    for (n, (command, error)) in calls.iter().enumerate() {
+        let id = format!("call-{n}");
+        lines.push(serde_json::json!({
+            "type": "assistant",
+            "cwd": sb.project().display().to_string(),
+            "message": { "content": [
+                { "type": "tool_use", "id": id, "name": "Bash", "input": { "command": command } }
+            ]},
+        }));
+        lines.push(serde_json::json!({
+            "type": "user",
+            "message": { "content": [{
+                "type": "tool_result",
+                "tool_use_id": id,
+                "is_error": error.is_some(),
+                "content": error.unwrap_or("done"),
+            }]},
+        }));
+    }
+    let dir = sb.root.join("home/.claude/projects/proj");
+    fs::create_dir_all(&dir).expect("mkdir transcripts");
+    let text: Vec<String> = lines.iter().map(ToString::to_string).collect();
+    fs::write(dir.join("session.jsonl"), text.join("\n")).expect("write transcript");
+}
+
+fn save_lesson(sb: &Sandbox, title: &str, content: &str, extra: &[&str]) -> String {
+    let mut args = vec![
+        "memory",
+        "save",
+        "--kind",
+        "bugfix",
+        "--title",
+        title,
+        "--content",
+        content,
+    ];
+    args.extend(extra);
+    let saved = sb.ok(&args, &[]);
+    saved
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+const REJECTED: &str =
+    "Exit code 1\n ! [remote rejected] main -> main (protected branch hook declined)";
+
+/// The whole cycle: error, lesson, the error again, guard, stopped, fixed.
+#[test]
+fn a_lesson_whose_error_comes_back_becomes_a_guard_that_stops_it() {
+    let sb = Sandbox::new("cycle");
+    let cwd = sb.project().display().to_string();
+    let mistake = "git push --force origin main";
+    write_transcript(
+        &sb,
+        &[
+            (mistake, Some(REJECTED)),
+            ("git push origin feature", None),
+            ("git status", None),
+        ],
+    );
+    let id = save_lesson(
+        &sb,
+        "Force pushes to main are rejected",
+        "What: never use `git push --force`.\nLearned: use `git push --force-with-lease` on your own branch.",
+        &["--trigger", "protected branch hook declined"],
+    );
+    let fails = || sb.hook(&failure("s1", &cwd, mistake, REJECTED));
+
+    assert!(
+        fails().contains("--force-with-lease"),
+        "the lesson is shown"
+    );
+    assert_eq!(
+        fails().trim(),
+        "",
+        "a call of the same batch says nothing yet"
+    );
+    let shown = fs::File::options()
+        .write(true)
+        .open(sb.root.join("data/recalled/s1"))
+        .expect("marker");
+    shown
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+        .expect("age the marker");
+    let suggestion = fails();
+    assert!(
+        suggestion.contains(&format!("sai lesson promote {id}")),
+        "{suggestion}"
+    );
+    assert_eq!(fails().trim(), "", "suggested once per session");
+
+    let plan = sb.ok(&["lesson", "promote", &id], &[]);
+    assert!(plan.contains("command guard"), "{plan}");
+    assert!(plan.contains("tried on 3 commands of 1"), "{plan}");
+    assert!(plan.contains("covers   1 of the 1"), "{plan}");
+    assert!(plan.contains("also     0 that worked"), "{plan}");
+    let before = |session: &str, command: &str| {
+        sb.hook(&serde_json::json!({
+            "hook_event_name": "PreToolUse",
+            "session_id": session,
+            "cwd": cwd,
+            "tool_name": "Bash",
+            "tool_input": { "command": command },
+        }))
+    };
+    assert_eq!(
+        before("s2", mistake).trim(),
+        "",
+        "a proposal changes nothing"
+    );
+
+    sb.ok(&["lesson", "promote", &id, "--apply"], &[]);
+    let warned = before("s3", mistake);
+    assert!(warned.contains("additionalContext"), "{warned}");
+    assert!(!warned.contains("deny"), "it starts as a warning: {warned}");
+
+    sb.ok(&["lesson", "promote", &id, "--enforce"], &[]);
+    assert!(denies(&sb, "s4", mistake));
+    assert!(!denies(
+        &sb,
+        "s4",
+        "git push --force-with-lease origin feature"
+    ));
+
+    sb.ok(&["lesson", "promote", &id, "--undo"], &[]);
+    assert!(!denies(&sb, "s5", mistake));
+    let again = sb.hook(&failure("s6", &cwd, mistake, REJECTED));
+    assert!(
+        again.contains("--force-with-lease"),
+        "the lesson keeps its trigger"
+    );
+}
+
+#[test]
+fn a_guarded_lesson_is_not_suggested_again() {
+    let sb = Sandbox::new("guarded");
+    let cwd = sb.project().display().to_string();
+    save_lesson(
+        &sb,
+        "Force pushes to main are rejected",
+        "Learned: open a pull request.",
+        &[
+            "--trigger",
+            "protected branch hook declined",
+            "--trigger",
+            "cmd-warn:push --force",
+        ],
+    );
+    let fails = || sb.hook(&failure("s1", &cwd, "git push", REJECTED));
+    fails();
+    fs::File::options()
+        .write(true)
+        .open(sb.root.join("data/recalled/s1"))
+        .and_then(|marker| {
+            marker.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+        })
+        .expect("age the marker");
+    assert_eq!(fails().trim(), "");
+}
+
+#[test]
+fn a_lesson_about_code_becomes_a_check_that_warns_and_then_fails() {
+    let sb = Sandbox::new("check");
+    fs::create_dir_all(sb.project().join("src")).expect("mkdir src");
+    fs::write(
+        sb.project().join("src/a.ts"),
+        "console.log(1);\nlogger.info(2);\n",
+    )
+    .expect("write");
+    let id = save_lesson(
+        &sb,
+        "No console in the app",
+        "Use `logger.info(…)` instead of `console.log(…)`, as in src/a.ts.",
+        &[],
+    );
+    let rule = sb
+        .project()
+        .join(format!(".agents/checks/lesson-{id}.toml"));
+
+    let plan = sb.ok(&["lesson", "promote", &id], &[]);
+    assert!(plan.contains("static check"), "{plan}");
+    assert!(plan.contains("matches  1 lines in 1 files"), "{plan}");
+    assert!(!rule.exists(), "a proposal writes nothing");
+
+    sb.ok(&["lesson", "promote", &id, "--apply"], &[]);
+    let warned = sb.sai(&["check"], None, &[]);
+    assert!(warned.status.success(), "it starts as a warning");
+    assert!(String::from_utf8_lossy(&warned.stdout).contains("src/a.ts:1"));
+
+    sb.ok(&["lesson", "promote", &id, "--enforce"], &[]);
+    assert!(!sb.sai(&["check"], None, &[]).status.success());
+
+    sb.ok(&["lesson", "promote", &id, "--undo"], &[]);
+    assert!(!rule.exists());
+}
+
+#[test]
+fn a_check_is_never_written_in_the_repository_of_another_project() {
+    let sb = Sandbox::new("check-elsewhere");
+    let id = save_lesson(
+        &sb,
+        "No console in the app",
+        "Use `logger.info(…)` instead of `console.log(…)`.",
+        &[],
+    );
+    let other = sb.root.join("work/other");
+    fs::create_dir_all(other.join(".git")).expect("mkdir other");
+    fs::write(other.join(".git/HEAD"), "ref: refs/heads/main\n").expect("git head");
+    let forbid = ["--forbid", "console", "--files", "**/*.ts"];
+    for pattern in [&forbid[..], &["--files", "**/*.ts"]] {
+        let promoted = Command::new(env!("CARGO_BIN_EXE_sai"))
+            .args(["lesson", "promote", &id, "--apply"])
+            .args(pattern)
+            .current_dir(&other)
+            .env("SAISPACE_DB_PATH", sb.root.join("data/saispace.db"))
+            .env("HOME", sb.root.join("home"))
+            .output()
+            .expect("run sai");
+        let error = String::from_utf8_lossy(&promoted.stderr);
+        assert!(!promoted.status.success(), "{pattern:?}");
+        assert!(error.contains("belongs to proj"), "{error}");
+        assert!(!other.join(".agents").exists(), "{pattern:?}");
+    }
+}
+
+#[test]
+fn a_lesson_with_nothing_to_stop_stays_as_memory() {
+    let sb = Sandbox::new("memory-only");
+    let id = save_lesson(
+        &sb,
+        "Clients prefer short messages",
+        "Learned: write three lines at most.",
+        &[],
+    );
+    let plan = sb.ok(&["lesson", "promote", &id, "--apply"], &[]);
+    assert!(plan.contains("memory only"), "{plan}");
+    let undo = sb.sai(&["lesson", "promote", &id, "--undo"], None, &[]);
+    assert!(!undo.status.success(), "nothing was written");
 }

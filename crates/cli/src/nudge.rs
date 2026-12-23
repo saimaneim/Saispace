@@ -68,6 +68,9 @@ pub struct HookPayload {
     pub tool_input: Option<serde_json::Value>,
     #[serde(default)]
     pub tool_response: Option<serde_json::Value>,
+    /// Cursor's command in `beforeShellExecution`.
+    #[serde(default)]
+    command: Option<String>,
     /// Cursor's tool result (a JSON string), where errors show up.
     #[serde(default)]
     pub tool_output: Option<serde_json::Value>,
@@ -159,6 +162,7 @@ impl HookPayload {
             "sessionStart" => "SessionStart",
             "beforeSubmitPrompt" | "BeforeAgent" | "PreInvocation" => "UserPromptSubmit",
             "stop" | "AfterAgent" => "Stop",
+            "beforeShellExecution" | "BeforeTool" => "PreToolUse",
             "postToolUse" | "AfterTool" => "PostToolUse",
             "postToolUseFailure" => "PostToolUseFailure",
             other => other,
@@ -188,6 +192,17 @@ impl HookPayload {
                     .map(String::as_str)
                     .find(|dir| !dir.is_empty())
             })
+    }
+
+    /// The shell command of the call, under the name each agent gives it.
+    #[must_use]
+    pub fn shell_command(&self) -> Option<&str> {
+        let input = self.tool_input.as_ref();
+        ["command", "CommandLine"]
+            .iter()
+            .find_map(|key| input?.get(key)?.as_str())
+            .or(self.command.as_deref())
+            .filter(|command| !command.trim().is_empty())
     }
 
     #[must_use]
