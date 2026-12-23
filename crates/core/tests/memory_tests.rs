@@ -302,6 +302,49 @@ async fn context_keeps_preferences_and_only_the_last_session() {
     assert_eq!(context.memories.len(), 1);
 }
 
+/// With no memory that holds every word, one that holds most of them answers
+/// better than one that holds the rarest.
+#[tokio::test]
+async fn a_memory_with_more_of_the_words_comes_first() {
+    let db = setup().await;
+    let save = |title: &str, content: &str| {
+        db.save_memory(SaveMemoryInput {
+            project_id: None,
+            project_name: None,
+            kind: MemoryKind::Note,
+            title: title.to_string(),
+            content: content.to_string(),
+            topic_key: None,
+        })
+    };
+    for n in 0..12 {
+        save(
+            &format!("Filler {n}"),
+            if n < 4 {
+                "The nightly backup of the server finished."
+            } else {
+                "Nothing to report."
+            },
+        )
+        .await
+        .expect("save");
+    }
+    save("Zoo visit", "We saw a quokka there.")
+        .await
+        .expect("save");
+    let most = save(
+        "Restore drill",
+        "We took the nightly copy, checked the server and kept the backup for a month in the vault next to the office.",
+    )
+    .await
+    .expect("save");
+    let hits = db
+        .search("nightly server backup vault quokka", None, Some(3))
+        .await
+        .expect("search");
+    assert_eq!(hits[0].id, most.id, "{hits:?}");
+}
+
 #[tokio::test]
 async fn search_falls_back_to_any_term_and_finds_similar_memories() {
     let db = setup().await;
