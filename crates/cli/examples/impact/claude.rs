@@ -52,7 +52,10 @@ pub fn run(
             .args(["--max-budget-usd", &format!("{max_usd:.2}")])
             .args(["--input-format", "stream-json"])
             .args(["--output-format", "stream-json"])
-            .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
+            .env(
+                "CLAUDE_CODE_DISABLE_AUTO_MEMORY",
+                if lab.own_memory { "0" } else { "1" },
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -154,7 +157,7 @@ fn settings(lab: &Lab) -> io::Result<Value> {
     } else {
         json!({})
     };
-    Ok(json!({
+    let mut settings = json!({
         "hooks": hooks,
         "sandbox": {
             "enabled": true,
@@ -163,5 +166,11 @@ fn settings(lab: &Lab) -> io::Result<Value> {
             "allowUnsandboxedCommands": false,
             "filesystem": { "allowWrite": [lab.root()] },
         },
-    }))
+    });
+    if lab.own_memory {
+        std::fs::create_dir_all(lab.notes())?;
+        settings["autoMemoryEnabled"] = json!(true);
+        settings["autoMemoryDirectory"] = json!(lab.notes());
+    }
+    Ok(settings)
 }

@@ -13,6 +13,8 @@ mod claude;
 #[cfg(unix)]
 mod evaluation;
 #[cfg(unix)]
+mod guards;
+#[cfg(unix)]
 mod lab;
 #[cfg(unix)]
 mod report;
