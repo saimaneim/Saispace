@@ -238,7 +238,8 @@ a turn that never uses the word), so lexical search tops out here.
 We tried embeddings in a prototype outside the product, with the same questions
 and Reciprocal Rank Fusion. Any-hit@5 went from 0.601 to between 0.632 and
 0.658 with multilingual-e5-small, depending on the weights of the fusion, and to
-0.605 at best with all-MiniLM-L6-v2. The first needs a 118 MB model, takes 0.7
+0.605 at best with all-MiniLM-L6-v2. With potion-multilingual-128M, a static
+model that needs no runtime, it fell to 0.559 at best. The first one needs a 118 MB model, takes 0.7
 to 0.9 s to load in each new process and uses 540 MB of memory; a search takes
 4 ms today. That is why saispace does not include them.
 
