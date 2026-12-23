@@ -1,8 +1,9 @@
 use chrono::{SecondsFormat, Utc};
 use saispace_core::learning::{
-    CORRECTION_REMINDER, PromptReading, STOP_REMINDER, analyze_transcript, read_prompt,
-    repeated_errors,
+    CORRECTION_REMINDER, PromptReading, RULE_REMINDER, STOP_REMINDER, analyze_transcript,
+    read_prompt, repeated_errors,
 };
+use saispace_core::standing_rule::sets_standing_rule;
 use saispace_core::{default_db_path, kpi_events_path_for};
 use serde::Deserialize;
 use std::fs;
@@ -457,14 +458,16 @@ fn handle_user_prompt(payload: &HookPayload) {
         return;
     }
     let reading = read_prompt(prompt);
-    if reading == PromptReading::Other {
-        return;
-    }
-    crate::out!(
-        "{}",
-        reminder_response(payload.dialect(), CORRECTION_REMINDER)
-    );
-    if reading == PromptReading::Maybe {
+    let rule = sets_standing_rule(prompt);
+    let reminder = match (reading, rule) {
+        (PromptReading::Other, false) => return,
+        (PromptReading::Other, true) => RULE_REMINDER,
+        // The agent may see no complaint in it, and the rule would be lost.
+        (PromptReading::Maybe, true) => &format!("{CORRECTION_REMINDER}\n{RULE_REMINDER}"),
+        _ => CORRECTION_REMINDER,
+    };
+    crate::out!("{}", reminder_response(payload.dialect(), reminder));
+    if reading != PromptReading::Correction {
         return;
     }
     let mut event = serde_json::json!({

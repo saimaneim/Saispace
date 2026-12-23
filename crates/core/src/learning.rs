@@ -5,6 +5,9 @@ use serde_json::Value;
 /// conversation, and a rule or a filter has only read one message.
 pub const CORRECTION_REMINDER: &str = r#"Is the user unhappy with what you did, said or missed (a complaint, "I don't like it", "??", a repeated order)? Then, once resolved, save the lasting rule as a `preference`, or your mistake's cause as a `bugfix`. New requests, tweaks, questions and other people's words don't count: ignore this."#;
 
+/// For a rule set without a complaint, which the reminder above rules out.
+pub const RULE_REMINDER: &str = "Does the user set a rule for later work too, not only for this task? Then save it as a `preference` (or update it through its `topic_key`). Otherwise ignore this.";
+
 pub const STOP_REMINDER: &str = "There were corrections or tool errors with no lesson saved in saispace. Save a lasting rule as a `preference` (or update it through its `topic_key`) and a non-obvious cause as a `bugfix`; if nothing lasting came out of it, finish without saving.";
 
 /// Every rule reads the same start of a prompt: past it, a long message quotes
@@ -390,7 +393,7 @@ const WEAK_GUARD_TOKENS: &[&str] = &[
 /// Corrective Spanish verbs in the second-person negated subjunctive. An
 /// explicit inventory avoids treating present indicatives and English nouns as
 /// commands merely because they end in -as/-es.
-const NEGATED_SUBJUNCTIVE_VERBS: &[&str] = &[
+pub(crate) const NEGATED_SUBJUNCTIVE_VERBS: &[&str] = &[
     "agregues",
     "anadas",
     "asumas",
@@ -691,7 +694,7 @@ pub(crate) fn deaccent(c: char) -> char {
     }
 }
 
-fn tokenize(text: &str) -> Vec<String> {
+pub(crate) fn tokenize(text: &str) -> Vec<String> {
     let mut norm = Vec::with_capacity(text.len());
     for c in text.chars() {
         if ('\u{0300}'..='\u{036f}').contains(&c) {
@@ -1397,8 +1400,8 @@ pub fn repeated_errors(jsonl: &str) -> RepeatedErrors {
 #[cfg(test)]
 mod tests {
     use super::{
-        CORRECTION_REMINDER, PromptReading, STOP_REMINDER, TranscriptSignals, analyze_transcript,
-        is_correction, read_prompt,
+        CORRECTION_REMINDER, PromptReading, RULE_REMINDER, STOP_REMINDER, TranscriptSignals,
+        analyze_transcript, is_correction, read_prompt,
     };
 
     #[test]
@@ -1444,6 +1447,7 @@ mod tests {
     fn reminder_constants_fit_budget() {
         assert!(CORRECTION_REMINDER.chars().count() <= 300);
         assert!(STOP_REMINDER.chars().count() <= 300);
+        assert!(RULE_REMINDER.chars().count() <= 200);
         assert!(STOP_REMINDER.contains("if nothing lasting came out of it, finish without saving"));
     }
 
