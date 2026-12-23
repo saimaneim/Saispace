@@ -204,6 +204,46 @@ fn command_guard_denies_each_new_command_that_repeats_a_known_mistake() {
 }
 
 #[test]
+fn a_guard_that_only_warns_lets_the_command_run_and_says_it_once() {
+    let sb = Sandbox::new("guard-warn");
+    let cwd = sb.project().display().to_string();
+    sb.ok(
+        &[
+            "memory",
+            "save",
+            "--global",
+            "--kind",
+            "bugfix",
+            "--title",
+            "git clean removes the env files",
+            "--content",
+            "Learned: run git clean -n first.",
+            "--trigger",
+            r"cmd-warn:\bgit\s+clean",
+        ],
+        &[],
+    );
+    let pre = |session: &str| {
+        serde_json::json!({
+            "hook_event_name": "PreToolUse",
+            "session_id": session,
+            "cwd": cwd,
+            "tool_name": "Bash",
+            "tool_input": { "command": "git clean -fdx" },
+        })
+    };
+    let warned = sb.hook(&pre("s1"));
+    let value: serde_json::Value = serde_json::from_str(warned.trim()).expect("json");
+    let output = &value["hookSpecificOutput"];
+    assert_eq!(output["hookEventName"], "PreToolUse");
+    assert!(output.get("permissionDecision").is_none(), "{warned}");
+    let context = output["additionalContext"].as_str().expect("context");
+    assert!(context.contains("git clean -n first"), "{context}");
+    assert_eq!(sb.hook(&pre("s1")).trim(), "");
+    assert!(sb.hook(&pre("s2")).contains("git clean -n first"));
+}
+
+#[test]
 fn cursor_tool_events_get_additional_context_and_use_workspace_roots() {
     let sb = Sandbox::new("cursor");
     let cwd = sb.project().display().to_string();
@@ -802,4 +842,89 @@ fn reading_code_from_the_shell_suggests_sai_code_once_per_session() {
         "",
         "lost on compaction"
     );
+}
+
+/// A global lesson whose guard stops `pkill -f <word>`.
+fn guard_pkill(sb: &Sandbox) {
+    sb.ok(
+        &[
+            "memory",
+            "save",
+            "--global",
+            "--kind",
+            "bugfix",
+            "--title",
+            "pkill -f kills itself",
+            "--content",
+            "Learned: use the PID.",
+            "--trigger",
+            r"cmd:\bpkill\s+-f",
+        ],
+        &[],
+    );
+}
+
+fn denies(sb: &Sandbox, session: &str, command: &str) -> bool {
+    sb.hook(&serde_json::json!({
+        "hook_event_name": "PreToolUse",
+        "session_id": session,
+        "cwd": sb.project().display().to_string(),
+        "tool_name": "Bash",
+        "tool_input": { "command": command },
+    }))
+    .contains("deny")
+}
+
+#[test]
+fn a_guard_that_cannot_remember_its_denials_lets_the_command_through() {
+    let sb = Sandbox::new("guard-unwritable");
+    guard_pkill(&sb);
+    let markers = sb.root.join("data/guarded");
+    fs::write(&markers, "a file where the folder goes").expect("block the folder");
+    assert!(!denies(&sb, "s1", "pkill -f vite"));
+
+    fs::remove_file(&markers).expect("unblock");
+    fs::create_dir_all(&markers).expect("folder");
+    fs::write(markers.join("s1"), [0xff, 0xfe]).expect("unreadable marker");
+    assert!(!denies(&sb, "s1", "pkill -f vite"));
+
+    assert!(denies(&sb, "s2", "pkill -f vite"), "other sessions keep it");
+}
+
+#[test]
+fn a_compaction_gives_the_guard_its_denials_back() {
+    let sb = Sandbox::new("guard-compact");
+    guard_pkill(&sb);
+    for command in ["pkill -f a", "pkill -f b", "pkill -f c"] {
+        assert!(denies(&sb, "s1", command), "{command}");
+    }
+    assert!(!denies(&sb, "s1", "pkill -f d"), "the cap");
+    let start = |source: &str| {
+        let payload = serde_json::json!({
+            "hook_event_name": "SessionStart",
+            "session_id": "s1",
+            "cwd": sb.project().display().to_string(),
+            "source": source,
+        });
+        let out = sb.sai(&["memory", "context"], Some(&payload.to_string()), &[]);
+        assert!(out.status.success());
+    };
+    start("resume");
+    assert!(!denies(&sb, "s1", "pkill -f d"), "nothing was forgotten");
+    start("compact");
+    assert!(denies(&sb, "s1", "pkill -f d"));
+}
+
+#[test]
+fn a_hash_that_happens_to_hold_the_id_does_not_hide_the_lesson() {
+    let sb = Sandbox::new("id-in-hash");
+    let cwd = sb.project().display().to_string();
+    let id = lesson_that_recalls_on_exit_144(&sb);
+    let hash = format!("Exit code 144\nbuilding 3f{id}9c1e");
+    assert!(
+        sb.hook(&failure("s1", &cwd, "make", &hash))
+            .contains("stop it by PID")
+    );
+    let listing = format!("Exit code 144\n- some lesson [{id}]");
+    assert_eq!(sb.hook(&failure("s2", &cwd, "x", &listing)).trim(), "");
 }

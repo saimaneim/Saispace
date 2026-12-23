@@ -4,6 +4,7 @@
 use crate::memory::{current_project, memories};
 use crate::{CliError, CliResult};
 use clap::Subcommand;
+use saispace_core::db::memory_jsonl::{write_if_changed, write_project_jsonl};
 use saispace_core::db::sync::sync_dir;
 use saispace_core::models::{MemoryScope, Project};
 use saispace_core::{Db, default_db_path};
@@ -70,6 +71,17 @@ fn left_out(n: usize) -> String {
     }
 }
 
+/// A guard of a shared file never stops commands on its own.
+fn note_shared_guards(guards: u64) {
+    if guards > 0 {
+        crate::out!(
+            "{} only {} here. To let one stop commands: sai memory edit <id> --trigger 'cmd:<regex>'",
+            count(guards, "command guard"),
+            if guards == 1 { "warns" } else { "warn" }
+        );
+    }
+}
+
 /// Stops an export that would drop what somebody else saved in the file.
 fn refuse_unseen(unseen: usize, target: &Path, import: &str) -> CliResult<()> {
     if unseen == 0 {
@@ -110,7 +122,11 @@ pub fn sync(cmd: &SyncCommand) -> CliResult<()> {
         match cmd {
             SyncCommand::Export { replace } => {
                 if !replace {
-                    refuse_unseen(db.sync_unseen(&dir).await?, &dir, "sai sync import")?;
+                    refuse_unseen(
+                        db.sync_unseen(&project, &dir).await?,
+                        &dir,
+                        "sai sync import",
+                    )?;
                 }
                 let c = db.sync_export(&project, &dir).await?;
                 crate::out!(
@@ -128,11 +144,15 @@ pub fn sync(cmd: &SyncCommand) -> CliResult<()> {
                     .clone()
                     .unwrap_or_else(|| saispace_core::db::memory_jsonl::jsonl_path(&project));
                 if !replace && let Ok(current) = std::fs::read_to_string(&target) {
-                    let unseen = db.jsonl_unknown_ids(&current).await?.len();
+                    let unseen = db.jsonl_unknown_ids(project.id, &current).await?.len();
                     refuse_unseen(unseen, &target, "sai sync import-jsonl")?;
                 }
                 let lines = text.lines().count();
-                let changed = saispace_core::db::memory_jsonl::write_if_changed(&target, &text)?;
+                let changed = if out.is_some() {
+                    write_if_changed(&target, &text)?
+                } else {
+                    write_project_jsonl(&project, &text)?
+                };
                 crate::out!(
                     "{} · {}{}",
                     target.display(),
@@ -168,6 +188,7 @@ pub fn sync(cmd: &SyncCommand) -> CliResult<()> {
                     report.unchanged,
                     left_out(report.skipped)
                 );
+                note_shared_guards(report.guards);
             }
             SyncCommand::Import => {
                 if !dir.is_dir() {
@@ -187,6 +208,7 @@ pub fn sync(cmd: &SyncCommand) -> CliResult<()> {
                     count(r.triggers, "trigger"),
                     count(r.tech_rules as u64, "rule")
                 );
+                note_shared_guards(r.guards);
             }
         }
         Ok(())

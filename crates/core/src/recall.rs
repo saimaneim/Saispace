@@ -3,11 +3,13 @@
 //! up again the agent gets the fix before retrying, and when it runs inside a
 //! given host (T3 Code, `OpenCode`…) it starts with that host's lessons. A
 //! `cmd:<regex>` trigger is checked against a shell command before it runs,
-//! so a known mistake is stopped instead of explained after it failed.
+//! so a known mistake is stopped instead of explained after it failed;
+//! `cmd-warn:<regex>` is the same guard while it only warns.
 
 use crate::db::kpi_lessons::LessonRecord;
 use crate::memory_render::excerpt;
 use crate::models::Memory;
+use crate::secret_scrub::has_known_token;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -120,8 +122,14 @@ pub fn normalize_text(text: &str) -> String {
 /// Returns a message for an empty, too short or too long pattern, a pattern so
 /// generic it would fire on unrelated failures, or an unknown `env:` host.
 pub fn normalize_trigger(raw: &str) -> Result<String, String> {
-    if let Some(regex) = raw.trim().strip_prefix("cmd:") {
-        return normalize_guard(regex.trim());
+    if has_known_token(raw) {
+        return Err(
+            "a trigger is stored and matched as it is, and this one holds a credential: leave it out"
+                .to_string(),
+        );
+    }
+    if let Some((action, regex)) = split_guard(raw.trim()) {
+        return normalize_guard(action, regex.trim());
     }
     let pattern = normalize_text(raw);
     if let Some(host) = pattern.strip_prefix("env:") {
@@ -154,43 +162,89 @@ pub fn normalize_trigger(raw: &str) -> Result<String, String> {
     Ok(pattern)
 }
 
+/// What a command guard does with a command that matches it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuardAction {
+    /// The command does not run.
+    Stop,
+    /// The command runs and the agent gets the lesson.
+    Warn,
+}
+
+impl GuardAction {
+    const fn prefix(self) -> &'static str {
+        match self {
+            Self::Stop => "cmd:",
+            Self::Warn => "cmd-warn:",
+        }
+    }
+}
+
+fn split_guard(pattern: &str) -> Option<(GuardAction, &str)> {
+    [GuardAction::Stop, GuardAction::Warn]
+        .into_iter()
+        .find_map(|action| Some((action, pattern.strip_prefix(action.prefix())?)))
+}
+
+fn with_action(pattern: &str, action: GuardAction) -> String {
+    split_guard(pattern).map_or_else(
+        || pattern.to_string(),
+        |(_, regex)| format!("{}{regex}", action.prefix()),
+    )
+}
+
+#[must_use]
+pub fn is_guard(pattern: &str) -> bool {
+    split_guard(pattern).is_some()
+}
+
+/// The same trigger, a guard turned into one that only warns.
+#[must_use]
+pub fn warning_guard(pattern: &str) -> String {
+    with_action(pattern, GuardAction::Warn)
+}
+
+/// The same trigger as a shared file spells it. Whether a guard stops or warns
+/// is the choice of each machine, so it does not travel.
+#[must_use]
+pub fn shared_guard(pattern: &str) -> String {
+    with_action(pattern, GuardAction::Stop)
+}
+
 /// A command guard keeps its regex verbatim: case and spacing are part of it.
-fn normalize_guard(regex: &str) -> Result<String, String> {
+fn normalize_guard(action: GuardAction, regex: &str) -> Result<String, String> {
+    let prefix = action.prefix();
     let chars = regex.chars().count();
     if !(MIN_GUARD_CHARS..=MAX_TRIGGER_CHARS).contains(&chars) {
         return Err(format!(
-            "command guard 'cmd:{regex}' must be {MIN_GUARD_CHARS} to {MAX_TRIGGER_CHARS} characters"
+            "command guard '{prefix}{regex}' must be {MIN_GUARD_CHARS} to {MAX_TRIGGER_CHARS} characters"
         ));
     }
     regex::Regex::new(regex)
-        .map_err(|e| format!("command guard 'cmd:{regex}' is not a valid regex: {e}"))?;
-    Ok(format!("cmd:{regex}"))
+        .map_err(|e| format!("command guard '{prefix}{regex}' is not a valid regex: {e}"))?;
+    Ok(format!("{prefix}{regex}"))
 }
 
-/// Whether a `cmd:` trigger matches a shell command about to run. The match has
-/// to start in the command's code: a commit message or a script in a heredoc
+/// What a guard does with a shell command about to run, or `None` when it does
+/// not match. The match has to start in the command's code: a commit message or a script in a heredoc
 /// that mentions the mistake does not make it. Any other trigger never guards,
 /// and a guard never fires on tool output.
 #[must_use]
-pub fn guard_fires(pattern: &str, command: &str) -> bool {
-    let Some(regex) = pattern
-        .strip_prefix("cmd:")
-        .and_then(|regex| regex::Regex::new(regex).ok())
-    else {
-        return false;
-    };
+pub fn guard_fires(pattern: &str, command: &str) -> Option<GuardAction> {
+    let (action, regex) = split_guard(pattern)?;
+    let regex = regex::Regex::new(regex).ok()?;
     if !regex.is_match(command) {
-        return false;
+        return None;
     }
     let text = crate::shell::text_spans(command);
     let mut from = 0;
     while let Some(hit) = regex.find_at(command, from) {
         match text.iter().find(|span| span.contains(&hit.start())) {
             Some(span) => from = span.end,
-            None => return true,
+            None => return Some(action),
         }
     }
-    false
+    None
 }
 
 /// Normalizes, dedupes and caps a trigger list.
@@ -217,7 +271,7 @@ pub fn normalize_triggers<S: AsRef<str>>(raw: &[S]) -> Result<Vec<String>, Strin
 /// and output) or one of the detected hosts.
 #[must_use]
 pub fn trigger_fires(pattern: &str, haystack: &str, hosts: &[&str]) -> bool {
-    if pattern.starts_with("cmd:") {
+    if is_guard(pattern) {
         return false;
     }
     match pattern.strip_prefix("env:") {
@@ -304,6 +358,23 @@ pub fn render_guard(hits: &[Memory]) -> String {
     let mut out = format!(
         "{GUARD_MARK} this command repeats a known mistake. Rewrite it with the saved fix and run it again:\n"
     );
+    push_lessons(&mut out, hits);
+    out.push_str("If this exact command is intended, send it again unchanged: it will go through.");
+    out
+}
+
+/// Context for a command that ran although it matches a guard: one that came
+/// with the repository or was saved to warn.
+#[must_use]
+pub fn render_warning(hits: &[Memory]) -> String {
+    let mut out = String::from(
+        "saispace: this command matches a saved lesson whose guard only warns, so it was not stopped. Check that it did what you wanted:\n",
+    );
+    push_lessons(&mut out, hits);
+    out
+}
+
+fn push_lessons(out: &mut String, hits: &[Memory]) {
     for m in hits {
         let _ = writeln!(
             out,
@@ -313,8 +384,6 @@ pub fn render_guard(hits: &[Memory]) -> String {
             lesson_text(&m.content, 400)
         );
     }
-    out.push_str("If this exact command is intended, send it again unchanged: it will go through.");
-    out
 }
 
 /// Short, stable signature of a failed tool's output, suggested as a trigger
@@ -381,6 +450,24 @@ fn signature_of_line(line: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    fn stops(pattern: &str, command: &str) -> bool {
+        guard_fires(pattern, command) == Some(GuardAction::Stop)
+    }
+
+    #[test]
+    fn a_guard_that_warns_is_the_same_guard() {
+        let warns = normalize_trigger("cmd-warn: git\\s+Clean").expect("guard");
+        assert_eq!(warns, "cmd-warn:git\\s+Clean");
+        assert_eq!(guard_fires(&warns, "git Clean -x"), Some(GuardAction::Warn));
+        assert_eq!(guard_fires(&warns, "git status"), None);
+        assert!(!trigger_fires(&warns, "cmd-warn:git\\s+clean", &[]));
+        assert_eq!(shared_guard(&warns), "cmd:git\\s+Clean");
+        assert_eq!(warning_guard("cmd:git\\s+Clean"), warns);
+        let text = normalize_trigger("npm WARN: deprecated").expect("text");
+        assert_eq!(warning_guard(&text), text);
+        assert!(normalize_trigger("cmd-warn:(unclosed").is_err());
+    }
+
     fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> + use<> {
         let owned: Vec<(String, String)> = pairs
             .iter()
@@ -431,16 +518,16 @@ mod tests {
         assert_eq!(guard, r#"cmd:\bpkill\s+-f\s+["']?[^\["'\s]"#);
         assert!(normalize_trigger("cmd:(unclosed").is_err());
         assert!(normalize_trigger("cmd:ab").is_err());
-        assert!(guard_fires(&guard, r#"pkill -f "vite dev""#));
-        assert!(!guard_fires(&guard, r#"pkill -f "[v]ite dev""#));
-        assert!(!guard_fires("exit code 144", "pkill -f vite"));
-        assert!(!guard_fires(
+        assert!(stops(&guard, r#"pkill -f "vite dev""#));
+        assert!(!stops(&guard, r#"pkill -f "[v]ite dev""#));
+        assert!(!stops("exit code 144", "pkill -f vite"));
+        assert!(!stops(
             &guard,
             "git commit -m 'drop pkill -f vite' # pkill -f vite"
         ));
-        assert!(!guard_fires(&guard, "cat > n.md <<'E'\npkill -f vite\nE"));
-        assert!(guard_fires(&guard, "echo 'pkill -f vite'; pkill -f vite"));
-        assert!(guard_fires(&guard, "ssh host 'pkill -f vite'"));
+        assert!(!stops(&guard, "cat > n.md <<'E'\npkill -f vite\nE"));
+        assert!(stops(&guard, "echo 'pkill -f vite'; pkill -f vite"));
+        assert!(stops(&guard, "ssh host 'pkill -f vite'"));
         assert!(!trigger_fires(&guard, "pkill -f vite", &[]));
         assert_eq!(
             command_fingerprint("pkill -f vite"),

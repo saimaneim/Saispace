@@ -388,6 +388,16 @@ fn collect_event_log_paths(log_path: &Path) -> CoreResult<Vec<PathBuf>> {
 pub(crate) fn read_events(
     log_path: &Path,
     cutoff: DateTime<Utc>,
+    visit: impl FnMut(RawKpiEvent),
+) -> CoreResult<()> {
+    read_matching_events(log_path, cutoff, |_| true, visit)
+}
+
+/// `wanted` sees the raw line: parsing the JSON is most of the cost.
+pub(crate) fn read_matching_events(
+    log_path: &Path,
+    cutoff: DateTime<Utc>,
+    wanted: impl Fn(&str) -> bool,
     mut visit: impl FnMut(RawKpiEvent),
 ) -> CoreResult<()> {
     for path in collect_event_log_paths(log_path)? {
@@ -403,6 +413,7 @@ pub(crate) fn read_events(
         };
         for line in BufReader::new(file).lines() {
             if let Ok(line) = line
+                && wanted(&line)
                 && let Ok(event) = serde_json::from_str::<RawKpiEvent>(line.trim())
                 && event.ts >= cutoff
             {

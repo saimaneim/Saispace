@@ -77,7 +77,7 @@ fn dry_run_on_a_missing_database_prints_sql_and_creates_nothing() {
     let out = sandbox.sai(&["migrate", "--dry-run"]);
     assert_ok(&out);
     let text = stdout(&out);
-    assert!(text.contains("-- dry run: 31 migration(s)"));
+    assert!(text.contains("-- dry run: 32 migration(s)"));
     assert!(text.contains("CREATE TABLE IF NOT EXISTS projects"));
     assert!(!sandbox.db().exists(), "dry run created the database");
     assert!(!sandbox.db().parent().expect("parent").exists());
@@ -108,12 +108,12 @@ fn to_stops_at_one_version_and_the_next_run_finishes() {
     let out = sandbox.sai(&["migrate", "--dry-run"]);
     assert_ok(&out);
     let text = stdout(&out);
-    assert!(text.contains("-- dry run: 30 migration(s)"));
+    assert!(text.contains("-- dry run: 31 migration(s)"));
     assert!(text.contains("-- 20261123000000 technologies"));
 
     let out = sandbox.sai(&["migrate"]);
     assert_ok(&out);
-    assert!(stdout(&out).contains("applied 30 migration(s)"));
+    assert!(stdout(&out).contains("applied 31 migration(s)"));
 }
 
 #[test]
@@ -137,12 +137,12 @@ fn a_sqlx_database_is_adopted_then_dry_run_reports_nothing_pending() {
     let out = sandbox.sai(&["migrate", "--dry-run"]);
     assert_ok(&out);
     let text = stdout(&out);
-    assert!(text.contains("adopt 31 migration(s)"));
+    assert!(text.contains("adopt 32 migration(s)"));
     assert!(text.contains("no pending migrations"));
 
     let out = sandbox.sai(&["migrate"]);
     assert_ok(&out);
-    assert!(stdout(&out).contains("adopted 31 migration(s)"));
+    assert!(stdout(&out).contains("adopted 32 migration(s)"));
 }
 
 #[test]

@@ -1,0 +1,40 @@
+name: Dependency audit
+
+# Known vulnerabilities in what ships. A pull request runs it only when a
+# lockfile changes: an advisory published today must not block other work. The
+# weekly run finds the ones published while nobody touches the code.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - '.github/workflows/audit.yml'
+      - 'Cargo.lock'
+      - 'apps/desktop/bun.lock'
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - uses: oven-sh/setup-bun@v2
+      - name: Rust crates
+        run: cargo audit
+      - name: Desktop packages
+        if: always()
+        working-directory: apps/desktop
+        run: bun audit
