@@ -64,13 +64,22 @@ box)
   lab=$1 port=$2
   shift 2
   mkdir -p "$lab/layer" "$lab/layer-work"
-  enter --bind "$lab" "$lab" --tmpfs "$HOME" \
-    --overlay-src "$home" --overlay "$lab/layer" "$lab/layer-work" "$HOME" \
-    --ro-bind "$HOME/.claude/.credentials.json" "$HOME/.claude/.credentials.json" \
-    --chdir "$lab/work/shop" sh "$lab/rival.sh" "$1" "$name" "$lab" "$@"
+  rm -f "$lab/inside"
+  # The box before this one may still be closing, and holds the layer.
+  for _ in $(seq 50); do
+    status=0
+    (enter --bind "$lab" "$lab" --tmpfs "$HOME" \
+      --overlay-src "$home" --overlay "$lab/layer" "$lab/layer-work" "$HOME" \
+      --ro-bind "$HOME/.claude/.credentials.json" "$HOME/.claude/.credentials.json" \
+      --chdir "$lab/work/shop" sh "$lab/rival.sh" "$1" "$name" "$lab" "$@") || status=$?
+    [ ! -e "$lab/inside" ] || exit "$status"
+    sleep 0.2
+  done
+  exit 1
   ;;
 seed)
   lab=$home
+  : >"$lab/inside"
   [ "$name" = engram ] || claude-mem start >/dev/null
   for memory in "$lab"/seeds/*.json; do
     if [ "$name" = engram ]; then
@@ -86,6 +95,7 @@ seed)
 claude)
   lab=$home
   shift
+  : >"$lab/inside"
   # The worker of claude-mem stays up between two sessions of a real user.
   [ "$name" = engram ] || claude-mem start >/dev/null
   measure >"$lab/before"
