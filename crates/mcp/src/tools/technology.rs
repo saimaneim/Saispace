@@ -108,7 +108,7 @@ impl SaiSpaceServer {
             entity: EntityKind::Search,
             entity_id: None,
             details: Some(serde_json::json!({
-                "query": params.query,
+                "query": saispace_core::secret_scrub::scrub(&params.query).0,
                 "hits": hits.len(),
             })),
         })

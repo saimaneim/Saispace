@@ -205,7 +205,8 @@ impl Db {
 }
 
 fn parse_jsonl(text: &str) -> CoreResult<Vec<JsonlMemory>> {
-    text.lines()
+    text.trim_start_matches('\u{feff}')
+        .lines()
         .enumerate()
         .filter(|(_, line)| !line.trim().is_empty())
         .map(|(index, line)| {

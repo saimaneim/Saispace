@@ -538,3 +538,91 @@ fn a_lesson_never_takes_the_place_of_the_file_that_was_read() {
         "{told}"
     );
 }
+
+#[test]
+fn the_shell_cannot_reach_a_guarded_file_by_another_name() {
+    let project = Project::new();
+    project.write(".gitignore", "dist/\n");
+    project.write("dist/app.js", "built\n");
+    project.write("new.sql", "alter table a;\n");
+    project.guard("file:migrations/*.sql");
+    project.guard("file:dist/**");
+    for (session, command) in [
+        ("s1", "rm migrations/*.sql"),
+        ("s2", "sed -i 's/a/b/' migrations/00?.sql"),
+        ("s3", "rm -rf migrations"),
+        ("s4", "cd migrations/.. && rm -r ./migrations/"),
+        ("s5", "git rm -rq migrations"),
+        ("s6", "mv migrations old"),
+        ("s7", "(cd src && ls) && rm migrations/001.sql"),
+        ("s8", "cp new.sql migrations/001.sql"),
+        (
+            "s9",
+            "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: migrations/001.sql\n*** End Patch\nEOF",
+        ),
+    ] {
+        let input = json!({ "command": command });
+        assert!(project.denies(session, "Bash", &input), "{command}");
+    }
+    for (session, command) in [
+        ("n1", "cp new.sql migrations/002.sql"),
+        ("n2", "cp new.sql migrations/"),
+        ("n3", "rm -rf dist && mkdir dist"),
+        ("n4", "ls migrations/*.sql"),
+        ("n5", "rm src/*.rs"),
+    ] {
+        let input = json!({ "command": command });
+        assert!(!project.denies(session, "Bash", &input), "{command}");
+    }
+}
+
+#[test]
+fn a_package_with_checks_of_its_own_keeps_the_guards_of_the_project() {
+    let project = Project::new();
+    project.write("web/.agents/checks/.gitkeep", "");
+    project.write("web/lock.json", "{}\n");
+    project.guard("file:web/lock.json");
+    let input = json!({ "file_path": project.path("web/lock.json") });
+    assert!(project.denies("s1", "Edit", &input));
+}
+
+#[test]
+fn a_lesson_about_the_file_is_not_lost_behind_two_warnings() {
+    let project = Project::new();
+    for (topic, glob) in [("one", "migrations/001.sql"), ("two", "migrations/00*")] {
+        let title = format!("Warning number {topic} of the migrations");
+        project.run(&[
+            "memory",
+            "save",
+            "--kind",
+            "bugfix",
+            "--topic",
+            topic,
+            "--title",
+            &title,
+            "--content",
+            "Careful.",
+            "--trigger",
+            &format!("file-warn:{glob}"),
+        ]);
+    }
+    project.run(&[
+        "memory",
+        "save",
+        "--kind",
+        "bugfix",
+        "--topic",
+        "about",
+        "--title",
+        "The first migration seeds the shops",
+        "--content",
+        "It needs the shops.",
+        "--file",
+        "migrations/001.sql",
+    ]);
+    let input = json!({ "file_path": project.path("migrations/001.sql") });
+    let said = project.hook(&project.call("PreToolUse", "s1", "Edit", &input));
+    for title in ["number one", "number two", "seeds the shops"] {
+        assert!(said.contains(title), "{title}: {said}");
+    }
+}

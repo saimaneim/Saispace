@@ -71,19 +71,25 @@ pub(crate) fn branch_at(dir: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
-pub(crate) fn has_branch(root: &Path, name: &str) -> bool {
-    let remote = format!("origin/{name}");
-    branch_at(root).as_deref() == Some(name)
-        || git(
-            root,
-            &[
-                "for-each-ref",
-                "--format=%(refname:lstrip=2)",
-                "refs/heads",
-                "refs/remotes",
-            ],
-        )
-        .is_some_and(|names| names.lines().any(|line| line == name || line == remote))
+/// The local name of a branch of `root`: `origin/main` is `main`, where the
+/// commits land.
+pub(crate) fn local_branch(root: &Path, name: &str) -> Option<String> {
+    if branch_at(root).as_deref() == Some(name) {
+        return Some(name.to_string());
+    }
+    let refs = ["refs/heads", "refs/remotes"];
+    let listed = git(
+        root,
+        &["for-each-ref", "--format=%(refname)", refs[0], refs[1]],
+    )?;
+    listed.lines().find_map(|line| {
+        if let Some(local) = line.strip_prefix("refs/heads/") {
+            return (local == name).then(|| local.to_string());
+        }
+        let remote = line.strip_prefix("refs/remotes/")?;
+        let (_, local) = remote.split_once('/')?;
+        (local == name || remote == name).then(|| local.to_string())
+    })
 }
 
 pub(crate) fn git(path: &Path, args: &[&str]) -> Option<String> {

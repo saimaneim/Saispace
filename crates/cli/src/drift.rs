@@ -68,7 +68,12 @@ async fn run_async(args: &DriftArgs) -> CliResult<ExitCode> {
     {
         DriftCommand::List { all } => {
             let status = if *all { None } else { Some("open") };
-            let drifts = db.list_drifts(project.id, status).await?;
+            let mut drifts = db.list_drifts(project.id, status).await?;
+            if !*all {
+                // A review whose link was deleted can no longer be answered.
+                let links = load_links(&root)?;
+                drifts.retain(|drift| links.iter().any(|link| link.id == drift.link_id));
+            }
             if json {
                 crate::out!("{}", serde_json::to_string_pretty(&drifts)?);
             } else if drifts.is_empty() {
@@ -83,7 +88,10 @@ async fn run_async(args: &DriftArgs) -> CliResult<ExitCode> {
                         crate::style::bold(drift.link_id),
                         drift.target_ref,
                         drift.status,
-                        drift.updated_at.format("%Y-%m-%d")
+                        drift
+                            .updated_at
+                            .with_timezone(&chrono::Local)
+                            .format("%Y-%m-%d")
                     );
                 }
             }
@@ -147,6 +155,7 @@ async fn run_async(args: &DriftArgs) -> CliResult<ExitCode> {
                     .unwrap_or(&input.target)
                     .to_string();
                 match stored {
+                    Some(drift) if drift.source_hash == input.hash && drift.status != "open" => {}
                     None => {
                         db.save_drift(
                             project.id,

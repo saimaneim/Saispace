@@ -360,7 +360,11 @@ async fn add(db: &Db, root: &std::path::Path, args: &AddArgs) -> CliResult<()> {
     out!(
         "anchored {} to {} ({})",
         short_id(memory_id),
-        args.symbol,
+        if kind == AnchorKind::File {
+            &file
+        } else {
+            &args.symbol
+        },
         kind.as_str()
     );
     Ok(())

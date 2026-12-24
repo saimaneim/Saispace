@@ -79,6 +79,15 @@ pub(crate) fn skip_group(src: &str, start: usize) -> usize {
     }
 }
 
+pub(crate) fn comment_end(src: &str, i: usize) -> Option<usize> {
+    let rest = src.get(i..)?;
+    if rest.starts_with("//") {
+        return Some(rest.find('\n').map_or(src.len(), |n| i + n));
+    }
+    let body = rest.strip_prefix("/*")?;
+    Some(body.find("*/").map_or(src.len(), |n| i + n + 4))
+}
+
 fn closer(open: u8) -> u8 {
     match open {
         b'(' => b')',
@@ -122,6 +131,21 @@ impl<'a> Parser<'a> {
         self.bytes.len()
     }
 
+    /// A script string ends on its own line: a quote with no partner there
+    /// belongs to a regex literal and opens nothing.
+    fn script_string(&self, start: usize) -> usize {
+        let end = self.quoted(start);
+        let line_break = self.bytes[start..end]
+            .windows(2)
+            .any(|pair| pair[0] != b'\\' && pair[1] == b'\n');
+        if line_break { start + 1 } else { end }
+    }
+
+    /// The index after the comment that starts at `i`, if one does.
+    fn after_comment(&self, i: usize) -> Option<usize> {
+        comment_end(self.src, i)
+    }
+
     fn template(&mut self, start: usize, scope: Scope) -> usize {
         let mut i = start + 1;
         while i < self.bytes.len() {
@@ -145,7 +169,7 @@ impl<'a> Parser<'a> {
         self.depth += 1;
         while i < self.bytes.len() {
             match self.bytes[i] {
-                b'\'' | b'"' => i = self.quoted(i),
+                b'\'' | b'"' => i = self.script_string(i),
                 b'`' => i = self.template(i, scope),
                 b'/' if self.at(i + 1) == b'/' => {
                     i = self.src[i..].find('\n').map_or(self.bytes.len(), |n| i + n);
@@ -202,6 +226,10 @@ impl<'a> Parser<'a> {
         while is_name_char(self.at(name_end)) {
             name_end += 1;
         }
+        let after_name = self.src[name_end..].trim_start();
+        if after_name.starts_with(',') || after_name.starts_with("extends ") {
+            return start + 1;
+        }
         let name = self.src[start + 1..name_end].to_string();
         let index = self.elements.len();
         let parent = scope.parent;
@@ -229,6 +257,9 @@ impl<'a> Parser<'a> {
                     return j + 2;
                 }
                 b'>' => break j + 1,
+                b'/' if self.after_comment(j).is_some() => {
+                    j = self.after_comment(j).unwrap_or(j + 1);
+                }
                 b'{' => j = self.js(j + 1, Some(b'}'), own),
                 b'\'' | b'"' => j = self.quoted(j),
                 0 | b'<' | b';' => {
@@ -340,6 +371,10 @@ impl Markup {
         let mut attrs = Vec::new();
         let mut i = 1 + element.name.len();
         while i < bytes.len() {
+            if let Some(end) = comment_end(tag, i) {
+                i = end;
+                continue;
+            }
             match bytes[i] {
                 b'/' | b'>' => break,
                 b'{' => i = skip_group(tag, i),

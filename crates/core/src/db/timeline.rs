@@ -17,6 +17,8 @@ impl Db {
             WHERE project_id = ?1
               AND kind IN ('decision', 'architecture')
               AND superseded_by IS NULL
+              AND id NOT IN (SELECT memory_id FROM memory_expiry
+                             WHERE julianday(expires_at) <= julianday('now'))
             ",
         )
         .bind(project_id)

@@ -217,6 +217,11 @@ fn fit(text: &str, width: usize) -> String {
     out
 }
 
+/// Ratatui drops control characters, so a tab would take its indentation along.
+fn expand_tabs(text: &str) -> String {
+    text.replace('\t', "    ")
+}
+
 /// Fits `text` into exactly `width` cells so the next column lines up.
 fn pad(text: &str, width: usize) -> String {
     let fitted = fit(text, width);
@@ -274,14 +279,14 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         .memories
         .iter()
         .map(|m| {
-            let preview = m.content.lines().next().unwrap_or_default();
+            let preview = expand_tabs(m.content.lines().next().unwrap_or_default());
             let mut spans = vec![
                 Span::styled(pad(kind_label(m.kind, app.lang), kind_width), dim()),
                 Span::raw(pad(&m.title, title_width)),
             ];
             if show_preview && preview_width > 0 {
                 spans.push(Span::styled(
-                    format!("  {}", fit(preview, preview_width)),
+                    format!("  {}", fit(&preview, preview_width)),
                     dim(),
                 ));
             }
@@ -318,7 +323,7 @@ fn detail_text(detail: &Detail, lang: Lang) -> Text<'static> {
     }
     lines.push(Line::styled(meta.join(" · "), dim()));
     lines.push(Line::raw(""));
-    lines.extend(m.content.lines().map(|l| Line::raw(l.to_string())));
+    lines.extend(m.content.lines().map(|l| Line::raw(expand_tabs(l))));
 
     if !detail.links.is_empty() {
         lines.push(Line::raw(""));
@@ -330,7 +335,7 @@ fn detail_text(detail: &Detail, lang: Lang) -> Text<'static> {
             };
             let style = if link.archived { dim() } else { Style::new() };
             lines.push(Line::from(vec![
-                Span::styled(format!("{arrow} {:<11}", link.relation.as_str()), dim()),
+                Span::styled(format!("{arrow} {:<10} ", link.relation.as_str()), dim()),
                 Span::styled(link.title.clone(), style),
                 Span::styled(format!("  {}", short_id(link.id)), dim()),
             ]));
@@ -348,7 +353,7 @@ fn detail_text(detail: &Detail, lang: Lang) -> Text<'static> {
             for item in &day.items {
                 let label = timeline_item_label(item, lang);
                 lines.push(Line::from(vec![
-                    Span::styled(format!("  {label:<12}"), dim()),
+                    Span::styled(format!("  {label:<11} "), dim()),
                     Span::raw(item.title.clone()),
                 ]));
             }
@@ -394,7 +399,7 @@ fn history_text(history: Option<&[TimelineDay]>, has_project: bool, lang: Lang) 
         for item in &day.items {
             let label = timeline_item_label(item, lang);
             lines.push(Line::from(vec![
-                Span::styled(format!("  {label:<12}"), dim()),
+                Span::styled(format!("  {label:<11} "), dim()),
                 Span::raw(item.title.clone()),
             ]));
         }
@@ -452,7 +457,7 @@ fn status_text(status: Option<&StatusInfo>, lang: Lang) -> Text<'static> {
             label
         };
         lines.push(Line::from(vec![
-            Span::styled(format!("  {label:<26}"), dim()),
+            Span::styled(format!("  {label:<25} "), dim()),
             Span::raw(format_kpi(kpi.value)),
         ]));
     }

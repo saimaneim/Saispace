@@ -510,6 +510,16 @@ pub(crate) fn has_symlink_component(root: &str, file: &str) -> bool {
         .is_some_and(|root| path_link_hashes(&root, file).is_some_and(|hashes| !hashes.is_empty()))
 }
 
+/// `src/a.rs:42` and `src/a.rs:7:3` name the file.
+fn without_line_number(mut token: &str) -> &str {
+    while let Some((head, line)) = token.rsplit_once(':')
+        && line.chars().all(|c| c.is_ascii_digit() || c == '-')
+    {
+        token = head;
+    }
+    token
+}
+
 /// Paths a memory names that exist in the repo: whole tokens with a slash and
 /// a file extension, capped so one paragraph cannot anchor everything.
 #[must_use]
@@ -521,7 +531,9 @@ pub fn files_in_text(root: &Path, text: &str, max: usize) -> Vec<String> {
         if found.len() >= max {
             break;
         }
-        let token = token.trim_matches(|c: char| matches!(c, '.' | ':' | '!' | '?'));
+        let token = without_line_number(
+            token.trim_matches(|c: char| matches!(c, '.' | ':' | '!' | '?' | '*' | '<' | '>')),
+        );
         if token.len() < 4 || token.len() > 200 {
             continue;
         }
@@ -2736,7 +2748,9 @@ impl Db {
             "SELECT m.id, m.title, a.repo_root, a.file_path, a.anchor_commit,
                         m.updated_at, a.blob_sha, a.baseline_kind, a.origin
                  FROM memory_anchors a JOIN memories m ON m.id = a.memory_id
-                 WHERE m.superseded_by IS NULL",
+                 WHERE m.superseded_by IS NULL
+                   AND m.id NOT IN (SELECT memory_id FROM memory_expiry
+                                    WHERE julianday(expires_at) <= julianday('now'))",
         )
         .fetch_all(&mut *tx)
         .await?;
@@ -2782,7 +2796,10 @@ impl Db {
         for chunk in ids.chunks(500) {
             let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
                 "SELECT id, title, updated_at FROM memories
-                 WHERE superseded_by IS NULL AND id IN (",
+                 WHERE superseded_by IS NULL
+                   AND id NOT IN (SELECT memory_id FROM memory_expiry
+                                  WHERE julianday(expires_at) <= julianday('now'))
+                   AND id IN (",
             );
             let mut separated = query.separated(", ");
             for id in chunk {

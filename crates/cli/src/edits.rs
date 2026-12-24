@@ -3,11 +3,12 @@
 //! the change in mind.
 
 use crate::nudge::{Dialect, HookPayload};
+use saispace_core::git_history::REPO_ENV_VARS;
 use saispace_core::memory_render::excerpt;
 use saispace_core::models::Memory;
 use saispace_core::recall::{code_guard, command_fingerprint, lesson_text};
 use saispace_core::short_id;
-use saispace_core::written_files::{files_written_by, shell_files};
+use saispace_core::written_files::{located, on_disk, shell_files};
 use saispace_rules::{Check, Engine, Finding, RuleDef, Severity, find_root, load_rules};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -44,11 +45,16 @@ const MAX_FILE_BYTES: u64 = 512 * 1024;
 const MAX_FINDINGS: usize = 5;
 /// A command that prints more files is a search, not a file being opened.
 const MAX_FILES_READ: usize = 5;
+/// Files of one call that are looked at: `rm -r` can take thousands.
+const MAX_FILES_CHANGED: usize = 200;
 
 pub(crate) struct ChangedFile {
+    /// The folder whose checks look at the file.
     root: PathBuf,
     /// Relative to `root`, with `/`.
-    pub(crate) rel: String,
+    rel: String,
+    /// Relative to the project, as lessons and guards name it.
+    pub(crate) in_project: String,
 }
 
 pub(crate) fn is_edit(payload: &HookPayload) -> bool {
@@ -86,7 +92,8 @@ pub(crate) fn read_files(payload: &HookPayload) -> Vec<ChangedFile> {
             .shell_command()
             .map_or_else(Vec::new, |command| shell_files(command).read)
     };
-    let mut files = existing(payload, &paths);
+    let base = base_of(payload);
+    let mut files = existing(&base, named(&base, &paths));
     if files.len() > MAX_FILES_READ {
         files.clear();
     }
@@ -96,28 +103,62 @@ pub(crate) fn read_files(payload: &HookPayload) -> Vec<ChangedFile> {
 /// The files the call changes that exist now: before the call, a new file is
 /// not one of them.
 pub(crate) fn changed_files(payload: &HookPayload) -> Vec<ChangedFile> {
-    let paths = if is_edit(payload) {
-        payload
+    let base = base_of(payload);
+    if is_edit(payload) {
+        let paths = payload
             .tool_input
             .as_ref()
-            .map_or_else(Vec::new, paths_of_edit)
-    } else {
-        payload
-            .shell_command()
-            .map_or_else(Vec::new, files_written_by)
+            .map_or_else(Vec::new, paths_of_edit);
+        return existing(&base, named(&base, &paths));
+    }
+    let Some(command) = payload.shell_command() else {
+        return Vec::new();
     };
-    existing(payload, &paths)
+    let shell = shell_files(command);
+    let gone = named(&base, &shell.removed).flat_map(|path| {
+        if path.is_dir() {
+            tracked_in(&path)
+        } else {
+            vec![path]
+        }
+    });
+    let written = [shell.written, patched_files(command)].concat();
+    existing(&base, gone.chain(named(&base, &written)))
 }
 
-fn existing(payload: &HookPayload, paths: &[String]) -> Vec<ChangedFile> {
-    let base = payload
+/// What a folder takes with it when it goes. A folder that Git ignores is made
+/// again by a build, and no lesson is about that.
+fn tracked_in(folder: &Path) -> Vec<PathBuf> {
+    crate::git::listed(folder, &["ls-files", "-z"])
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+        .iter()
+        .map(|file| folder.join(file))
+        .collect()
+}
+
+fn base_of(payload: &HookPayload) -> PathBuf {
+    payload
         .project_dir()
         .map(PathBuf::from)
         .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn named<'a>(base: &'a Path, paths: &'a [String]) -> impl Iterator<Item = PathBuf> + 'a {
+    paths.iter().flat_map(|path| on_disk(located(base, path)))
+}
+
+fn existing(base: &Path, paths: impl Iterator<Item = PathBuf>) -> Vec<ChangedFile> {
+    let project = base.canonicalize().ok().and_then(|base| {
+        base.ancestors()
+            .find(|folder| folder.join(".git").exists())
+            .map(Path::to_path_buf)
+    });
     paths
-        .iter()
-        .filter_map(|path| existing_file(&base.join(path)))
+        .filter_map(|path| existing_file(&path, project.as_deref()))
+        .take(MAX_FILES_CHANGED)
         .collect()
 }
 
@@ -132,48 +173,63 @@ fn paths_of_edit(input: &Value) -> Vec<String> {
             .into_iter()
             .flat_map(|fields| fields.values().filter_map(Value::as_str)),
     );
-    let patched = patch
-        .filter(|text| text.contains("*** Begin Patch"))
-        .flat_map(str::lines)
-        .filter_map(|line| PATCH_MARKS.iter().find_map(|mark| line.strip_prefix(mark)))
-        .map(|path| path.trim().to_string());
-    named.into_iter().chain(patched).collect()
+    named
+        .into_iter()
+        .chain(patch.flat_map(patched_files))
+        .collect()
 }
 
-fn existing_file(path: &Path) -> Option<ChangedFile> {
+/// The files that a patch in the format of Codex names.
+fn patched_files(text: &str) -> Vec<String> {
+    if !text.contains("*** Begin Patch") {
+        return Vec::new();
+    }
+    text.lines()
+        .filter_map(|line| PATCH_MARKS.iter().find_map(|mark| line.strip_prefix(mark)))
+        .map(|path| path.trim().to_string())
+        .collect()
+}
+
+fn existing_file(path: &Path, project: Option<&Path>) -> Option<ChangedFile> {
     let path = path.canonicalize().ok().filter(|path| path.is_file())?;
     let root = find_root(path.parent()?);
-    let rel = path
-        .strip_prefix(&root)
-        .ok()?
-        .to_string_lossy()
-        .replace('\\', "/");
-    Some(ChangedFile { root, rel })
+    let relative = |root: &Path| {
+        let rel = path.strip_prefix(root).ok()?;
+        Some(rel.to_string_lossy().replace('\\', "/"))
+    };
+    let rel = relative(&root)?;
+    Some(ChangedFile {
+        in_project: project.and_then(relative).unwrap_or_else(|| rel.clone()),
+        rel,
+        root,
+    })
 }
 
 /// The findings that the working tree has and `HEAD` had not, with a
 /// fingerprint of each one, so a session hears about it once. `lessons` go
 /// with the rules of the project.
 pub(crate) fn new_findings(files: &[ChangedFile], lessons: &[RuleDef]) -> Vec<(String, Finding)> {
-    files
-        .iter()
-        .flat_map(|file| findings_of(file, lessons).unwrap_or_default())
-        .collect()
+    let mut rules_in: HashMap<&Path, Vec<RuleDef>> = HashMap::new();
+    let mut found = Vec::new();
+    for file in files {
+        let rules = rules_in.entry(&file.root).or_insert_with(|| {
+            let mut rules = load_rules(&file.root).unwrap_or_default();
+            // A rule that only guides has nothing to check.
+            rules.retain(|rule| rule.check.is_some());
+            rules.extend_from_slice(lessons);
+            rules
+        });
+        found.extend(findings_of(file, rules).unwrap_or_default());
+    }
+    found
 }
 
-fn findings_of(file: &ChangedFile, lessons: &[RuleDef]) -> Option<Vec<(String, Finding)>> {
+fn findings_of(file: &ChangedFile, rules: &[RuleDef]) -> Option<Vec<(String, Finding)>> {
     let path = file.root.join(&file.rel);
-    if path.metadata().ok()?.len() > MAX_FILE_BYTES {
+    if rules.is_empty() || path.metadata().ok()?.len() > MAX_FILE_BYTES {
         return None;
     }
-    let mut rules = load_rules(&file.root).unwrap_or_default();
-    // A rule that only guides has nothing to check.
-    rules.retain(|rule| rule.check.is_some());
-    rules.extend_from_slice(lessons);
-    if rules.is_empty() {
-        return None;
-    }
-    let engine = Engine::for_file(&rules, &file.rel).ok()?;
+    let engine = Engine::for_file(rules, &file.rel).ok()?;
     let found = engine.check_text(&file.rel, &std::fs::read_to_string(&path).ok()?);
     if found.is_empty() {
         return None;
@@ -206,7 +262,11 @@ fn fingerprint(finding: &Finding) -> String {
 /// cannot say: then nothing tells what is new, and nothing is reported.
 fn text_at_head(file: &ChangedFile) -> Option<String> {
     let git = |args: &[&str]| {
-        Command::new("git")
+        let mut command = Command::new("git");
+        for var in REPO_ENV_VARS {
+            command.env_remove(var);
+        }
+        command
             .args(args)
             .current_dir(&file.root)
             .output()

@@ -96,7 +96,15 @@ impl SaiSpaceServer {
         &self,
         Parameters(params): Parameters<RegisterProjectParams>,
     ) -> CallToolResult {
-        let canonical_path = canonicalize_path(params.path.trim());
+        let given = std::path::PathBuf::from(canonicalize_path(params.path.trim()));
+        // A folder that does not exist yet may be registered; nothing else.
+        if params.path.trim().is_empty() || given.is_file() {
+            return format_error(&crate::tools::memory::not_a_folder(&given));
+        }
+        // A linked worktree is its repository, as when a memory is saved there.
+        let canonical_path = saispace_core::paths::canonical_project_path(&given)
+            .to_string_lossy()
+            .into_owned();
         let existing = match self.db.get_project_by_path(&canonical_path).await {
             Ok(existing) => existing,
             Err(err) => return format_error(&err),

@@ -32,7 +32,8 @@ impl Db {
                                WHERE sa.memory_id = m.id AND s.file_path = ?1
                                  AND s.repo_root = ?2) AS anchored,
                     ?3 <> '' AND instr(m.title || ' ' || m.content, ?3) > 0
-                    AND (m.project_id IS NULL OR m.project_id = ?4) AS named
+                    AND ((m.project_id IS NULL AND m.project_name = '')
+                         OR m.project_id = ?4) AS named
              FROM memories m
              WHERE m.superseded_by IS NULL
                AND (anchored OR named)

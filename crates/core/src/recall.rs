@@ -9,11 +9,11 @@
 //! `forbid:<glob>:<regex>` names code that a change must not leave behind.
 
 use crate::db::kpi_lessons::LessonRecord;
-use crate::git_history::branch_at;
+use crate::git_history::{branch_at, local_branch};
 use crate::memory_render::excerpt;
 use crate::models::Memory;
 use crate::secret_scrub::has_known_token;
-use crate::written_files::shell_files;
+use crate::written_files::{Branch, git_folder, located, shell_files};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -289,8 +289,19 @@ fn normalize_guard(action: GuardAction, regex: &str) -> Result<String, String> {
             "command guard '{prefix}{regex}' must be {MIN_GUARD_CHARS} to {MAX_TRIGGER_CHARS} characters"
         ));
     }
-    regex::Regex::new(split_branch(regex).1)
+    let (branch, on_branch) = split_branch(regex);
+    let compiled = regex::Regex::new(on_branch)
         .map_err(|e| format!("command guard '{prefix}{regex}' is not a valid regex: {e}"))?;
+    if compiled.is_match("") {
+        return Err(format!(
+            "command guard '{prefix}{regex}' would match every command"
+        ));
+    }
+    if branch.is_none() && regex.starts_with('@') {
+        return Err(format!(
+            "command guard '{prefix}{regex}' names a branch: write the regex of the command after it"
+        ));
+    }
     Ok(format!("{prefix}{regex}"))
 }
 
@@ -328,12 +339,14 @@ fn normalize_code_guard(rest: &str) -> Result<String, String> {
     ))
 }
 
-/// The glob as a regex: `*` stays inside a folder, `**` crosses them, a name
-/// without `/` matches at any depth and a folder covers what it holds.
-fn glob_regex(glob: &str) -> Option<regex::Regex> {
+/// The glob as a regex: `*` stays inside a folder, `**` crosses them, `{a,b}`
+/// is either, a name without `/` matches at any depth and a folder covers what
+/// it holds.
+pub(crate) fn glob_regex(glob: &str) -> Option<regex::Regex> {
     let glob = glob.trim_end_matches('/');
     let mut out = String::from(if glob.contains('/') { "^" } else { "^(.*/)?" });
     let mut rest = glob;
+    let mut in_braces = false;
     while let Some(c) = rest.chars().next() {
         let (text, len) = if rest.starts_with("**/") {
             ("(.*/)?".to_string(), 3)
@@ -343,6 +356,15 @@ fn glob_regex(glob: &str) -> Option<regex::Regex> {
             match c {
                 '*' => ("[^/]*".to_string(), 1),
                 '?' => ("[^/]".to_string(), 1),
+                '{' if !in_braces && rest.contains('}') => {
+                    in_braces = true;
+                    ("(".to_string(), 1)
+                }
+                ',' if in_braces => ("|".to_string(), 1),
+                '}' if in_braces => {
+                    in_braces = false;
+                    (")".to_string(), 1)
+                }
                 c => (regex::escape(&c.to_string()), c.len_utf8()),
             }
         };
@@ -361,6 +383,15 @@ pub fn file_guard_fires(pattern: &str, path: &str) -> Option<GuardAction> {
         return None;
     };
     glob_regex(glob)?.is_match(path).then_some(action)
+}
+
+/// The files that a file guard covers, ready to be tried on many.
+pub(crate) fn file_guard(pattern: &str) -> Option<impl Fn(&str) -> bool> {
+    let (GuardTarget::File, _, glob) = split_guard(pattern)? else {
+        return None;
+    };
+    let regex = glob_regex(glob)?;
+    Some(move |path: &str| regex.is_match(path))
 }
 
 /// A command guard ready to be tried on many commands.
@@ -385,39 +416,60 @@ impl Guard {
         })
     }
 
-    /// Whether `command`, started in `dir`, runs on the guard's branch. When
-    /// nobody can tell, the guard stays out of the way.
-    fn is_on_branch(&self, command: &str, dir: &Path) -> bool {
+    /// Whether what `command`, started in `dir`, runs at `at` is on the guard's
+    /// branch. When nobody can tell, the guard stays out of the way.
+    fn is_on_branch(&self, command: &str, at: usize, dir: &Path) -> bool {
         let Some(branch) = &self.branch else {
             return true;
         };
-        let shell = shell_files(command);
-        !shell.switches_branch
-            && branch_at(&dir.join(&shell.folder)).is_some_and(|current| current == *branch)
+        let before = shell_files(&command[..at]);
+        let mut folder = located(dir, &before.folder);
+        if let Some(other) = git_folder(&command[at..]) {
+            folder = located(&folder, &other);
+        }
+        let is_a_file =
+            |name: &str| located(&folder, name).exists() && local_branch(&folder, name).is_none();
+        match before.branch {
+            Branch::Named(name) if !is_a_file(&name) => name == *branch,
+            Branch::Unknown => false,
+            _ => branch_at(&folder).is_some_and(|current| current == *branch),
+        }
     }
 
-    /// The line of `command` the guard matches. The match has to start in the
-    /// command's code: a commit message or a script in a heredoc that mentions
-    /// the mistake does not make it.
-    #[must_use]
-    pub fn matched_line<'a>(&self, command: &'a str) -> Option<&'a str> {
-        if !self.regex.is_match(command) {
-            return None;
+    /// Where `command` does what the guard matches. The match has to start in
+    /// the command's code: a commit message or a script in a heredoc that
+    /// mentions the mistake does not make it.
+    fn hits(&self, command: &str) -> Vec<usize> {
+        // A line that goes on in the next one, without moving any byte.
+        let command = command.replace("\\\n", "  ");
+        let mut hits = Vec::new();
+        if !self.regex.is_match(&command) {
+            return hits;
         }
-        let text = crate::shell::text_spans(command);
+        let text = crate::shell::text_spans(&command);
         let mut from = 0;
-        while let Some(hit) = self.regex.find_at(command, from) {
+        while let Some(hit) = self.regex.find_at(&command, from) {
             if let Some(span) = text.iter().find(|span| span.contains(&hit.start())) {
                 from = span.end;
                 continue;
             }
             let blank = hit.as_str().len() - hit.as_str().trim_start().len();
-            let at = hit.start() + blank;
-            let start = command[..at].rfind('\n').map_or(0, |i| i + 1);
-            let end = command[at..].find('\n').map_or(command.len(), |i| at + i);
-            return Some(command[start..end].trim());
+            hits.push(hit.start() + blank);
+            if hit.is_empty() {
+                break;
+            }
+            from = hit.end();
         }
-        None
+        hits
+    }
+
+    /// The line of `command` the guard matches.
+    #[must_use]
+    pub fn matched_line<'a>(&self, command: &'a str) -> Option<&'a str> {
+        let at = *self.hits(command).first()?;
+        let start = command[..at].rfind('\n').map_or(0, |i| i + 1);
+        let end = command[at..].find('\n').map_or(command.len(), |i| at + i);
+        Some(command[start..end].trim())
     }
 }
 
@@ -427,8 +479,11 @@ impl Guard {
 #[must_use]
 pub fn guard_fires(pattern: &str, command: &str, dir: &Path) -> Option<GuardAction> {
     let guard = Guard::parse(pattern)?;
-    guard.matched_line(command)?;
-    guard.is_on_branch(command, dir).then_some(guard.action)
+    guard
+        .hits(command)
+        .into_iter()
+        .any(|at| guard.is_on_branch(command, at, dir))
+        .then_some(guard.action)
 }
 
 /// Normalizes, dedupes and caps a trigger list.
@@ -537,13 +592,16 @@ pub fn render_promotion(lesson: &Memory) -> String {
 /// stopped on purpose from a tool that failed.
 pub const GUARD_MARK: &str = "saispace guard:";
 
+/// How it opened until 0.4, which transcripts still hold.
+const OLD_GUARD_MARK: &str = "saispace: this command repeats a known mistake";
+
 /// Whether a failed tool result is a saispace guard's denial: the lesson is
 /// already saved, so it is neither a failure to learn from nor a repeat.
 #[must_use]
 pub fn is_guard_denial(text: &str) -> bool {
     text.lines()
         .next()
-        .is_some_and(|first| first.contains(GUARD_MARK))
+        .is_some_and(|first| first.contains(GUARD_MARK) || first.contains(OLD_GUARD_MARK))
 }
 
 /// Short, stable fingerprint of a shell command, so a session can recognise

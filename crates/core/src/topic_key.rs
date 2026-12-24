@@ -10,6 +10,7 @@
 //! normalize to nothing.
 
 use crate::paths::project_key;
+use crate::secret_scrub::has_known_token;
 
 /// Hard cap for a stored `topic_key`: longer keys are cut at a `-` boundary.
 pub const MAX_NORMALIZED_TOPIC_KEY_CHARS: usize = 64;
@@ -37,7 +38,7 @@ fn slug_chars(raw: &str) -> String {
         let c = deaccent(c).unwrap_or(c);
         if matches!(c, '_' | '/' | '.') || c.is_whitespace() {
             out.push('-');
-        } else if c.is_ascii_alphanumeric() || c == '-' {
+        } else if c.is_alphanumeric() || c == '-' {
             out.push(c);
         }
     }
@@ -103,7 +104,7 @@ fn is_legacy_engram_key(trimmed: &str) -> bool {
 
 /// Normalizes a raw `topic_key` for `project_name`. An empty result means
 /// "no topic": the raw key was empty, only punctuation, or a legacy
-/// `engram/<id>` key.
+/// `engram/<id>` key, or one that holds a token.
 ///
 /// ```text
 /// normalize_topic_key("saispace/UI_Design.Rules", "saispace") == "ui-design-rules"
@@ -113,7 +114,7 @@ fn is_legacy_engram_key(trimmed: &str) -> bool {
 #[must_use]
 pub fn normalize_topic_key(raw: &str, project_name: &str) -> String {
     let trimmed = raw.trim();
-    if trimmed.is_empty() || is_legacy_engram_key(trimmed) {
+    if trimmed.is_empty() || is_legacy_engram_key(trimmed) || has_known_token(trimmed) {
         return String::new();
     }
     let slug = collapse_dashes(&slug_chars(trimmed));

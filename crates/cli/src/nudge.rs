@@ -187,12 +187,14 @@ impl HookPayload {
 
     #[must_use]
     pub fn session(&self) -> Option<&str> {
-        self.session_id
-            .as_deref()
-            .or(self.conversation_id.as_deref())
-            .or(self.conversation_id_camel.as_deref())
-            .map(str::trim)
-            .filter(|id| is_single_normal_component(id))
+        [
+            &self.session_id,
+            &self.conversation_id,
+            &self.conversation_id_camel,
+        ]
+        .into_iter()
+        .filter_map(|id| id.as_deref().map(str::trim))
+        .find(|id| is_single_normal_component(id))
     }
 
     /// What tells apart the contexts that read a lesson: the session, and the

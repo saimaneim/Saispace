@@ -52,6 +52,32 @@ fn skill_names(source: &Path) -> Vec<String> {
     names
 }
 
+/// Whether every file of `from` is in `copy` with the same bytes, and the
+/// copy holds no other one.
+fn same_files(from: &Path, copy: &Path) -> bool {
+    let entries = |dir: &Path| {
+        let mut names: Vec<_> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name())
+            .filter(|name| name != COPY_MARKER)
+            .collect();
+        names.sort();
+        names
+    };
+    let names = entries(from);
+    names == entries(copy)
+        && names.iter().all(|name| {
+            let (a, b) = (from.join(name), copy.join(name));
+            if a.is_dir() {
+                same_files(&a, &b)
+            } else {
+                matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if a == b)
+            }
+        })
+}
+
 fn points_into(link: &Path, source: &Path) -> bool {
     match (fs::canonicalize(link), fs::canonicalize(source)) {
         (Ok(target), Ok(source)) => target.starts_with(source),
@@ -114,6 +140,10 @@ pub fn sync(root: &Path, check: bool, from_plugins: &[String]) -> CliResult<Vec<
             continue;
         }
         let ours_copy = at.join(COPY_MARKER).is_file();
+        if check && ours_copy && same_files(&source.join(name), &at) {
+            outcomes.push(Outcome::UpToDate(name.clone()));
+            continue;
+        }
         if fs::symlink_metadata(&at).is_ok() && !ours_copy {
             outcomes.push(if points_into(&at, &source) {
                 Outcome::UpToDate(name.clone())
@@ -148,7 +178,9 @@ pub fn sync(root: &Path, check: bool, from_plugins: &[String]) -> CliResult<Vec<
             }
             let path = entry.path();
             let is_link = fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink());
+            // One that still leads somewhere else is the user's own.
             let dangling_ours = is_link
+                && (!path.exists() || points_into(&path, &source))
                 && fs::read_link(&path).is_ok_and(|t| t.to_string_lossy().contains(SOURCE_DIR));
             if dangling_ours || path.join(COPY_MARKER).is_file() {
                 if !check {

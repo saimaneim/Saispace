@@ -459,7 +459,13 @@ impl Db {
             .or_else(|| target.topic_key.clone())
             .or_else(|| others.iter().find_map(|m| m.topic_key.clone()))
             .unwrap_or_default();
-        let kind = input.kind.unwrap_or(target.kind);
+        // A merged standing rule stays one, whichever memory survives.
+        let is_rule = memories.iter().any(|m| m.kind == MemoryKind::Preference);
+        let kind = input.kind.unwrap_or(if is_rule {
+            MemoryKind::Preference
+        } else {
+            target.kind
+        });
         let pinned = memories.iter().any(|m| m.pinned);
         let scope = merged_scope(&memories);
         let use_count: i64 = memories.iter().map(|m| m.use_count).sum();

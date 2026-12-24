@@ -1,7 +1,8 @@
 //! Codex's session rollouts: one JSON object per line, with the calls the model
 //! made and what each one answered.
 
-use super::{ShellCall, judge};
+use super::{ShellCall, is_older, judge};
+use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -25,6 +26,7 @@ pub(super) fn cwd(path: &Path) -> Option<String> {
 
 pub(super) fn read_calls(
     path: &Path,
+    since: DateTime<Utc>,
     triggers: &[String],
     seen: &mut HashSet<String>,
     calls: &mut Vec<ShellCall>,
@@ -39,6 +41,7 @@ pub(super) fn read_calls(
         match text("type") {
             Some("function_call") => {
                 if let Some(command) = shell_command(text("name"), text("arguments"))
+                    && !is_older(&entry, since)
                     && seen.insert(id.to_string())
                 {
                     running.insert(id.to_string(), command);

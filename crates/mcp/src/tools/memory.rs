@@ -332,6 +332,10 @@ fn save_hint(saved: &Memory, similar: &[SimilarMemory]) -> Option<String> {
         .or(generic)
 }
 
+pub(crate) fn not_a_folder(path: &Path) -> CoreError {
+    CoreError::Validation(format!("'{}' is not a folder", path.display()))
+}
+
 impl SaiSpaceServer {
     /// Project for an explicit `project_id` or `path`, else for the server's
     /// working directory, which MCP clients set to the agent's project.
@@ -359,6 +363,9 @@ impl SaiSpaceServer {
                 Err(_) => return Ok(None),
             },
         };
+        if register && path.is_some() && !dir.exists() {
+            return Err(Box::new(format_error(&not_a_folder(&dir))));
+        }
         self.db
             .project_for_path(&dir, register)
             .await

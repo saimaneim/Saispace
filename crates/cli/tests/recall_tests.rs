@@ -1446,3 +1446,110 @@ fn a_credential_in_a_failed_command_is_not_written_to_disk() {
     assert!(marker.contains("pick a region first"), "{marker}");
     assert!(!marker.contains("hunter2"), "{marker}");
 }
+
+#[test]
+fn what_a_reader_or_saispace_itself_prints_recalls_nothing() {
+    let sb = Sandbox::new("readers");
+    save_lesson(
+        &sb,
+        "Quote the globs in zsh",
+        "Learned: quote it.",
+        &["--trigger", "no matches found: --include"],
+    );
+    let cwd = sb.project().display().to_string();
+    let output = "4 sessions  zsh: no matches found: --include=*.ts";
+    let says = |session: &str, tool: &str, input: serde_json::Value| {
+        let payload = serde_json::json!({
+            "hook_event_name": "AfterTool", "session_id": session, "cwd": cwd,
+            "tool_name": tool, "tool_input": input,
+            "tool_response": { "llmContent": output },
+        });
+        let env = [("SAISPACE_HOOK_DIALECT", "gemini")];
+        let out = sb.sai(&["memory", "nudge"], Some(&payload.to_string()), &env);
+        String::from_utf8_lossy(&out.stdout).contains("Quote the globs")
+    };
+    let shell = |command: &str| serde_json::json!({ "command": command });
+    assert!(says("s0", "run_shell_command", shell("grep -rn x")));
+    for (i, command) in [
+        "sai audit",
+        "cd app && sai lesson list",
+        "~/.local/bin/sai learn",
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert!(
+            !says(&format!("a{i}"), "run_shell_command", shell(command)),
+            "{command}"
+        );
+    }
+    for (i, tool) in [
+        "read_file",
+        "search_file_content",
+        "grep_search",
+        "read_many_files",
+        "web_fetch",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let input = serde_json::json!({ "path": "notes.md" });
+        assert!(!says(&format!("b{i}"), tool, input), "{tool}");
+    }
+}
+
+#[test]
+fn an_empty_session_id_does_not_hide_the_conversation() {
+    let sb = Sandbox::new("empty-session");
+    guard_pkill(&sb);
+    let payload = serde_json::json!({
+        "hook_event_name": "beforeShellExecution", "session_id": "", "conversation_id": "c1",
+        "cwd": sb.project().display().to_string(), "command": "pkill -f vite",
+    });
+    let out = sb.sai(&["memory", "nudge"], Some(&payload.to_string()), &[]);
+    assert!(String::from_utf8_lossy(&out.stdout).contains("deny"));
+}
+
+#[test]
+fn audit_says_in_plain_words_what_it_read() {
+    let sb = Sandbox::new("audit");
+    let projects = sb.root.join("home/.claude/projects/p");
+    fs::create_dir_all(&projects).expect("mkdir");
+    let now = chrono::Utc::now().to_rfc3339();
+    for session in ["one", "two"] {
+        let entry = |block: serde_json::Value| {
+            serde_json::json!({
+                "sessionId": session, "cwd": "/nonexistent/shop", "timestamp": now,
+                "message": { "content": [block] },
+            })
+            .to_string()
+        };
+        let lines = [
+            entry(serde_json::json!({
+                "type": "tool_use", "id": session, "name": "Bash",
+                "input": { "command": "grep -rn total --include=*.ts src" },
+            })),
+            entry(serde_json::json!({
+                "type": "tool_result", "tool_use_id": session, "is_error": true,
+                "content": "Exit code 1\n(eval):1: no matches found: --include=*.ts",
+            })),
+        ];
+        fs::write(projects.join(format!("{session}.jsonl")), lines.join("\n")).expect("write");
+    }
+    let said = sb.ok(&["audit", "--project", "shop"], &[]);
+    for text in [
+        "Last 30 days in the project 'shop': 2 sessions and 2 shell commands of Claude Code.",
+        "1 error came back in another session",
+        "2 sessions, 2 times",
+        "no matches found: …",
+        "grep -rn total --include=*.ts src",
+    ] {
+        assert!(said.contains(text), "{text}: {said}");
+    }
+    let none = sb.ok(&["audit", "--project", "shpo"], &[]);
+    assert!(none.contains("in the project 'shpo'"), "{none}");
+    let json: serde_json::Value =
+        serde_json::from_str(&sb.ok(&["audit", "--json"], &[])).expect("json");
+    assert_eq!(json["repeated"][0]["sessions"], 2);
+    assert!(!sb.root.join("data").exists(), "it opens no database");
+}

@@ -59,12 +59,14 @@ pub struct BenchArgs {
     #[arg(
         long,
         value_name = "PATH",
+        conflicts_with_all = ["dataset", "record", "compare", "fixtures"],
         help = "Evaluate retrieval on a local LongMemEval-S JSON file instead of the fixtures (same as --dataset longmemeval-s)"
     )]
     pub external_longmemeval: Option<PathBuf>,
     #[arg(
         long,
         value_name = "NAME",
+        conflicts_with_all = ["record", "compare", "fixtures"],
         help = "External retrieval dataset: longmemeval-s, longmemeval-m or locomo (needs --input)"
     )]
     pub dataset: Option<String>,
@@ -1428,6 +1430,11 @@ pub fn run(args: &BenchArgs) -> CliResult<ExitCode> {
             args.json,
             args.limit,
         );
+    }
+    if args.limit.is_some() {
+        return Err(CliError::Usage(
+            "--limit needs --dataset: the fixtures always run in full".to_string(),
+        ));
     }
     let root = find_root(&cwd);
     let fixtures_dir = match &args.fixtures {

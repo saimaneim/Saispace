@@ -92,9 +92,10 @@ async fn opencode_calls_come_from_its_database_untouched() {
         .await
         .expect("create");
     sqlx::raw_sql(
-        "CREATE TABLE session_v2 (id text PRIMARY KEY, directory text NOT NULL);
+        "CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, directory text NOT NULL);
          CREATE TABLE session_part (session_id text, type text, time_created integer, data text);
-         INSERT INTO session_v2 VALUES ('s1', '/nonexistent/alpha');",
+         INSERT INTO session_v2 VALUES ('s1', NULL, '/nonexistent/alpha'),
+                ('s2', 's1', '/nonexistent/alpha');",
     )
     .execute(&mut db)
     .await
@@ -131,6 +132,13 @@ async fn opencode_calls_come_from_its_database_untouched() {
             .await
             .expect("insert");
     }
+    // A subagent, which has a session of its own.
+    sqlx::query("INSERT INTO session_part VALUES ('s2', 'tool', ?, ?)")
+        .bind(now)
+        .bind(ended("pwd", 0, "/").to_string())
+        .execute(&mut db)
+        .await
+        .expect("insert");
     db.close().await.expect("close");
     let before = std::fs::read(&path).expect("read");
     let sources = HistorySources {
@@ -146,8 +154,13 @@ async fn opencode_calls_come_from_its_database_untouched() {
         .collect();
     assert_eq!(
         found,
-        [("ls", Outcome::Worked), ("cat x", Outcome::HitTheError)]
+        [
+            ("ls", Outcome::Worked),
+            ("cat x", Outcome::HitTheError),
+            ("pwd", Outcome::Worked)
+        ]
     );
+    assert_eq!(history.sessions, 1);
     assert_eq!(history.agents, ["OpenCode"]);
     assert_eq!(std::fs::read(&path).expect("read"), before);
 }
@@ -192,4 +205,70 @@ async fn the_audit_finds_the_errors_that_another_session_hit_again() {
     assert_eq!((found[0].sessions, found[0].times), (2, 2));
     assert!(found[0].example.starts_with("grep"), "the shortest");
     assert!(!found[0].example.contains(&secret), "{found:?}");
+}
+
+fn claude_call(
+    id: &str,
+    session: &str,
+    at: chrono::DateTime<chrono::Utc>,
+    command: &str,
+    error: &str,
+) -> [serde_json::Value; 2] {
+    let entry = |kind: &str, block: serde_json::Value| {
+        serde_json::json!({
+            "type": kind, "sessionId": session, "cwd": "/nonexistent/alpha",
+            "isSidechain": id.starts_with("sub"), "timestamp": at.to_rfc3339(),
+            "message": { "content": [block] },
+        })
+    };
+    [
+        entry(
+            "assistant",
+            serde_json::json!({
+                "type": "tool_use", "id": id, "name": "Bash", "input": { "command": command },
+            }),
+        ),
+        entry(
+            "user",
+            serde_json::json!({
+                "type": "tool_result", "tool_use_id": id, "is_error": true, "content": error,
+            }),
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn a_subagent_is_part_of_its_session_and_old_calls_stay_out() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let now = chrono::Utc::now();
+    let old = now - chrono::Duration::days(40);
+    let error = "Exit code 1\nzsh:1: no matches found: *.ts";
+    let mut main = claude_call("m0", "one", old, "ls old*", error).to_vec();
+    main.extend(claude_call("m1", "one", now, "ls a*", error));
+    write(&dir.path().join("p/one.jsonl"), &main);
+    write(
+        &dir.path().join("p/one/subagents/agent-x.jsonl"),
+        &claude_call("sub1", "one", now, "ls b*", error),
+    );
+    let sources = HistorySources {
+        claude_code: Some(dir.path().to_path_buf()),
+        ..HistorySources::default()
+    };
+    for project in [None, Some("alpha")] {
+        let history = shell_history(&sources, project, &[]).await;
+        assert_eq!(
+            (history.sessions, history.calls.len()),
+            (1, 2),
+            "{project:?}"
+        );
+        assert_eq!(saispace_core::audit::repeated_mistakes(&history), []);
+    }
+    write(
+        &dir.path().join("p/two.jsonl"),
+        &claude_call("m2", "two", now, "ls c*", "zsh: no matches found: c*"),
+    );
+    let history = shell_history(&sources, None, &[]).await;
+    let found = saispace_core::audit::repeated_mistakes(&history);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0].sessions, found[0].times), (2, 3));
 }

@@ -7,10 +7,11 @@ mod opencode;
 
 use crate::audit::error_kind;
 use crate::db::import_claude_code::{
-    REFUSALS, default_claude_code_path, first_cwd, project_of, transcript_files,
+    REFUSALS, default_claude_code_path, project_of, transcript_files,
 };
 use crate::learning::{failed_result_text, is_failed_result};
 use crate::recall::{is_guard_denial, normalize_text, trigger_fires};
+use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -46,6 +47,8 @@ pub struct ShellHistory {
     pub sessions: usize,
     /// The agents that ran them.
     pub agents: Vec<&'static str>,
+    /// Transcripts that were left out, the oldest: they are too many.
+    pub left_out: usize,
 }
 
 /// Where each agent keeps what it ran.
@@ -79,6 +82,12 @@ impl HistorySources {
                 .filter(|path| path.is_file()),
         }
     }
+
+    /// The size of the transcripts to read, for whoever has to wait.
+    #[must_use]
+    pub fn bytes(&self) -> u64 {
+        recent_transcripts(self).iter().map(|found| found.len).sum()
+    }
 }
 
 /// Commands of the last [`HISTORY_DAYS`] days, those of `project` or of every
@@ -99,34 +108,52 @@ pub async fn shell_history(
     }
     let mut seen = HashSet::new();
     let mut bytes = 0;
+    let since = oldest().into();
+    let mut sessions: HashMap<String, usize> = HashMap::new();
     for transcript in recent_transcripts(sources) {
-        let cwd = match transcript.agent {
-            Agent::ClaudeCode => first_cwd(&transcript.path),
-            Agent::Codex => codex::cwd(&transcript.path),
+        let (cwd, id) = match transcript.agent {
+            Agent::ClaudeCode => origin(&transcript.path),
+            Agent::Codex => (codex::cwd(&transcript.path), None),
         };
         if !of_project(cwd.as_deref(), project) {
             continue;
         }
         bytes += transcript.len;
         if bytes > MAX_HISTORY_BYTES {
-            break;
+            history.left_out += 1;
+            continue;
         }
         let before = history.calls.len();
         let name = match transcript.agent {
             Agent::ClaudeCode => {
-                read_calls(&transcript.path, triggers, &mut seen, &mut history.calls);
+                read_calls(
+                    &transcript.path,
+                    since,
+                    triggers,
+                    &mut seen,
+                    &mut history.calls,
+                );
                 "Claude Code"
             }
             Agent::Codex => {
-                codex::read_calls(&transcript.path, triggers, &mut seen, &mut history.calls);
+                codex::read_calls(
+                    &transcript.path,
+                    since,
+                    triggers,
+                    &mut seen,
+                    &mut history.calls,
+                );
                 "Codex"
             }
         };
-        for call in &mut history.calls[before..] {
-            call.session = history.sessions;
-        }
         if history.calls.len() > before {
-            history.sessions += 1;
+            // A subagent writes its own transcript, with the id of its session.
+            let id = id.unwrap_or_else(|| transcript.path.display().to_string());
+            let session = *sessions.entry(id).or_insert(history.sessions);
+            history.sessions = history.sessions.max(session + 1);
+            for call in &mut history.calls[before..] {
+                call.session = session;
+            }
             if !history.agents.contains(&name) {
                 history.agents.push(name);
             }
@@ -141,6 +168,32 @@ fn of_project(cwd: Option<&str>, project: Option<&str>) -> bool {
         cwd.and_then(project_of)
             .is_some_and(|found| found.eq_ignore_ascii_case(name))
     })
+}
+
+/// The folder and the session of a transcript of Claude Code.
+fn origin(path: &Path) -> (Option<String>, Option<String>) {
+    let Ok(file) = File::open(path) else {
+        return (None, None);
+    };
+    BufReader::new(file)
+        .split(b'\n')
+        .map_while(Result::ok)
+        .filter_map(|line| serde_json::from_slice::<Value>(&line).ok())
+        .find_map(|entry| {
+            let text = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_string);
+            text("cwd").map(|cwd| (Some(cwd), text("sessionId")))
+        })
+        .unwrap_or_default()
+}
+
+/// Whether an entry is from before the days that count: a session may go on for
+/// weeks.
+fn is_older(entry: &Value, since: DateTime<Utc>) -> bool {
+    entry
+        .get("timestamp")
+        .and_then(Value::as_str)
+        .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+        .is_some_and(|at| at < since)
 }
 
 fn oldest() -> SystemTime {
@@ -169,7 +222,7 @@ fn recent_transcripts(sources: &HistorySources) -> Vec<Transcript> {
         (Agent::Codex, &sources.codex),
     ] {
         let Some(root) = root else { continue };
-        let files = transcript_files(root, &mut Vec::new()).unwrap_or_default();
+        let files = transcript_files(root, true, &mut Vec::new()).unwrap_or_default();
         recent.extend(files.into_iter().filter_map(|path| {
             let meta = path.metadata().ok()?;
             let modified = meta.modified().ok()?;
@@ -189,6 +242,7 @@ fn recent_transcripts(sources: &HistorySources) -> Vec<Transcript> {
 /// transcript it comes from.
 fn read_calls(
     path: &Path,
+    since: DateTime<Utc>,
     triggers: &[String],
     seen: &mut HashSet<String>,
     calls: &mut Vec<ShellCall>,
@@ -199,10 +253,18 @@ fn read_calls(
     let mut reader = BufReader::new(file);
     let mut buffer = Vec::new();
     let mut running: HashMap<String, String> = HashMap::new();
-    while reader.read_until(b'\n', &mut buffer).is_ok_and(|n| n > 0) {
-        let line = String::from_utf8_lossy(&buffer).into_owned();
+    loop {
         buffer.clear();
-        if !line.contains("\"tool_use\"") && !line.contains("\"tool_result\"") {
+        if !reader
+            .read_until(b'\n', &mut buffer)
+            .is_ok_and(|read| read > 0)
+        {
+            return;
+        }
+        let line = String::from_utf8_lossy(&buffer);
+        // Most of a transcript is what other tools printed: it is not parsed.
+        let asks = line.contains("\"tool_use\"") && line.contains("\"Bash\"");
+        if !asks && !running.keys().any(|id| line.contains(id)) {
             continue;
         }
         let Ok(entry) = serde_json::from_str::<Value>(line.trim()) else {
@@ -220,7 +282,8 @@ fn read_calls(
                         text("name"),
                         text("id"),
                         block.pointer("/input/command").and_then(Value::as_str),
-                    ) && seen.insert(id.to_string())
+                    ) && !is_older(&entry, since)
+                        && seen.insert(id.to_string())
                     {
                         running.insert(id.to_string(), command.to_string());
                     }

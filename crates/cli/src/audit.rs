@@ -6,8 +6,11 @@ use crate::CliResult;
 use clap::Args;
 use saispace_core::audit::{RepeatedMistake, repeated_mistakes};
 use saispace_core::shell_history::{HISTORY_DAYS, HistorySources, ShellHistory, shell_history};
+use std::io::IsTerminal;
 
 const SHOWN: usize = 10;
+/// From here on, reading takes more than a moment.
+const SLOW_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Args)]
 pub struct AuditArgs {
@@ -25,6 +28,10 @@ pub fn run(args: &AuditArgs) -> CliResult<()> {
         .enable_all()
         .build()?;
     let sources = HistorySources::of_user(crate::setup::home_dir().ok().as_deref());
+    let bytes = sources.bytes();
+    if bytes > SLOW_BYTES && std::io::stderr().is_terminal() {
+        eprintln!("Reading {} MB of sessions...", bytes / (1024 * 1024));
+    }
     let history = runtime.block_on(shell_history(&sources, args.project.as_deref(), &[]));
     let mistakes = repeated_mistakes(&history);
     if args.json {
@@ -33,6 +40,7 @@ pub fn run(args: &AuditArgs) -> CliResult<()> {
             "agents": history.agents,
             "sessions": history.sessions,
             "commands": history.calls.len(),
+            "transcripts_left_out": history.left_out,
             "repeated": mistakes,
         });
         crate::out!(
@@ -41,23 +49,30 @@ pub fn run(args: &AuditArgs) -> CliResult<()> {
         );
         return Ok(());
     }
-    print(&history, &mistakes);
+    print(args.project.as_deref(), &history, &mistakes);
     Ok(())
 }
 
-fn print(history: &ShellHistory, mistakes: &[RepeatedMistake]) {
+fn print(project: Option<&str>, history: &ShellHistory, mistakes: &[RepeatedMistake]) {
+    let of_project = project.map_or_else(String::new, |name| format!(" in the project '{name}'"));
     if history.sessions == 0 {
         crate::out!(
-            "No sessions of Claude Code, Codex or OpenCode with shell commands in the last {HISTORY_DAYS} days."
+            "No sessions of Claude Code, Codex or OpenCode with shell commands{of_project} in the last {HISTORY_DAYS} days."
         );
         return;
     }
     crate::out!(
-        "Last {HISTORY_DAYS} days: {} sessions of {}, {} shell commands.",
-        history.sessions,
-        history.agents.join(", "),
-        history.calls.len()
+        "Last {HISTORY_DAYS} days{of_project}: {} and {} of {}.",
+        counted(history.sessions, "session"),
+        counted(history.calls.len(), "shell command"),
+        history.agents.join(", ")
     );
+    if history.left_out > 0 {
+        crate::out!(
+            "The {} were left out: there is too much to read. Use --project.",
+            counted(history.left_out, "oldest transcript")
+        );
+    }
     if mistakes.is_empty() {
         crate::out!("No error came back in another session. A memory would not have helped here.");
         return;
@@ -65,8 +80,8 @@ fn print(history: &ShellHistory, mistakes: &[RepeatedMistake]) {
     crate::out!(
         "\n{}",
         crate::style::heading(format!(
-            "{} errors came back in another session",
-            mistakes.len()
+            "{} came back in another session",
+            counted(mistakes.len(), "error")
         ))
     );
     for mistake in mistakes.iter().take(SHOWN) {
@@ -88,4 +103,9 @@ fn print(history: &ShellHistory, mistakes: &[RepeatedMistake]) {
          Not every repeat is worth one: your agent decides, once `sai setup` connects it.\n\
          Nothing was written, and nothing left this computer."
     );
+}
+
+fn counted(count: usize, name: &str) -> String {
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {name}{plural}")
 }

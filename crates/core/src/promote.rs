@@ -3,10 +3,10 @@
 //! pattern. Without the agent, a pattern comes from what the commands that hit
 //! the lesson's error share, tried on the commands that agents already ran.
 
-use crate::git_history::has_branch;
+use crate::git_history::local_branch;
 use crate::models::MemoryKind;
 use crate::recall::{
-    Guard, GuardAction, MAX_TRIGGER_CHARS, file_guard_fires, normalize_text, normalize_trigger,
+    Guard, GuardAction, MAX_TRIGGER_CHARS, file_guard, normalize_text, normalize_trigger,
 };
 use crate::secret_scrub::{has_credential_assignment, scrub};
 use crate::shell::text_spans;
@@ -14,8 +14,11 @@ use crate::shell_history::{Outcome, ShellCall};
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
-const PROGRAM_START: &str = r"(^|[\s;&|(])";
-const WORD_END: &str = r"([\s;&|)]|$)";
+/// A quote opens a command for another shell: `bash -c "npm install"`.
+const PROGRAM_START: &str = r#"(^|[\s;&|("'`])"#;
+const WORD_END: &str = r#"([\s;&|)"'`]|$)"#;
+/// Between a program and its subcommand: `git -C app push`.
+const OPTIONS: &str = r"(\s+(-[Cc]\s+\S+|-\S+))*";
 /// Between a program and one of its flags.
 const ANY_ARGUMENTS: &str = r"\s([^;&|\n]*\s)?";
 const MAX_WORD_CHARS: usize = 40;
@@ -133,9 +136,10 @@ impl Forbidden<'_> {
             let (_, code) = item.split_once(':')?;
             let code = code.trim();
             let is_regex = is_regex_syntax(code) || (code.starts_with('/') && code.ends_with('/'));
-            let looks_like_regex = [".*", ".+", "|", r"\"]
+            let looks_like_regex = [".*", ".+", "|", r"\", "(?", ")+", ")*", "]+", "]*", "]?"]
                 .iter()
                 .any(|sign| code.contains(sign))
+                || code.replace("()?", "").contains(")?")
                 || code.starts_with('^')
                 || code.ends_with('$');
             (looks_like_regex && !is_regex).then_some(code)
@@ -189,39 +193,43 @@ pub fn guards_for(
 fn split_on_branch<'a>(
     item: &'a str,
     root: Option<&Path>,
-) -> Result<(&'a str, Option<&'a str>), String> {
+) -> Result<(&'a str, Option<String>), String> {
     let Some((command, branch)) = item.trim().rsplit_once(" on ") else {
         return Ok((item, None));
     };
     let branch = branch.trim();
-    let is_branch = match root {
-        Some(root) => has_branch(root, branch),
-        None => command.starts_with("git ") && !branch.contains(char::is_whitespace),
+    let local = match root {
+        Some(root) => local_branch(root, branch),
+        None => (command.starts_with("git ") && !branch.contains(char::is_whitespace))
+            .then(|| branch.to_string()),
     };
-    if is_branch {
-        Ok((command, Some(branch)))
-    } else {
-        Err(format!(
+    local.map(|local| (command, Some(local))).ok_or_else(|| {
+        format!(
             "'{branch}' in '{item}' is not a branch of this project. Leave the command out if it depends"
-        ))
-    }
+        )
+    })
 }
 
 /// Below this many files, a guard on most of them may be right.
 const MIN_WIDE_FILES: usize = 10;
+/// Enough to tell a glob that is too wide in any project.
+const MAX_FILES_LISTED: usize = 20_000;
 
 /// Why a guard would stop most of the work: `src/**` and `migrations/**` look
 /// the same, and only the files of the project tell them apart.
 fn too_wide(root: &Path, guard: &str) -> Option<String> {
-    if !guard.contains(['*', '?']) {
-        return None;
+    let files = ignore::WalkBuilder::new(root)
+        .build()
+        .flatten()
+        .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
+        .take(MAX_FILES_LISTED);
+    let (mut covered, mut all) = (0, 0);
+    let covers = file_guard(guard)?;
+    for file in files {
+        let path = file.path().strip_prefix(root).unwrap_or(file.path());
+        all += 1;
+        covered += usize::from(covers(&path.to_string_lossy().replace('\\', "/")));
     }
-    let listed = crate::git_history::git(root, &["ls-files"])?;
-    let covered = listed
-        .lines()
-        .filter(|path| file_guard_fires(guard, path).is_some())
-        .count();
-    let all = listed.lines().count();
     (covered >= MIN_WIDE_FILES && covered * 2 > all).then(|| {
         format!("covers {covered} of the {all} files of the project: name only the ones never to edit, or leave it out if it depends")
     })
@@ -317,35 +325,66 @@ fn escape(text: &str) -> String {
     regex::escape(text).replace(r"\-", "-")
 }
 
+/// A word that stands for another: `<package>`, `{name}`, `…`.
+fn is_placeholder(word: &str) -> bool {
+    let word = word.trim_matches(['"', '\'']);
+    word.contains('…')
+        || word == "..."
+        || word.starts_with('{')
+        || word
+            .split_once('<')
+            .is_some_and(|(_, name)| name.starts_with(char::is_alphabetic) && name.contains('>'))
+}
+
 /// `git push --force` as a guard: that program and its subcommands first, its
-/// flags anywhere after them.
+/// flags anywhere after them. What follows a placeholder is left out, unless
+/// another command does: `curl <url> | sh` is not about every `curl`.
 fn command_regex(command: &str) -> Option<String> {
-    let words: Vec<&str> = command
-        .split_whitespace()
-        .take_while(|word| !word.contains(['<', '>', '"', '\'', '…', '$', '{', '|', ';', '&']))
-        .collect();
+    let is_operator = |word: &str| word.contains(['|', ';', '&']);
+    let all: Vec<&str> = command.split_whitespace().collect();
+    let known = all.iter().take_while(|word| !is_placeholder(word)).count();
+    let (words, left_out) = all.split_at(known);
+    if left_out.iter().any(|word| is_operator(word)) {
+        return None;
+    }
     let (program, rest) = words.split_first()?;
     let mut regex = format!("{PROGRAM_START}{}", escape(program));
     let mut end = WORD_END;
+    let mut after_operator = false;
     for (i, word) in rest.iter().enumerate() {
         let is_last = i + 1 == rest.len();
-        if word.starts_with('-') || is_mode(word) {
+        if after_operator || is_operator(word) {
+            regex.push_str(r"\s*");
+        } else if word.starts_with('-') || is_mode(word) {
             regex.push_str(ANY_ARGUMENTS);
         } else {
+            regex.push_str(if i == 0 { OPTIONS } else { "" });
             regex.push_str(r"\s+");
         }
+        after_operator = is_operator(word);
+        // The closing quote goes: `'DROP TABLE users;'` is the same command.
+        let word = if is_last {
+            word.trim_end_matches(['"', '\''])
+        } else {
+            word
+        };
         // `--include=*.ts`: how the value starts is the mistake, not its value.
         match word.split_once('=') {
             Some((flag, value)) if is_last && value.starts_with(|c: char| !c.is_alphanumeric()) => {
-                regex.push_str(&escape(flag));
+                regex.push_str(&typed(flag));
                 regex.push('=');
-                regex.extend(value.chars().next().map(|c| escape(&c.to_string())));
+                regex.extend(value.chars().next().map(|c| typed(&c.to_string())));
                 end = "";
             }
-            _ => regex.push_str(&escape(word)),
+            _ => regex.push_str(&typed(word)),
         }
     }
     Some(regex + end)
+}
+
+/// A word as typed, with either quote.
+fn typed(word: &str) -> String {
+    escape(word).replace(['"', '\''], "[\"']")
 }
 
 /// The program and the words of each step of a command line. Quoted text ends

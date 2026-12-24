@@ -52,7 +52,8 @@ pub struct PromoteArgs {
     #[arg(
         help = "File globs the static check applies to (repeatable)",
         long = "files",
-        value_name = "GLOB"
+        value_name = "GLOB",
+        requires = "forbid"
     )]
     pub files: Vec<String>,
     #[arg(help = "Write it, as a warning", long, conflicts_with_all = ["enforce", "undo"])]
@@ -413,6 +414,12 @@ async fn enforce(db: &Db, lesson: &Lesson, root: &Path) -> CliResult<()> {
         rule.severity = Severity::Error;
         write_rule(root, &rule, true)?;
         enforced.push("the check fails");
+    }
+    if enforced.is_empty() && !lesson.guards().is_empty() {
+        return Err(CliError::Usage(format!(
+            "[{}] guards written code, which it reports after the code is written: there is nothing to stop",
+            lesson.id
+        )));
     }
     if enforced.is_empty() {
         return Err(CliError::Usage(format!(

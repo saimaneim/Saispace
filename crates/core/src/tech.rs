@@ -380,10 +380,18 @@ fn parse_cargo_toml(
         return Vec::new();
     };
 
+    let per_target = table
+        .get("target")
+        .and_then(|v| v.as_table())
+        .into_iter()
+        .flat_map(toml::map::Map::values)
+        .filter_map(|v| v.as_table());
     let mut sections: Vec<&toml::Table> = Vec::new();
-    for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        if let Some(t) = table.get(key).and_then(|v| v.as_table()) {
-            sections.push(t);
+    for owner in std::iter::once(&table).chain(per_target) {
+        for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
+            if let Some(t) = owner.get(key).and_then(|v| v.as_table()) {
+                sections.push(t);
+            }
         }
     }
     // First, so a member's `workspace = true` never hides the declared range.
@@ -412,6 +420,11 @@ fn parse_cargo_toml(
             if is_path {
                 continue;
             }
+            // `alias = { package = "real" }` depends on `real`.
+            let name = spec
+                .get("package")
+                .and_then(toml::Value::as_str)
+                .unwrap_or(name);
             let declared = clean_range(&declared);
             let version = lock
                 .get(name)
@@ -657,5 +670,22 @@ mod tests {
             Some(("requests".into(), "2.31.0".into()))
         );
         assert_eq!(split_requirement("-r other.txt"), None);
+    }
+
+    #[test]
+    fn renamed_and_per_target_cargo_dependencies_are_the_real_crates() {
+        let dir = std::env::temp_dir().join(format!("saispace-tech-{}", uuid::Uuid::now_v7()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("Cargo.toml"),
+            "[dependencies]\nhttp = { package = \"http-body\", version = \"1.0\" }\n[target.'cfg(unix)'.dependencies]\nlibc = \"0.2\"\n",
+        )
+        .unwrap();
+
+        let found = detect_technologies(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        let names: Vec<&str> = found.iter().map(|t| t.name.as_str()).collect();
+        assert!(names.contains(&"http-body"), "{names:?}");
+        assert!(names.contains(&"libc"), "{names:?}");
     }
 }

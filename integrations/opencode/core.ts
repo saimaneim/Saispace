@@ -154,8 +154,12 @@ export const spawnRunner: CommandRunner = async (args, cwd, timeoutMs, stdinData
     }, timeoutMs);
 
     if (stdinData !== undefined && child.stdin) {
-      child.stdin.write(encoder.encode(stdinData));
-      child.stdin.end();
+      try {
+        child.stdin.write(encoder.encode(stdinData));
+        child.stdin.end();
+      } catch {
+        // It answered without reading its input: the answer still counts.
+      }
     }
 
     const [stdout, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exited]);

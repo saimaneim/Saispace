@@ -9,11 +9,16 @@ impl Db {
     ///
     /// Returns an error if the memory does not exist or the update fails.
     pub async fn set_memory_pinned(&self, id: Uuid, pinned: bool) -> CoreResult<Memory> {
-        let sql =
-            format!("UPDATE memories SET pinned = ?1 WHERE id = ?2 RETURNING {MEMORY_COLUMNS}");
+        let sql = format!(
+            "UPDATE memories SET pinned = ?1,
+                    updated_at = CASE WHEN pinned = ?1 THEN updated_at ELSE ?3 END
+             WHERE id = ?2 RETURNING {MEMORY_COLUMNS}"
+        );
         let memory = sqlx::query_as::<_, Memory>(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(pinned)
             .bind(id)
+            // A newer date is what carries the change to other machines.
+            .bind(chrono::Utc::now())
             .fetch_optional(&self.pool)
             .await?
             .ok_or(CoreError::NotFound {

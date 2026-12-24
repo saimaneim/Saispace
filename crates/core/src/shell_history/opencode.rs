@@ -10,7 +10,8 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The command, its state, its exit code, its output or its error, and the
-/// session with its folder.
+/// session with its folder. A subagent has a session of its own: it counts as
+/// the one that started it.
 type Row = (
     String,
     String,
@@ -26,7 +27,7 @@ const SHELL_CALLS: &str = "SELECT json_extract(part.data, '$.state.input.command
         json_extract(part.data, '$.state.metadata.exit'),
         json_extract(part.data, '$.state.content'),
         json_extract(part.data, '$.state.error.message'),
-        part.session_id,
+        COALESCE(session.parent_id, session.id),
         session.directory
  FROM session_part AS part
  JOIN session_v2 AS session ON session.id = part.session_id

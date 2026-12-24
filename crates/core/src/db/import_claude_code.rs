@@ -57,7 +57,11 @@ pub fn default_claude_code_path(home: Option<&Path>) -> Option<PathBuf> {
 
 /// Every `*.jsonl` under `root` (or `root` itself when it is one), sorted.
 /// Symlinked directories are not followed.
-pub(crate) fn transcript_files(root: &Path, skipped: &mut Vec<String>) -> CoreResult<Vec<PathBuf>> {
+pub(crate) fn transcript_files(
+    root: &Path,
+    with_subagents: bool,
+    skipped: &mut Vec<String>,
+) -> CoreResult<Vec<PathBuf>> {
     if root.is_file() {
         return Ok(vec![root.to_path_buf()]);
     }
@@ -101,7 +105,7 @@ pub(crate) fn transcript_files(root: &Path, skipped: &mut Vec<String>) -> CoreRe
             let path = entry.path();
             if kind.is_dir() {
                 // Subagent transcripts only hold the agent's own prompts.
-                if path.file_name().is_some_and(|n| n != "subagents") {
+                if with_subagents || path.file_name().is_some_and(|n| n != "subagents") {
                     pending.push(path);
                 }
             } else if kind.is_file() && path.extension().is_some_and(|e| e == "jsonl") {
@@ -578,7 +582,7 @@ impl Db {
             ..ImportReport::default()
         };
         let mut candidates = Vec::new();
-        for path in transcript_files(root, &mut report.skipped)? {
+        for path in transcript_files(root, false, &mut report.skipped)? {
             if let Some(found) = read_session(&path, &mut report) {
                 candidates.extend(found);
             }

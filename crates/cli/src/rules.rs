@@ -106,7 +106,24 @@ fn absolute(root: &Path, path: &Path) -> PathBuf {
     } else {
         std::env::current_dir().map_or_else(|_| root.join(path), |cwd| cwd.join(path))
     };
-    joined.canonicalize().unwrap_or(joined)
+    joined
+        .canonicalize()
+        .unwrap_or_else(|_| without_dots(&joined))
+}
+
+/// A file not written yet cannot be canonicalized: drop its `.` and `..` by name.
+fn without_dots(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    out
 }
 
 fn print_findings(findings: &[Finding]) {

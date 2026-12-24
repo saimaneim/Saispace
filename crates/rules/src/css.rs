@@ -61,15 +61,17 @@ impl Tokens {
                 continue;
             }
             let value_start = colon + 1;
-            let Some(offset) = clean[value_start..].find([';', '{', '}']) else {
-                break;
-            };
-            let value_end = value_start + offset;
-            if bytes[value_end] == b';' {
+            let value_end = clean[value_start..]
+                .find([';', '{', '}'])
+                .map_or(bytes.len(), |offset| value_start + offset);
+            if bytes.get(value_end) != Some(&b'{') {
+                let value = clean[value_start..value_end].trim();
                 self.map.insert(
                     clean[name_start..name_end].to_string(),
                     Token {
-                        value: clean[value_start..value_end]
+                        value: value
+                            .strip_suffix("!important")
+                            .unwrap_or(value)
                             .split_whitespace()
                             .collect::<Vec<_>>()
                             .join(" "),
@@ -92,17 +94,20 @@ impl Tokens {
     pub(crate) fn resolve(&self, value: &str) -> Option<String> {
         let mut current = value.trim().to_string();
         for _ in 0..MAX_RESOLVE_DEPTH {
-            let Some(name) = whole_var(&current) else {
+            let Some((name, fallback)) = whole_var(&current) else {
                 return Some(current);
             };
-            current.clone_from(&self.map.get(name)?.value);
+            current = match self.map.get(name) {
+                Some(token) => token.value.clone(),
+                None => fallback?.to_string(),
+            };
         }
         None
     }
 }
 
 fn is_ident(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'-' || b == b'_'
+    b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || !b.is_ascii()
 }
 
 fn strip_comments(css: &str) -> String {
@@ -124,11 +129,17 @@ fn strip_comments(css: &str) -> String {
     out
 }
 
-/// `var(--name)` or `var(--name, fallback)` as the whole value: the name.
-fn whole_var(value: &str) -> Option<&str> {
+/// `var(--name)` or `var(--name, fallback)` as the whole value.
+fn whole_var(value: &str) -> Option<(&str, Option<&str>)> {
     let inner = value.trim().strip_prefix("var(")?.strip_suffix(')')?;
-    let name = inner.split(',').next()?.trim();
-    name.strip_prefix("--")
+    let (name, fallback) = inner
+        .split_once(',')
+        .map_or((inner, None), |(name, rest)| (name, Some(rest.trim())));
+    Some((name.trim().strip_prefix("--")?, fallback))
+}
+
+fn is_name_end(c: char) -> bool {
+    !(c.is_alphanumeric() || c == '-' || c == '_')
 }
 
 /// Names (without `--`) of every `var(--name ...)` in `value`.
@@ -138,7 +149,7 @@ pub(crate) fn var_refs(value: &str) -> Vec<&str> {
     while let Some(at) = rest.find("var(") {
         let after = rest[at + 4..].trim_start();
         if let Some(name) = after.strip_prefix("--") {
-            let end = name.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+            let end = name.find(is_name_end);
             refs.push(&name[..end.unwrap_or(name.len())]);
         }
         rest = &rest[at + 4..];
@@ -266,11 +277,17 @@ impl LengthParser<'_> {
         }
         let inner = std::str::from_utf8(&self.chars[start..self.at]).ok()?;
         self.at += 1;
-        let name = inner.split(',').next()?.trim().strip_prefix("--")?;
+        let (name, fallback) = inner
+            .split_once(',')
+            .map_or((inner, None), |(name, rest)| (name, Some(rest)));
+        let name = name.trim().strip_prefix("--")?;
         if self.depth >= MAX_RESOLVE_DEPTH {
             return None;
         }
-        let raw = self.tokens.get(name)?.value.clone();
+        let raw = match self.tokens.get(name) {
+            Some(token) => token.value.clone(),
+            None => fallback?.to_string(),
+        };
         let mut nested = LengthParser {
             chars: raw.as_bytes(),
             at: 0,
@@ -284,6 +301,9 @@ impl LengthParser<'_> {
 }
 
 fn number_with_unit(word: &str) -> Option<f64> {
+    if let Some(positive) = word.strip_prefix('-') {
+        return number_with_unit(positive).map(|number| -number);
+    }
     let split = word
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
         .unwrap_or(word.len());

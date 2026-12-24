@@ -457,7 +457,11 @@ impl App {
                 let shown = self.detail.as_ref().map(|d| d.memory.id);
                 match wanted {
                     Some(id) if shown != Some(id) => vec![Effect::OpenDetail(id)],
-                    _ => Vec::new(),
+                    Some(_) => Vec::new(),
+                    None => {
+                        self.detail = None;
+                        Vec::new()
+                    }
                 }
             }
             View::History if self.history.is_none() => vec![Effect::LoadHistory],

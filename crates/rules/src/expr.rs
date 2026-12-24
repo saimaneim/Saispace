@@ -3,7 +3,7 @@
 //! else is opaque. It is enough to list the class strings an attribute can
 //! produce and to tell whether the expression is conditional.
 
-use crate::markup::skip_group;
+use crate::markup::{comment_end, skip_group};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Expr {
@@ -82,7 +82,32 @@ fn whole_group(s: &str, open: u8, close: u8) -> Option<&str> {
         .then(|| &s[1..s.len() - 1])
 }
 
+/// `source` with its comments turned into spaces, so a comma or an
+/// apostrophe inside one is not read as code.
+pub(crate) fn blank_comments(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut i = 0;
+    while i < source.len() {
+        if let Some(end) = comment_end(source, i) {
+            out.extend(std::iter::repeat_n(' ', end - i));
+            i = end;
+            continue;
+        }
+        let next = match source.as_bytes()[i] {
+            b'\'' | b'"' | b'`' => skip_group(source, i),
+            _ => i + source[i..].chars().next().map_or(1, char::len_utf8),
+        };
+        out.push_str(&source[i..next.min(source.len())]);
+        i = next;
+    }
+    out
+}
+
 pub(crate) fn parse(source: &str) -> Expr {
+    parse_code(&blank_comments(source))
+}
+
+fn parse_code(source: &str) -> Expr {
     let s = unwrap_parens(source);
     let bytes = s.as_bytes();
     let tops = top_level(s);
@@ -93,17 +118,23 @@ pub(crate) fn parse(source: &str) -> Expr {
                 nested += 1;
             } else if bytes[i] == b':' {
                 if nested == 0 {
-                    return Expr::Cond(Box::new(parse(&s[q + 1..i])), Box::new(parse(&s[i + 1..])));
+                    return Expr::Cond(
+                        Box::new(parse_code(&s[q + 1..i])),
+                        Box::new(parse_code(&s[i + 1..])),
+                    );
                 }
                 nested -= 1;
             }
         }
-        return Expr::Cond(Box::new(parse(&s[q + 1..])), Box::new(Expr::Other));
+        return Expr::Cond(Box::new(parse_code(&s[q + 1..])), Box::new(Expr::Other));
     }
     for &i in &tops {
         let pair = bytes.get(i..i + 2);
         if matches!(pair, Some(b"&&" | b"||" | b"??")) {
-            return Expr::Logical(Box::new(parse(&s[..i])), Box::new(parse(&s[i + 2..])));
+            return Expr::Logical(
+                Box::new(parse_code(&s[..i])),
+                Box::new(parse_code(&s[i + 2..])),
+            );
         }
     }
     primary(s)
@@ -118,7 +149,7 @@ fn primary(s: &str) -> Expr {
         b'\'' | b'"' if skip_group(s, 0) == s.len() => Expr::Str(s[1..s.len() - 1].to_string()),
         b'`' if skip_group(s, 0) == s.len() => Expr::Template(template_parts(&s[1..s.len() - 1])),
         b'[' => whole_group(s, b'[', b']').map_or(Expr::Other, |inner| {
-            Expr::Array(split_commas(inner).into_iter().map(parse).collect())
+            Expr::Array(split_commas(inner).into_iter().map(parse_code).collect())
         }),
         b'{' => whole_group(s, b'{', b'}').map_or(Expr::Other, |inner| {
             Expr::Object(
@@ -157,7 +188,7 @@ fn call(s: &str) -> Expr {
     Expr::Call(
         split_commas(&s[paren + 1..s.len() - 1])
             .into_iter()
-            .map(parse)
+            .map(parse_code)
             .collect(),
     )
 }
@@ -171,7 +202,7 @@ fn template_parts(body: &str) -> Vec<Part> {
         if bytes[i] == b'$' && bytes.get(i + 1) == Some(&b'{') {
             let end = skip_group(body, i + 1);
             parts.push(Part::Text(std::mem::take(&mut text)));
-            parts.push(Part::Expr(parse(&body[i + 2..end.saturating_sub(1)])));
+            parts.push(Part::Expr(parse_code(&body[i + 2..end.saturating_sub(1)])));
             i = end;
         } else {
             let ch_len = body[i..].chars().next().map_or(1, char::len_utf8);
@@ -332,7 +363,8 @@ pub(crate) fn class_text(expr: &Expr) -> String {
         Expr::Call(items) | Expr::Array(items) => {
             items.iter().map(class_text).collect::<Vec<_>>().join(" ")
         }
-        Expr::Object(_) | Expr::Other => String::new(),
+        Expr::Object(keys) => keys.join(" "),
+        Expr::Other => String::new(),
     }
 }
 

@@ -8,6 +8,7 @@ use crate::shell_history::ShellHistory;
 use crate::solved::{COMPLAINTS, NOT_LESSONS};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 
 const MAX_EXAMPLE_CHARS: usize = 100;
 /// The error comes last: what a command printed before it is not one.
@@ -16,6 +17,11 @@ const LAST_LINES: usize = 12;
 const MIN_WORDS: usize = 3;
 /// A file that was not there is a guess that failed, not a mistake to avoid.
 const MISSING_FILE: &str = "no such file or directory";
+
+/// `(eval):1:`, `zsh:1:` and `/bin/bash: line 3:` only say where.
+static SHELL_PLACE: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
+    regex::Regex::new(r"^(\(eval\)|(\S*/)?(ba|da|z)?sh)(:\s*(line )?\d+)?:\s+").ok()
+});
 
 /// An error that a later session hit again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -37,21 +43,27 @@ pub(crate) fn error_kind(output: &str) -> Option<String> {
         .find_map(|line| kind_of_line(line))
 }
 
+/// A line of a program or of a list, which commands print next to their error.
+fn is_listed(line: &str) -> bool {
+    let line = line.trim();
+    line.ends_with([',', ';', '{', '(', '\\']) || line.starts_with("- ") || line.starts_with("// ")
+}
+
 fn kind_of_line(line: &str) -> Option<String> {
     let lowered = line.to_lowercase();
     if NOT_LESSONS.iter().any(|mark| line.contains(mark))
         || !COMPLAINTS.iter().any(|word| lowered.contains(word))
         || lowered.contains(MISSING_FILE)
         || lowered.trim_start().starts_with("raise ")
+        || is_listed(line)
     {
         return None;
     }
     let mut kind: Vec<&str> = Vec::new();
-    // `(eval):1:` and `bash: line 3:` only say where.
-    for word in lowered
-        .split_whitespace()
-        .skip_while(|word| word.starts_with("(eval)"))
-    {
+    let message = SHELL_PLACE
+        .as_ref()
+        .map_or(lowered.as_str().into(), |place| place.replace(&lowered, ""));
+    for word in message.split_whitespace() {
         let changes = word.contains(['/', '*', '@', '='])
             || word.starts_with('-')
             || word.chars().filter(char::is_ascii_digit).count() >= 3;
@@ -118,6 +130,15 @@ mod tests {
                 "git@github.com: Permission denied (publickey).",
                 "… permission denied (publickey).",
             ),
+            (
+                "bash: line 12: jq: command not found",
+                "jq: command not found",
+            ),
+            (
+                "/bin/bash: line 3: jq: command not found",
+                "jq: command not found",
+            ),
+            ("zsh:1: no matches found: src/*.js", "no matches found: …"),
         ] {
             assert_eq!(error_kind(output).as_deref(), Some(kind));
         }
@@ -127,6 +148,9 @@ mod tests {
             "    raise ValueError(\"no value here\") from None",
             "test result: FAILED. 5 passed; 1 failed",
             "compiled 3 files",
+            "  created_at TEXT NOT NULL DEFAULT (datetime('now')),",
+            "59604 |     e = new PlaywrightError(error.error.message, not found here);",
+            "      - element is not visible",
         ] {
             assert_eq!(error_kind(noise), None, "{noise}");
         }
