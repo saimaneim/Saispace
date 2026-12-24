@@ -311,9 +311,9 @@ Auto-generated from the newest `bench/history.jsonl` record; `sai check --fix` k
 | `holdout_correction_precision` | 0.929 |
 | `holdout_correction_recall` | 0.556 |
 | `holdout_other_asked` | 0.505 |
-| `index_bytes` | 1881.000 |
-| `index_tokens_est` | 471.000 |
-| `mcp_surface_tokens_est` | 855.000 |
+| `index_bytes` | 1937.000 |
+| `index_tokens_est` | 485.000 |
+| `mcp_surface_tokens_est` | 848.000 |
 | `recall_precision` | 1.000 |
 | `recall_recall` | 1.000 |
 | `search_mrr` | 1.000 |
