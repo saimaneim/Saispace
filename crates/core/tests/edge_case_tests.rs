@@ -308,16 +308,16 @@ async fn a_worktree_registers_its_repository_without_a_trailing_slash() {
     git(&main, &["init", "-q"]);
     git(&main, &["commit", "-qm", "init", "--allow-empty"]);
     let tree = root.join("trees/wt");
-    git(
-        &main,
-        &["worktree", "add", "-q", tree.to_str().expect("utf8")],
-    );
+    // Relative: git on Windows refuses the prefix of a canonical path.
+    git(&main, &["worktree", "add", "-q", "../../trees/wt"]);
     let found = db
         .project_for_path(&tree, true)
         .await
         .expect("register")
         .expect("project");
-    assert_eq!(found.path, main.to_string_lossy());
+    let found = std::path::Path::new(&found.path);
+    assert!(!found.to_string_lossy().ends_with(['/', '\\']), "{found:?}");
+    assert_eq!(found.canonicalize().expect("found"), main);
 }
 
 #[tokio::test]
