@@ -27,6 +27,8 @@ cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-m
 cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory --reported --crowded
 cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory --reported --compacted
 cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory --reported --handover <opencode model>
+cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory --both-memories --crowded --reported --later
+cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory --both-memories --crowded --ordinary
 sh crates/cli/examples/impact/rival.sh install engram <home>    # or claude-mem
 cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --reported --rival engram=<home>
 ```
@@ -69,6 +71,16 @@ running any of them.
 (58, from `bench/fixtures/memories.jsonl`), as months of use would: one file each
 and an index in Claude's own memory, one memory each in saispace. Two of the
 fixtures are left out because they are about what a task asks.
+
+Three switches bring the runs closer to real use. **None has been run with a real
+agent yet**, so there are no results of them here:
+
+- `--both-memories` leaves Claude's own memory on also with saispace, as `sai setup`
+  does.
+- `--later` holds three sessions about other things after the correction, asks again
+  in other words, and fills the repository with 200 files.
+- `--ordinary` runs twelve everyday requests with nothing to remember, to see what
+  saispace costs when it has nothing to give.
 
 A block is wrong when the stopped command would not have made the mistake.
 Tokens are all that the model read or wrote, cached or not.

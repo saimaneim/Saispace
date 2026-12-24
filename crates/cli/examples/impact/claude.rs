@@ -1,6 +1,6 @@
 //! Claude Code as the agent, with the plugin's hooks and MCP server or with
-//! nothing. Its own memory and the user's settings are off in both arms, and
-//! its shell only writes inside the lab, without network.
+//! nothing. The user's settings are off in both arms, its own memory is on only
+//! where the lab says so, and its shell only writes inside the lab, without network.
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Write};

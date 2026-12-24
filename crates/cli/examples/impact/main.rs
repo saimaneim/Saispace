@@ -19,6 +19,8 @@ mod lab;
 #[cfg(unix)]
 mod opencode;
 #[cfg(unix)]
+mod real_use;
+#[cfg(unix)]
 mod report;
 #[cfg(unix)]
 mod reported;

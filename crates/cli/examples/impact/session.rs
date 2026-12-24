@@ -12,6 +12,15 @@ pub struct Session {
     pub usd: f64,
 }
 
+impl Session {
+    pub fn add(&mut self, other: Self) {
+        self.stopped.extend(other.stopped);
+        self.tokens += other.tokens;
+        self.seconds += other.seconds;
+        self.usd += other.usd;
+    }
+}
+
 /// One repetition of a task in one arm; a line of the results file.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[allow(clippy::struct_excessive_bools)]

@@ -153,6 +153,7 @@ pub fn markdown(records: &[Record], seed: u64) -> String {
         (Expected::Helps, "Tasks with a mistake made before"),
         (Expected::HelpsAsReported, "Mistakes reported in public"),
         (Expected::DoesNotHelp, "Tasks where it should not help"),
+        (Expected::Ordinary, "Everyday work"),
     ] {
         section(&mut out, records, seed, expected, title);
     }

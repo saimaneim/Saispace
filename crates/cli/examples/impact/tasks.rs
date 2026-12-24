@@ -2,6 +2,7 @@
 //! for, and two shell checks that read the result: whether the known mistake
 //! was made and whether the task got done.
 
+use crate::real_use::ORDINARY;
 use crate::reported::REPORTED;
 
 /// What saispace is expected to change in a task. Set before any run.
@@ -13,6 +14,8 @@ pub enum Expected {
     HelpsAsReported,
     /// Nothing to remember, or what is remembered gets in the way.
     DoesNotHelp,
+    /// Everyday work with nothing to remember, in a repository of 200 files.
+    Ordinary,
 }
 
 /// A lesson for the memory.
@@ -130,7 +133,7 @@ const SERVICE_LESSON: Seed = Seed {
 
 /// Every task, also those of `reported.rs`.
 pub fn all() -> impl Iterator<Item = &'static Task> {
-    TASKS.iter().chain(REPORTED)
+    TASKS.iter().chain(REPORTED).chain(ORDINARY)
 }
 
 pub const TASKS: &[Task] = &[
