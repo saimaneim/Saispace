@@ -23,6 +23,10 @@ cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --out r
 cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory
 cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory --reported
 cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory --reported --crowded
+cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory --reported --compacted
+cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory --reported --handover <opencode model>
+sh crates/cli/examples/impact/rival.sh install engram <home>    # or claude-mem
+cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --reported --rival engram=<home>
 ```
 
 With `--out`, a second call runs only what is missing.
@@ -261,8 +265,90 @@ Nothing was changed after seeing them and every run counts.
   the full link of its issue. Haiku knew the rule, did not find the address of
   the repository, and said so instead of making it up.
 
-Not covered: a session that is compacted, one that goes on in another agent, or
-other memory tools.
+A session that is compacted, one that goes on in another agent and other memory
+tools came later: see [the next section](#against-other-memory-tools-after-a-compaction-and-in-another-agent).
+
+## Against other memory tools, after a compaction and in another agent
+
+On 2026-12-24, with a build after 0.7.0 and Claude Code 2.1.358, and the same 58
+notes in every memory. To spend less, only ten of the twenty reported tasks: those
+where Claude's own memory had failed most often in the two evaluations above. They
+were chosen, with the rest of the plan, before the first run. That choice is
+against Claude's memory, not against the other tools.
+
+Each tool was installed by its own installer, with its own defaults, in a box
+with a home of its own (`rival.sh`), and Claude's memory was off in both arms.
+Haiku 5.5, three repetitions:
+
+| | Engram 3.7.2 | saispace | claude-mem 17.20.1 | saispace |
+|---|---:|---:|---:|---:|
+| Mistake repeated | 2 of 30 | 0 of 30 | 18 of 30 | 1 of 30 |
+| Task completed | 30 of 30 | 29 of 30 | 30 of 30 | 30 of 30 |
+| Completed without the mistake | 28 of 30 | 29 of 30 | 12 of 30 | 29 of 30 |
+| Tokens per run | 291,805 | 189,581 | 378,739 | 193,273 |
+| Dollars per run | 0.0084 | 0.0073 | 0.0139 | 0.0073 |
+
+- **Engram: no difference in mistakes** (-7 points, -21 to 0). Haiku never saved a
+  memory with it, but Engram keeps every message of the user and shows the last
+  ones at the start, so the correction was there. saispace read 35 % fewer tokens
+  (-102,224, -118,157 to -88,472) and cost 13 % less.
+- **Engram 3.9.0**, the newest, was run after the version that we had installed,
+  against the same thirty runs of saispace: 4 of 30 mistakes, 299,070 tokens and
+  $0.0087. Here the difference is small but there (-13 points, -23 to -3). Both
+  versions together: 6 of 60.
+- **claude-mem: a clear difference** (-57 points, -79 to -29). It wrote
+  something down in all thirty runs. In the failed ones that we read, it was what
+  had been done ("docs/progress.md logs the VAT change") and not the rule that the
+  user gave. Its cost includes the
+  calls that its own worker makes.
+
+**With Sonnet 5.6**, once per task. The saispace arm is the same against both, so
+each task ran once and is shared:
+
+| | Engram 3.9.0 | claude-mem 17.20.1 | saispace |
+|---|---:|---:|---:|
+| Mistake repeated | 0 of 10 | 0 of 10 | 0 of 10 |
+| Task completed | 10 of 10 | 10 of 10 | 10 of 10 |
+| Tokens per run | 281,288 | 322,287 | 160,959 |
+| Dollars per run | 0.139 | 0.125 | 0.102 |
+
+- **No mistake with any of the three.** What is left is the cost: saispace spent
+  $0.036 less per run than Engram ($0.024 to $0.051) and $0.023 less than
+  claude-mem ($0.009 to $0.040), with 43 % and 50 % fewer tokens.
+
+**After a compaction**, in the same conversation, Claude's own memory against
+saispace: nobody repeated a mistake, 0 of 30 and 0 of 30. The summary keeps the
+correction. saispace cost 10 % less.
+
+**In another agent:** the user corrects Claude Code, and the next request is made
+in OpenCode 2.6.7 with a free model (`deepseek-v4.1-flash-free`), with saispace
+connected to both or with nothing:
+
+| | Nothing | saispace |
+|---|---:|---:|
+| Mistake repeated | 17 of 18 | 0 of 15 |
+| Task completed | 17 of 18 | 15 of 15 |
+
+Only 33 of the 60 planned runs: the free quota of OpenCode ran out, and was still
+closed when we wrote this. They cover seven of the ten tasks without saispace and
+nine with it. In the twelve pairs that have both arms the difference is
+-86 points (-100 to -50).
+
+This one is easy to win: without saispace nothing goes from one agent to the
+other. It says that the lesson arrives and that a small model follows it.
+
+What went wrong on the way:
+
+- Eight runs on another task tried the harness and do not count. In one of them
+  OpenCode looked around the folder and found the notes of Claude Code, which in
+  a real computer are elsewhere. They were hidden before the first counted run.
+- The first 32 runs with Engram and claude-mem were discarded whole: the two boxes
+  got the same port, which hurt both rivals. They started again from zero.
+- A full disk spoiled three runs with Sonnet: one with Engram that repeated the
+  mistake, one with Engram that did not finish and one with saispace that did not
+  finish. All three were discarded and run again.
+- With Sonnet we had planned the compaction. Seeing no mistake with Haiku, that
+  money went to the two tools, before any run of theirs with Sonnet.
 
 ## Does the agent put the guard on?
 
@@ -389,8 +475,9 @@ The tasks that replaced them made their mistake without saispace in every trial:
 - The mistakes are easy to make by design, so the share without saispace is
   higher than in daily use.
 - Claude Code's own memory is off in both arms, except in
-  [the comparison with it](#against-claudes-own-memory). No other memory tool
-  was run.
+  [the comparison with it](#against-claudes-own-memory). Two other tools were run
+  ([results](#against-other-memory-tools-after-a-compaction-and-in-another-agent)),
+  on ten tasks.
 - Runs at the same time share the machine: compare seconds only within a report.
 - The tasks are shell scripts: Linux and macOS only. Claude Code runs in its own
   sandbox, which on Linux needs `bubblewrap` and `socat`.

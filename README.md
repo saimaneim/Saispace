@@ -6,6 +6,11 @@ You correct the agent once. It saves the lesson, and saispace brings it back
 when it matters or stops the command that repeats the mistake. In any session,
 in any of your agents, with no commands for you to type.
 
+With 58 other notes already in memory, Claude Haiku 5.5 repeated a mistake that
+the user had corrected in **22 of 60 runs with its own memory, and in 1 of 60 with
+saispace**. Haiku and Sonnet both cost a quarter less per run.
+[How we measured it](#does-it-work), and where it makes no difference.
+
 ![sai demo: on Tuesday the same command is blocked before it runs](assets/demo.gif)
 
 This is `sai demo`, recorded with [this script](assets/demo.tape). It uses a
@@ -18,9 +23,17 @@ curl -fsSL https://github.com/saimaneim/saispace/releases/latest/download/instal
 sai audit
 ```
 
-It lists the errors that your agents hit again in another session, from the
-transcripts they already keep. It writes nothing, sends nothing and connects
-nothing: that is what `sai setup` does.
+```text
+Last 30 days: 12 sessions and 372 shell commands of Claude Code.
+3 errors came back in another session
+
+5 sessions, 5 times  error: unknown option …
+  npm test -- --watch=false
+```
+
+That is what it prints, here on made-up sessions: the errors that your agents hit
+again in another session, from the transcripts they already keep. It writes
+nothing, sends nothing and connects nothing: that is what `sai setup` does.
 
 ## Install
 
@@ -58,32 +71,32 @@ After that, work as always. The agent saves, recalls and guards on its own.
 
 ## Does it work?
 
-Claude Code already keeps its own memory, so that is what we compare with.
-Twenty mistakes that people reported in public, corrected once by the user and
-tried again in a new session, 360 runs. In the full ones both memories already
-held 58 notes about other things.
+Mistakes that people reported in public, corrected once by the user and tried
+again later, with 58 notes about other things already in every memory.
 
-| | Claude's own memory | saispace |
-|---|---:|---:|
-| Haiku 5.5 repeats the mistake, empty memory | 32 of 60 | 3 of 60 |
-| Haiku 5.5 repeats the mistake, full memory | 22 of 60 | 1 of 60 |
-| Sonnet 5.6 repeats the mistake, empty memory | 1 of 20 | 0 of 20 |
-| Sonnet 5.6 repeats the mistake, full memory | 1 of 40 | 0 of 40 |
-| Cost per run, Haiku, full memory | $0.0090 | $0.0068 |
-| Cost per run, Sonnet, full memory | $0.131 | $0.097 |
+| Claude Haiku 5.5 | Repeated the mistake | with saispace | Cost per run | with saispace |
+|---|---:|---:|---:|---:|
+| Claude's own memory, 20 mistakes | 22 of 60 | **1 of 60** | $0.0090 | **$0.0068** |
+| claude-mem 17.20, the 10 hardest | 18 of 30 | **1 of 30** | $0.0139 | **$0.0073** |
+| Engram 3.9, the 10 hardest | 4 of 30 | **0 of 30** | $0.0087 | **$0.0073** |
+| The work goes on in OpenCode, 9 of those 10, half the runs | 17 of 18 | **0 of 15** | | |
+| The session is compacted, the 10 hardest | 0 of 30 | 0 of 30 | $0.0101 | **$0.0090** |
 
-- **With Haiku the difference is clear. With Sonnet there is none to see:** when
-  the user corrects it, its own memory is enough.
-- **Claude's memory does not get worse when it fills up.** It fails when the
-  agent does not write the correction down. What it wrote, it did not repeat.
-- **With a full memory saispace costs a quarter less.** With an empty one both
-  cost about the same.
+- **It costs less, not more:** a quarter less than Claude's own memory with both
+  Haiku and Sonnet ($0.131 to $0.097).
+- **What Claude Code learns, the next agent knows.** Without saispace OpenCode
+  started from nothing.
+- **Engram holds up well.** The gap is small, and with its version 3.7 (2 of 30) it
+  was no real difference. saispace read a third fewer tokens than both.
+- **After a compaction it changes nothing:** the summary keeps the correction.
+- **Sonnet 5.6 hardly repeats what you corrected:** 1 of 40 runs with its own
+  memory, and none with saispace, claude-mem or Engram. There saispace saves
+  money: 19 % less than claude-mem and 26 % less than Engram per run.
 - **The mistakes are not ours, the small repositories are:** they show that it
-  can help, not how often it will in your work.
-- **Not measured yet:** both memories on at once, which is what you would have,
-  and a session that is compacted or goes on in another agent.
+  can help, not how often it will in your work. "The hardest" are the ones where
+  Claude's own memory had failed most.
 
-With no memory at all both agents repeated the mistake every time.
+With no memory at all both models repeated the mistake every time.
 [Method and every result](docs/impact.md), also what did not work.
 
 ## More

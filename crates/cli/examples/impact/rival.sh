@@ -88,6 +88,8 @@ box)
       --overlay-src "$home" --overlay "$lab/layer" "$lab/layer-work" "$HOME" \
       --ro-bind "$HOME/.claude/.credentials.json" "$HOME/.claude/.credentials.json" \
       --chdir "$lab/work/shop" sh "$lab/rival.sh" "$1" "$name" "$lab" "$@") || status=$?
+    # The kernel leaves a folder nobody can open, and the lab could not be deleted.
+    chmod -R u+rwX "$lab/layer-work"
     [ ! -e "$lab/inside" ] || exit "$status"
     sleep 0.2
   done
