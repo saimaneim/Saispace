@@ -16,6 +16,7 @@ macro_rules! out {
 }
 
 mod anchor;
+mod audit;
 mod bench;
 mod capture;
 #[cfg(test)]
@@ -142,6 +143,10 @@ enum Command {
     Setup(setup::SetupArgs),
     #[command(about = "Measure memory quality and efficiency on deterministic fixtures")]
     Bench(bench::BenchArgs),
+    #[command(
+        about = "Errors that your agents hit again in another session, read from their own transcripts; writes nothing"
+    )]
+    Audit(audit::AuditArgs),
     #[command(about = "Try saispace on a throwaway database: search, error recall and checks")]
     Demo(demo::DemoArgs),
     #[command(about = "Turn recent commits into memories (opt-in, no model involved)")]
@@ -200,11 +205,13 @@ enum SkillsCommand {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    // `sai bench` owns throwaway databases and promises not to touch the real
-    // one, so it skips the cleanup below.
+    // `sai bench` owns throwaway databases and `sai audit` only reads: both
+    // promise not to touch the real one, so they skip the cleanup below.
     let touches_real_db = !matches!(
         &cli.command,
-        Command::Bench(_) | Command::Migrate(migrate::MigrateArgs { dry_run: true, .. })
+        Command::Audit(_)
+            | Command::Bench(_)
+            | Command::Migrate(migrate::MigrateArgs { dry_run: true, .. })
     );
     let result = match cli.command {
         Command::Check(args) => rules::check(&args),
@@ -235,6 +242,7 @@ fn main() -> ExitCode {
         Command::Skills(SkillsCommand::Sync(args)) => skills::run(&args),
         Command::Setup(args) => setup::run(&args),
         Command::Bench(args) => bench::run(&args),
+        Command::Audit(args) => audit::run(&args).map(|()| ExitCode::SUCCESS),
         Command::Demo(args) => demo::run(&args).map(|()| ExitCode::SUCCESS),
         Command::Capture(cmd) => capture::run(&cmd).map(|()| ExitCode::SUCCESS),
         Command::Kpi(args) => kpi::run(&args).map(|()| ExitCode::SUCCESS),

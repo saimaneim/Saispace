@@ -5,7 +5,7 @@ use super::{ShellCall, ShellHistory, judge, of_project};
 use crate::db::import_claude_code::text_blocks;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -54,7 +54,7 @@ pub(super) async fn calls(
     connection.close().await?;
 
     let mut history = ShellHistory::default();
-    let mut sessions = HashSet::new();
+    let mut sessions: HashMap<String, usize> = HashMap::new();
     let mut wanted: HashMap<String, bool> = HashMap::new();
     for (command, status, exit, content, error, session, directory) in rows {
         let is_wanted = *wanted
@@ -73,9 +73,10 @@ pub(super) async fn calls(
             .and_then(|content| serde_json::from_str(&content).ok())
             .map(|content| text_blocks(&content));
         let answer = [error, printed].into_iter().flatten().collect::<Vec<_>>();
-        if let Some(outcome) = judge(&answer.join("\n"), "", failed, triggers) {
-            sessions.insert(session);
-            history.calls.push(ShellCall { command, outcome });
+        if let Some(call) = judge(command, &answer.join("\n"), "", failed, triggers) {
+            let next = sessions.len();
+            let session = *sessions.entry(session).or_insert(next);
+            history.calls.push(ShellCall { session, ..call });
         }
     }
     history.sessions = sessions.len();

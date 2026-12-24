@@ -151,3 +151,45 @@ async fn opencode_calls_come_from_its_database_untouched() {
     assert_eq!(history.agents, ["OpenCode"]);
     assert_eq!(std::fs::read(&path).expect("read"), before);
 }
+
+#[tokio::test]
+async fn the_audit_finds_the_errors_that_another_session_hit_again() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let failed = |output: &str| format!("Process exited with code 1\nOutput:\n{output}");
+    let missing = failed("zsh: no matches found: --include=*.ts");
+    let secret = format!("ghp_{}", "a1B2".repeat(9));
+    let sessions = [
+        vec![
+            (
+                format!("grep -rn foo --include=*.ts src # {secret}"),
+                missing.clone(),
+            ),
+            ("make".to_string(), failed("error: only once here")),
+            ("make".to_string(), failed("error: only once here")),
+        ],
+        vec![(
+            format!("cd app && grep -rn foo --include=*.ts src lib # {secret}"),
+            missing,
+        )],
+    ];
+    for (session, calls) in sessions.iter().enumerate() {
+        let mut lines = vec![serde_json::json!({
+            "type": "session_meta", "payload": { "cwd": "/nonexistent/alpha" },
+        })];
+        for (i, (command, output)) in calls.iter().enumerate() {
+            lines.extend(codex_call(&format!("{session}-{i}"), command, output));
+        }
+        write(&dir.path().join(format!("rollout-{session}.jsonl")), &lines);
+    }
+    let sources = HistorySources {
+        codex: Some(dir.path().to_path_buf()),
+        ..HistorySources::default()
+    };
+    let history = shell_history(&sources, None, &[]).await;
+    let found = saispace_core::audit::repeated_mistakes(&history);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].error.contains("no matches found"), "{found:?}");
+    assert_eq!((found[0].sessions, found[0].times), (2, 2));
+    assert!(found[0].example.starts_with("grep"), "the shortest");
+    assert!(!found[0].example.contains(&secret), "{found:?}");
+}

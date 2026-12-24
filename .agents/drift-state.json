@@ -1,13 +1,13 @@
 [
   {
     "link_id": "cli-docs-drift",
-    "source_hash": "850faafbe367f15e",
+    "source_hash": "3bf87dc68ce0c169",
     "target_ref": "docs/cli.md##CLI reference",
     "status": "updated"
   },
   {
     "link_id": "mcp-docs-drift",
-    "source_hash": "3e2a9e173c5efdeb",
+    "source_hash": "f345e7b83d714f1e",
     "target_ref": "docs/mcp.md##Tools",
     "status": "updated"
   },

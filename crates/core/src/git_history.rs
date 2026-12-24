@@ -49,6 +49,43 @@ pub struct GitHistory {
     pub web_url: Option<String>,
 }
 
+/// The branch checked out at `dir`, read without starting git: a guard asks in
+/// the middle of a tool call. `None` on a detached `HEAD` or without git.
+#[must_use]
+pub(crate) fn branch_at(dir: &Path) -> Option<String> {
+    let dir = dir.canonicalize().ok()?;
+    let mark = dir
+        .ancestors()
+        .map(|folder| folder.join(".git"))
+        .find(|mark| mark.exists())?;
+    let git_dir = if mark.is_dir() {
+        mark
+    } else {
+        // A worktree: `.git` is a file that names its folder.
+        let named = std::fs::read_to_string(&mark).ok()?;
+        mark.parent()?.join(named.trim().strip_prefix("gitdir: ")?)
+    };
+    let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    head.trim()
+        .strip_prefix("ref: refs/heads/")
+        .map(str::to_string)
+}
+
+pub(crate) fn has_branch(root: &Path, name: &str) -> bool {
+    let remote = format!("origin/{name}");
+    branch_at(root).as_deref() == Some(name)
+        || git(
+            root,
+            &[
+                "for-each-ref",
+                "--format=%(refname:lstrip=2)",
+                "refs/heads",
+                "refs/remotes",
+            ],
+        )
+        .is_some_and(|names| names.lines().any(|line| line == name || line == remote))
+}
+
 pub(crate) fn git(path: &Path, args: &[&str]) -> Option<String> {
     let mut command = Command::new("git");
     for var in REPO_ENV_VARS {

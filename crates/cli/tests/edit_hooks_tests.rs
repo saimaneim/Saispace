@@ -439,3 +439,102 @@ fn a_lesson_about_a_file_comes_with_its_first_change() {
     assert_eq!(before("s1", "src/a.rs"), "", "once per session");
     assert_eq!(before("s2", "migrations/001.sql"), "", "another file");
 }
+
+fn saved(project: &Project, extra: &[&str]) -> std::process::Output {
+    let args: Vec<&str> = SAVE.split(' ').chain(extra.iter().copied()).collect();
+    project.run(&args)
+}
+
+#[test]
+fn a_command_can_be_forbidden_only_on_a_branch() {
+    let project = Project::new();
+    project.git(&["branch", "release"]);
+    let shell = |command: &str| json!({ "command": command });
+    assert!(
+        saved(&project, &["--never-run", "git commit on main"])
+            .status
+            .success()
+    );
+    assert!(project.denies("s1", "Bash", &shell("git add -A && git commit -m x")));
+    assert!(!project.denies("s2", "Bash", &shell("git switch -c fix && git commit -m x")));
+    assert!(!project.denies("s3", "Bash", &shell("git status")));
+    project.git(&["worktree", "add", "-q", "../fix", "-b", "fix"]);
+    assert!(!project.denies("s4", "Bash", &shell("cd ../fix && git commit -m x")));
+    project.git(&["switch", "-q", "release"]);
+    assert!(!project.denies("s5", "Bash", &shell("git commit -m x")));
+
+    let refused = saved(&project, &["--never-run", "./deploy.sh on fridays"]);
+    let error = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(
+        !refused.status.success() && error.contains("not a branch"),
+        "{error}"
+    );
+}
+
+#[test]
+fn forbidden_code_is_read_as_it_was_meant_or_says_how_it_was_read() {
+    let project = Project::new();
+    let told = saved(&project, &["--never-write", "src/**:todo!("]);
+    assert!(told.status.success(), "no space after the colon");
+    assert!(!String::from_utf8_lossy(&told.stdout).contains("as typed"));
+    let told = saved(&project, &["--never-write", "src/**: foo.*bar"]);
+    let told = String::from_utf8_lossy(&told.stdout).into_owned();
+    assert!(
+        told.contains("as typed") && told.contains("/foo.*bar/"),
+        "{told}"
+    );
+}
+
+#[test]
+fn a_lesson_about_a_file_comes_when_it_is_read_and_next_to_a_warning() {
+    let project = Project::new();
+    assert!(
+        saved(&project, &["--file", "src/a.rs", "--topic", "file"])
+            .status
+            .success()
+    );
+    let before = |session: &str, tool: &str, input: Value| {
+        project.hook(&project.call("PreToolUse", session, tool, &input))
+    };
+    let path = project.path("src/a.rs");
+    let read = before("s1", "Read", json!({ "file_path": path }));
+    assert!(read.contains("House-rule"), "{read}");
+    let shell = before(
+        "s2",
+        "Bash",
+        json!({ "command": "sed -n 1,20p src/a.rs | head -5" }),
+    );
+    assert!(shell.contains("House-rule"), "{shell}");
+    let again = before("s2", "Read", json!({ "file_path": path }));
+    assert_eq!(again, "", "once per session");
+    let other = before(
+        "s3",
+        "Read",
+        json!({ "file_path": project.path("migrations/001.sql") }),
+    );
+    assert_eq!(other, "");
+
+    project.guard("file-warn:src/a.rs");
+    let both = before("s4", "Edit", json!({ "file_path": path }));
+    assert!(
+        both.contains("House-rule") && both.contains("Applied migrations"),
+        "{both}"
+    );
+}
+
+#[test]
+fn a_lesson_never_takes_the_place_of_the_file_that_was_read() {
+    let project = Project::new();
+    assert!(saved(&project, &["--file", "src/a.rs"]).status.success());
+    let input = json!({ "AbsolutePath": project.path("src/a.rs") });
+    let mut read = project.call("PostToolUse", "s1", "view_file", &input);
+    let answer =
+        |payload: &Value| project.sai(&["memory", "nudge"], &payload.to_string(), "antigravity");
+    assert!(!answer(&read).contains("House-rule"), "no text to keep");
+    read["result"] = json!("fn old() {}");
+    let told = answer(&read);
+    assert!(
+        told.contains("fn old() {}") && told.contains("House-rule"),
+        "{told}"
+    );
+}

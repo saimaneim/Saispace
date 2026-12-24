@@ -65,7 +65,8 @@ most agents only call what they see. For the same job:
 | `upsert_tech_rule` | A `preference`, or `sai rule add` for what a check can hold. `search_memory` still finds the saved ones |
 
 `save_memory` asks in every call what the memory forbids in every situation:
-`never_run`, shell commands as typed (`git add -A`), `never_edit`, globs of
+`never_run`, shell commands as typed (`git add -A`, or `git commit on main` for
+one branch), `never_edit`, globs of
 files (`migrations/*.sql`), and `never_write`, code in some files
 (`src/**/*.ts: any`, or a `/regex/` after the glob). Without a `kind`, such a memory is a
 `preference`. A `preference` blocks

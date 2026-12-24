@@ -1,7 +1,7 @@
 //! Codex's session rollouts: one JSON object per line, with the calls the model
 //! made and what each one answered.
 
-use super::{Outcome, ShellCall, judge};
+use super::{ShellCall, judge};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -46,9 +46,9 @@ pub(super) fn read_calls(
             }
             Some("function_call_output") => {
                 if let Some(command) = running.remove(id)
-                    && let Some(outcome) = payload.get("output").and_then(|o| outcome(o, triggers))
+                    && let Some(output) = payload.get("output")
                 {
-                    calls.push(ShellCall { command, outcome });
+                    calls.extend(call_of(command, output, triggers));
                 }
             }
             _ => {}
@@ -73,7 +73,7 @@ fn shell_command(tool: Option<&str>, arguments: Option<&str>) -> Option<String> 
 
 /// `None` when nothing tells how it ended: a command still running, or one
 /// that was refused.
-fn outcome(output: &Value, triggers: &[String]) -> Option<Outcome> {
+fn call_of(command: String, output: &Value, triggers: &[String]) -> Option<ShellCall> {
     let text = output.as_str()?;
     let (code, answer) = if let Some(at) = text.find(EXIT_CODE_LINE) {
         let rest = &text[at + EXIT_CODE_LINE.len()..];
@@ -86,5 +86,5 @@ fn outcome(output: &Value, triggers: &[String]) -> Option<Outcome> {
             output.get("output")?.as_str()?.to_string(),
         )
     };
-    judge(&answer, "", code != 0, triggers)
+    judge(command, &answer, "", code != 0, triggers)
 }

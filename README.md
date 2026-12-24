@@ -11,6 +11,17 @@ in any of your agents, with no commands for you to type.
 This is `sai demo`, recorded with [this script](assets/demo.tape). It uses a
 temporary database.
 
+## Would it help you?
+
+```sh
+curl -fsSL https://github.com/saimaneim/saispace/releases/latest/download/install.sh | sh
+sai audit
+```
+
+It lists the errors that your agents hit again in another session, from the
+transcripts they already keep. It writes nothing, sends nothing and connects
+nothing: that is what `sai setup` does.
+
 ## Install
 
 Tell your agent:
@@ -19,10 +30,9 @@ Tell your agent:
 Install saispace by following https://raw.githubusercontent.com/saimaneim/saispace/main/INSTALL_FOR_AGENTS.md
 ```
 
-Or do it yourself, on Linux or macOS:
+Or do it yourself, on Linux or macOS, with the same script and then:
 
 ```sh
-curl -fsSL https://github.com/saimaneim/saispace/releases/latest/download/install.sh | sh
 sai setup      # connects every agent found here; --dry-run shows the plan, --uninstall undoes it
 ```
 

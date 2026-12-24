@@ -3,6 +3,7 @@
 //! pattern. Without the agent, a pattern comes from what the commands that hit
 //! the lesson's error share, tried on the commands that agents already ran.
 
+use crate::git_history::has_branch;
 use crate::models::MemoryKind;
 use crate::recall::{
     Guard, GuardAction, MAX_TRIGGER_CHARS, file_guard_fires, normalize_text, normalize_trigger,
@@ -103,7 +104,7 @@ pub struct GuardProposal {
 /// the lesson, in any language, so the agent makes it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Forbidden<'a> {
-    /// Shell commands as they are typed.
+    /// Shell commands as they are typed, `git commit on main` for a branch.
     pub run: &'a [String],
     /// Globs of files not to edit.
     pub edit: &'a [String],
@@ -123,6 +124,26 @@ impl Forbidden<'_> {
             MemoryKind::Preference
         }
     }
+
+    /// Code taken as it is typed that looks like a pattern: said, or it would
+    /// match nothing in silence.
+    #[must_use]
+    pub fn literal_note(&self) -> Option<String> {
+        let code = self.write.iter().find_map(|item| {
+            let (_, code) = item.split_once(':')?;
+            let code = code.trim();
+            let is_regex = is_regex_syntax(code) || (code.starts_with('/') && code.ends_with('/'));
+            let looks_like_regex = [".*", ".+", "|", r"\"]
+                .iter()
+                .any(|sign| code.contains(sign))
+                || code.starts_with('^')
+                || code.ends_with('$');
+            (looks_like_regex && !is_regex).then_some(code)
+        })?;
+        Some(format!(
+            "`{code}` is looked for as typed: if it is a pattern, write it as `/{code}/`."
+        ))
+    }
 }
 
 /// The guards for what a lesson forbids in the project at `root`.
@@ -141,13 +162,15 @@ pub fn guards_for(
     } else {
         GuardAction::Stop
     };
-    let commands = forbidden.run.iter().map(|command| {
+    let commands = forbidden.run.iter().map(|item| {
+        let (command, branch) = split_on_branch(item, root)?;
         // "./deploy.sh (with changes)": a condition, which no command holds.
         let regex = command_regex(command)
             .filter(|_| !command.contains(" ("))
             .ok_or_else(|| {
                 format!("'{command}' is not a command as typed. Leave it out if it depends")
             })?;
+        let regex = branch.map_or_else(|| regex.clone(), |branch| format!("@{branch} {regex}"));
         normalize_trigger(&action.guard(&regex))
     });
     let files = forbidden.edit.iter().map(|glob| {
@@ -159,6 +182,29 @@ pub fn guards_for(
     });
     let code = forbidden.write.iter().map(|item| code_guard_of(item));
     commands.chain(files).chain(code).collect()
+}
+
+/// `git commit on main` as the command and the branch. Without a project no
+/// branch can be looked up, so only what git runs may name one.
+fn split_on_branch<'a>(
+    item: &'a str,
+    root: Option<&Path>,
+) -> Result<(&'a str, Option<&'a str>), String> {
+    let Some((command, branch)) = item.trim().rsplit_once(" on ") else {
+        return Ok((item, None));
+    };
+    let branch = branch.trim();
+    let is_branch = match root {
+        Some(root) => has_branch(root, branch),
+        None => command.starts_with("git ") && !branch.contains(char::is_whitespace),
+    };
+    if is_branch {
+        Ok((command, Some(branch)))
+    } else {
+        Err(format!(
+            "'{branch}' in '{item}' is not a branch of this project. Leave the command out if it depends"
+        ))
+    }
 }
 
 /// Below this many files, a guard on most of them may be right.
@@ -184,7 +230,7 @@ fn too_wide(root: &Path, guard: &str) -> Option<String> {
 /// `src/**/*.ts: any` as a guard on code.
 fn code_guard_of(item: &str) -> Result<String, String> {
     let wrong = || format!("'{item}' must be '<glob>: <code>', like 'src/**/*.ts: any'");
-    let (glob, code) = item.split_once(": ").ok_or_else(wrong)?;
+    let (glob, code) = item.split_once(':').ok_or_else(wrong)?;
     let (glob, code) = (glob.trim(), code.trim());
     let regex = match code.strip_prefix('/').and_then(|c| c.strip_suffix('/')) {
         Some(regex) if !regex.is_empty() => regex.to_string(),
@@ -436,6 +482,8 @@ mod tests {
         ShellCall {
             command: command.to_string(),
             outcome,
+            error: None,
+            session: 0,
         }
     }
 

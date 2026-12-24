@@ -2,12 +2,12 @@
 //! (`.agents/checks`) say about them right after, while the agent still has
 //! the change in mind.
 
-use crate::nudge::HookPayload;
+use crate::nudge::{Dialect, HookPayload};
 use saispace_core::memory_render::excerpt;
 use saispace_core::models::Memory;
 use saispace_core::recall::{code_guard, command_fingerprint, lesson_text};
 use saispace_core::short_id;
-use saispace_core::written_files::files_written_by;
+use saispace_core::written_files::{files_written_by, shell_files};
 use saispace_rules::{Check, Engine, Finding, RuleDef, Severity, find_root, load_rules};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -29,10 +29,21 @@ const EDIT_TOOLS: &[&str] = &[
     "patch",
     "apply_patch",
 ];
-const PATH_KEYS: &[&str] = &["file_path", "filePath", "notebook_path", "path", "Path"];
+const READ_TOOLS: &[&str] = &["read", "read_file", "view_file"];
+const PATH_KEYS: &[&str] = &[
+    "file_path",
+    "filePath",
+    "notebook_path",
+    "path",
+    "Path",
+    "absolute_path",
+    "AbsolutePath",
+];
 const PATCH_MARKS: &[&str] = &["*** Update File: ", "*** Delete File: ", "*** Add File: "];
 const MAX_FILE_BYTES: u64 = 512 * 1024;
 const MAX_FINDINGS: usize = 5;
+/// A command that prints more files is a search, not a file being opened.
+const MAX_FILES_READ: usize = 5;
 
 pub(crate) struct ChangedFile {
     root: PathBuf,
@@ -41,10 +52,45 @@ pub(crate) struct ChangedFile {
 }
 
 pub(crate) fn is_edit(payload: &HookPayload) -> bool {
+    uses_tool(payload, EDIT_TOOLS)
+}
+
+fn uses_tool(payload: &HookPayload, tools: &[&str]) -> bool {
     payload
         .tool_name
         .as_deref()
-        .is_some_and(|tool| EDIT_TOOLS.contains(&tool.to_ascii_lowercase().as_str()))
+        .is_some_and(|tool| tools.contains(&tool.to_ascii_lowercase().as_str()))
+}
+
+pub(crate) fn is_read(payload: &HookPayload) -> bool {
+    uses_tool(payload, READ_TOOLS)
+}
+
+/// The files the call opens to read.
+pub(crate) fn read_files(payload: &HookPayload) -> Vec<ChangedFile> {
+    // Antigravity shows what the hook answers in place of the file: without the
+    // text that was read, the agent would lose it.
+    let has_result = payload.result.as_ref().is_some_and(|text| !text.is_empty());
+    if payload.dialect() == Dialect::Antigravity && !has_result {
+        return Vec::new();
+    }
+    let paths = if is_read(payload) {
+        payload
+            .tool_input
+            .as_ref()
+            .map_or_else(Vec::new, paths_of_edit)
+    } else if is_edit(payload) {
+        Vec::new()
+    } else {
+        payload
+            .shell_command()
+            .map_or_else(Vec::new, |command| shell_files(command).read)
+    };
+    let mut files = existing(payload, &paths);
+    if files.len() > MAX_FILES_READ {
+        files.clear();
+    }
+    files
 }
 
 /// The files the call changes that exist now: before the call, a new file is
@@ -60,6 +106,10 @@ pub(crate) fn changed_files(payload: &HookPayload) -> Vec<ChangedFile> {
             .shell_command()
             .map_or_else(Vec::new, files_written_by)
     };
+    existing(payload, &paths)
+}
+
+fn existing(payload: &HookPayload, paths: &[String]) -> Vec<ChangedFile> {
     let base = payload
         .project_dir()
         .map(PathBuf::from)
@@ -165,13 +215,15 @@ fn text_at_head(file: &ChangedFile) -> Option<String> {
             .and_then(|out| String::from_utf8(out.stdout).ok())
     };
     git(&["show", &format!("HEAD:./{}", file.rel)]).or_else(|| {
-        let known = if git(&["rev-parse", "--verify", "--quiet", "HEAD"]).is_some() {
-            git(&["ls-tree", "HEAD", "--", &file.rel])?
-        } else {
+        let is_new = match git(&["ls-tree", "HEAD", "--", &file.rel]) {
+            Some(listed) => listed.is_empty(),
             // A repository without commits: all of it is new.
-            git(&["rev-parse", "--git-dir"]).map(|_| String::new())?
+            None => {
+                git(&["rev-parse", "--verify", "--quiet", "HEAD"]).is_none()
+                    && git(&["rev-parse", "--git-dir"]).is_some()
+            }
         };
-        known.is_empty().then(String::new)
+        is_new.then(String::new)
     })
 }
 

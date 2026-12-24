@@ -9,11 +9,14 @@
 //! `forbid:<glob>:<regex>` names code that a change must not leave behind.
 
 use crate::db::kpi_lessons::LessonRecord;
+use crate::git_history::branch_at;
 use crate::memory_render::excerpt;
 use crate::models::Memory;
 use crate::secret_scrub::has_known_token;
+use crate::written_files::shell_files;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::Path;
 
 /// Hosts an `env:` trigger can name.
 pub const KNOWN_HOSTS: &[&str] = &["t3code", "claude-code", "opencode", "codex", "gemini"];
@@ -270,6 +273,13 @@ pub fn shared_guard(pattern: &str) -> String {
     with_action(pattern, GuardAction::Stop)
 }
 
+/// `@main <regex>` holds only on that branch.
+fn split_branch(rest: &str) -> (Option<&str>, &str) {
+    rest.strip_prefix('@')
+        .and_then(|rest| rest.split_once(' '))
+        .map_or((None, rest), |(branch, regex)| (Some(branch), regex))
+}
+
 /// A command guard keeps its regex verbatim: case and spacing are part of it.
 fn normalize_guard(action: GuardAction, regex: &str) -> Result<String, String> {
     let prefix = prefix_of(GuardTarget::Command, action);
@@ -279,7 +289,7 @@ fn normalize_guard(action: GuardAction, regex: &str) -> Result<String, String> {
             "command guard '{prefix}{regex}' must be {MIN_GUARD_CHARS} to {MAX_TRIGGER_CHARS} characters"
         ));
     }
-    regex::Regex::new(regex)
+    regex::Regex::new(split_branch(regex).1)
         .map_err(|e| format!("command guard '{prefix}{regex}' is not a valid regex: {e}"))?;
     Ok(format!("{prefix}{regex}"))
 }
@@ -356,6 +366,7 @@ pub fn file_guard_fires(pattern: &str, path: &str) -> Option<GuardAction> {
 /// A command guard ready to be tried on many commands.
 pub struct Guard {
     action: GuardAction,
+    branch: Option<String>,
     regex: regex::Regex,
 }
 
@@ -363,11 +374,26 @@ impl Guard {
     /// `None` when `pattern` is not a command guard.
     #[must_use]
     pub fn parse(pattern: &str) -> Option<Self> {
-        let (GuardTarget::Command, action, regex) = split_guard(pattern)? else {
+        let (GuardTarget::Command, action, rest) = split_guard(pattern)? else {
             return None;
         };
-        let regex = regex::Regex::new(regex).ok()?;
-        Some(Self { action, regex })
+        let (branch, regex) = split_branch(rest);
+        Some(Self {
+            action,
+            branch: branch.map(str::to_string),
+            regex: regex::Regex::new(regex).ok()?,
+        })
+    }
+
+    /// Whether `command`, started in `dir`, runs on the guard's branch. When
+    /// nobody can tell, the guard stays out of the way.
+    fn is_on_branch(&self, command: &str, dir: &Path) -> bool {
+        let Some(branch) = &self.branch else {
+            return true;
+        };
+        let shell = shell_files(command);
+        !shell.switches_branch
+            && branch_at(&dir.join(&shell.folder)).is_some_and(|current| current == *branch)
     }
 
     /// The line of `command` the guard matches. The match has to start in the
@@ -395,13 +421,14 @@ impl Guard {
     }
 }
 
-/// What a guard does with a shell command about to run, or `None` when it does
-/// not match. Any other trigger never guards, and a guard never fires on tool
+/// What a guard does with a shell command about to run in `dir`, or `None` when
+/// it does not match. Any other trigger never guards, and a guard never fires on tool
 /// output.
 #[must_use]
-pub fn guard_fires(pattern: &str, command: &str) -> Option<GuardAction> {
+pub fn guard_fires(pattern: &str, command: &str, dir: &Path) -> Option<GuardAction> {
     let guard = Guard::parse(pattern)?;
-    guard.matched_line(command).map(|_| guard.action)
+    guard.matched_line(command)?;
+    guard.is_on_branch(command, dir).then_some(guard.action)
 }
 
 /// Normalizes, dedupes and caps a trigger list.
@@ -535,7 +562,7 @@ pub fn render_guard(hits: &[Memory]) -> String {
     let mut out = format!(
         "{GUARD_MARK} this command repeats a known mistake. Rewrite it with the saved fix and run it again:\n"
     );
-    push_lessons(&mut out, hits);
+    push_lessons(&mut out, hits, MAX_LESSON_CHARS);
     out.push_str("If this exact command is intended, send it again unchanged: it will go through.");
     out
 }
@@ -546,18 +573,18 @@ pub fn render_file_guard(path: &str, hits: &[Memory]) -> String {
     let mut out = format!(
         "{GUARD_MARK} a saved lesson says not to change `{path}`. Do what it says instead:\n"
     );
-    push_lessons(&mut out, hits);
+    push_lessons(&mut out, hits, MAX_LESSON_CHARS);
     out.push_str(
         "If the user asked for this exact change to this file, send it again unchanged: it will go through.",
     );
     out
 }
 
-/// Context for a change to a file that saved lessons are about.
+/// Context for a call on a file that saved lessons are about.
 #[must_use]
 pub fn render_about_file(hits: &[Memory]) -> String {
-    let mut out = String::from("saispace: saved about the file you are changing:\n");
-    push_lessons(&mut out, hits);
+    let mut out = String::from("saispace: saved about a file of this call:\n");
+    push_lessons(&mut out, hits, MAX_ABOUT_CHARS);
     out
 }
 
@@ -568,18 +595,22 @@ pub fn render_warning(hits: &[Memory]) -> String {
     let mut out = String::from(
         "saispace: this call matches a saved lesson whose guard only warns, so it was not stopped. Check that it did what you wanted:\n",
     );
-    push_lessons(&mut out, hits);
+    push_lessons(&mut out, hits, MAX_LESSON_CHARS);
     out
 }
 
-fn push_lessons(out: &mut String, hits: &[Memory]) {
+const MAX_LESSON_CHARS: usize = 400;
+/// Nothing failed yet, so a lesson about a file only says that it exists.
+const MAX_ABOUT_CHARS: usize = 200;
+
+fn push_lessons(out: &mut String, hits: &[Memory], max_chars: usize) {
     for m in hits {
         let _ = writeln!(
             out,
             "- {} [{}]: {}",
             excerpt(&m.title, 90),
             crate::short_id(m.id),
-            lesson_text(&m.content, 400)
+            lesson_text(&m.content, max_chars)
         );
     }
 }
@@ -649,7 +680,7 @@ mod tests {
     use super::*;
 
     fn stops(pattern: &str, command: &str) -> bool {
-        guard_fires(pattern, command) == Some(GuardAction::Stop)
+        guard_fires(pattern, command, Path::new(".")) == Some(GuardAction::Stop)
     }
 
     #[test]
@@ -678,7 +709,10 @@ mod tests {
                 "{glob}"
             );
             assert_eq!(file_guard_fires(&guard, no), None, "{glob}");
-            assert_eq!(guard_fires(&guard, &format!("rm {yes}")), None);
+            assert_eq!(
+                guard_fires(&guard, &format!("rm {yes}"), Path::new(".")),
+                None
+            );
             assert!(is_guard(&guard) && !trigger_fires(&guard, &guard, &[]));
             let warns = warning_guard(&guard);
             assert_eq!(warns, format!("file-warn:{glob}"));
@@ -701,8 +735,11 @@ mod tests {
     fn a_guard_that_warns_is_the_same_guard() {
         let warns = normalize_trigger("cmd-warn: git\\s+Clean").expect("guard");
         assert_eq!(warns, "cmd-warn:git\\s+Clean");
-        assert_eq!(guard_fires(&warns, "git Clean -x"), Some(GuardAction::Warn));
-        assert_eq!(guard_fires(&warns, "git status"), None);
+        assert_eq!(
+            guard_fires(&warns, "git Clean -x", Path::new(".")),
+            Some(GuardAction::Warn)
+        );
+        assert_eq!(guard_fires(&warns, "git status", Path::new(".")), None);
         assert!(!trigger_fires(&warns, "cmd-warn:git\\s+clean", &[]));
         assert_eq!(shared_guard(&warns), "cmd:git\\s+Clean");
         assert_eq!(warning_guard("cmd:git\\s+Clean"), warns);

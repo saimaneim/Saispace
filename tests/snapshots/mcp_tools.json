@@ -123,7 +123,7 @@
           }
         },
         "never_run": {
-          "description": "Shell commands this always forbids, as typed (`git add -A`): blocked. [] if none or it depends.",
+          "description": "Shell commands this always forbids, as typed (`git add -A`, `git commit on main`): blocked. [] if none or it depends.",
           "type": "array",
           "items": {
             "type": "string"
