@@ -190,6 +190,33 @@ fn a_check_that_never_ran_or_did_not_decide_is_not_a_failure() {
 }
 
 #[test]
+fn a_later_step_that_is_not_found_does_not_hide_that_the_checks_ran() {
+    let after_a_red = |command: &str, error: &str| {
+        let session = Session::new();
+        session.edit("src/b.rs", "fn b() { a(); }\n");
+        session.fails("cargo clippy");
+        let mut call = session.call("PostToolUseFailure", "Bash", &json!({ "command": command }));
+        call["error"] = json!(error);
+        session.hook(&call, "");
+        session.stop()
+    };
+    let missing = "Exit code 127\ntest result: ok. 3 passed\nzsh: no such file or directory: ./app";
+    let told = after_a_red(
+        "cargo clippy 2>&1 | tail; cargo test | tail; ./app",
+        missing,
+    );
+    assert_eq!(told, "", "the checks ran before the step that is missing");
+
+    let told = after_a_red("pytest", "Exit code 127\nzsh: command not found: pytest");
+    assert!(told.contains("`cargo clippy` failed"), "{told}");
+    let told = after_a_red(
+        "cargo test; ./app",
+        "Permission to use Bash has been denied.",
+    );
+    assert!(told.contains("`cargo clippy` failed"), "{told}");
+}
+
+#[test]
 fn a_failure_that_a_pipe_hides_is_read_in_the_output() {
     for (response, blocks) in [
         (

@@ -325,9 +325,11 @@ calls. Sessions over 8 MB were left out. Tokens are characters divided by four.
 - **No harmless command was stopped.** The three stops, all in one session, were
   a development build that the lesson does forbid.
 - **The dearest part is the stop at the end**, not the reminders: it is short, but
-  it is one more turn, with the whole context read again. It came in 8 of
-  17 sessions where nobody seemed to correct anything, after three failed tools or an
-  error that came back.
+  it is one more turn, with the whole context read again. The table makes it look
+  more common than it is, because here nobody saves a lesson before the end. In the
+  log of the same user's real use it came in 26 of 108 sessions. In 16 of them
+  nobody had corrected anything: the reason was an error that came back or three
+  failed tools, and all 16 ended with a saved lesson.
 - **What this does not say:** nobody answered the reminders, so the turns and
   the saves that they cause are not in the figures. The memory holds lessons learned after
   some of those sessions. "Without a detected correction" is what the phrase rules

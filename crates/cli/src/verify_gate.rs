@@ -93,7 +93,9 @@ fn check_run(payload: &HookPayload) -> Option<(String, String, Outcome)> {
             Outcome::Failed
         }
         "PostToolUse" => Outcome::Passed,
-        _ if payload.is_interrupted() || never_ran(&error_text(payload)) => return None,
+        _ if payload.is_interrupted() || never_ran(&error_text(payload), check.decides) => {
+            return None;
+        }
         _ if check.decides => Outcome::Failed,
         _ => Outcome::Unknown,
     };

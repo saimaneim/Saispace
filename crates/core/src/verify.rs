@@ -70,11 +70,11 @@ const NO_RUN: &[&str] = &[
     "-V",
     "-h",
 ];
-/// What a failed call says when the check itself never ran.
-const NEVER_RAN: &[&str] = &[
-    "command not found",
+/// What a failed call says when a program of the command does not exist.
+const NOT_FOUND: &[&str] = &["command not found", "exit code 127"];
+/// What it says when somebody stopped the whole command.
+const STOPPED: &[&str] = &[
     "did not run",
-    "exit code 127",
     "has been denied",
     "interrupted by the user",
     "proceed with this tool",
@@ -195,12 +195,14 @@ fn is_check_script(name: &str) -> bool {
     CHECK_SCRIPTS.contains(&name)
 }
 
-/// Whether the error of a failed call says that its command did not run: then
-/// nothing is known about the check.
+/// Whether the error of a failed call says that its check did not run: then
+/// nothing is known about it. A program that is missing is the check only when
+/// the check `decides` how the command ends: in `cargo test; ./app` it is not.
 #[must_use]
-pub fn never_ran(error: &str) -> bool {
+pub fn never_ran(error: &str, decides: bool) -> bool {
     let error = error.to_lowercase();
-    NEVER_RAN.iter().any(|mark| error.contains(mark))
+    let says = |marks: &[&str]| marks.iter().any(|mark| error.contains(mark));
+    says(STOPPED) || decides && says(NOT_FOUND)
 }
 
 /// Whether the output of a check says that it failed, for a command whose exit

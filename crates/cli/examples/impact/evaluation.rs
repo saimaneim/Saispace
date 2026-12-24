@@ -54,6 +54,9 @@ struct Arguments {
     /// tasks make their mistake
     #[arg(long)]
     without_only: bool,
+    /// Only the arm with saispace: its twin ran already, in another file
+    #[arg(long, conflicts_with = "without_only")]
+    with_only: bool,
     /// Compare with the agent's own memory instead of with none. Only the
     /// tasks with an earlier session: the others start with a saved lesson,
     /// which its own memory would not have
@@ -511,7 +514,11 @@ pub fn run_from_arguments() -> io::Result<()> {
         run.crowded = arguments.crowded;
     }
     pending.retain(|run| {
-        let excluded = arguments.without_only && run.with_saispace;
+        let excluded = if run.with_saispace {
+            arguments.without_only
+        } else {
+            arguments.with_only
+        };
         let recorded = records.iter().any(|done| {
             done.task == run.task.id
                 && done.repetition == run.repetition
@@ -553,7 +560,7 @@ pub fn run_from_arguments() -> io::Result<()> {
             Ok(limit - records.iter().map(|run| run.usd).sum::<f64>())
         },
     );
-    if arguments.without_only {
+    if arguments.without_only || arguments.with_only {
         for run in &records {
             println!("{}: mistake {}, done {}", run.task, run.mistake, run.done);
         }
