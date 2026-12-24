@@ -35,10 +35,13 @@ Hermes were checked with the real program against a scripted model: the command
 does not run and the agent reads the lesson. Cursor and Antigravity were checked
 with a real model in their command line programs (`cursor-agent` 2026.12.23,
 `agy` 1.6.3): the index, both guards, the checks, a lesson after its error and
-the MCP server. Their windows have not been tried, and people report that
-[Antigravity's](https://discuss.ai.google.dev/t/do-antigravity-ide-2-0-actually-execute-plugin-hooks-pretooluse-posttooluse-or-is-that-cli-only-right-now/176814)
-runs no hooks. File guards and checks were not tried in the real program of the
-others. Every agent lets the call run when `sai` is missing or too slow, and
+the MCP server. They were also checked in their windows (Cursor 3.35.11, now
+Grok Build, and Antigravity 2.42.0): the index, both guards, code that a lesson
+forbids, the lesson about a file when it is opened, and the MCP server. Cursor
+asks for the index when a chat is created, so a chat that was open before
+`sai setup` does not get it: open a new one. Antigravity can also run a
+conversation in the cloud (`Remote`); that was not tried.
+File guards and checks were not tried in the real program of the others. Every agent lets the call run when `sai` is missing or too slow, and
 Codex runs new hooks only after you trust them in `/hooks`.
 
 A subagent has its own context, so in Claude Code it gets the lessons that its

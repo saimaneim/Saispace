@@ -53,8 +53,7 @@ After that, work as always. The agent saves, recalls and guards on its own.
 
 | Agent | Lessons and guards | Memory tools (MCP) |
 |---|---|---|
-| Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode 2.4+, Hermes | Yes | Yes |
-| Cursor, Antigravity | Yes, checked in their command line programs, not in their windows | Yes |
+| Claude Code, Codex, Cursor, Antigravity, Gemini CLI, Qwen Code, OpenCode 2.4+, Hermes | Yes | Yes |
 | VS Code, Claude Desktop, Zed, Kiro, any other MCP client | No | Yes |
 
 ## Does it work?
