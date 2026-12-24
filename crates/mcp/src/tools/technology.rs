@@ -23,7 +23,6 @@ pub struct SearchMemoryParams {
     pub project_id: Option<String>,
     pub path: Option<String>,
     pub limit: Option<i64>,
-    /// Search every project instead of the current one plus global entries.
     pub all: Option<bool>,
 }
 

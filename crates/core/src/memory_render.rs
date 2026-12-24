@@ -26,7 +26,7 @@ pub fn context_budget_from_env() -> usize {
         .map_or(CONTEXT_BUDGET, |n| n.max(MIN_CONTEXT_BUDGET))
 }
 
-const CUT_NOTE: &str = "- … more: `sai memory search`\n";
+const CUT_NOTE: &str = "- … more: `search`\n";
 
 /// Appends `line` while it fits in `budget`; once one line does not fit,
 /// every later line is dropped and a single cut note is written.
@@ -213,11 +213,7 @@ fn render_recurring(out: &mut String, budget: &mut Budget, context: &MemoryConte
             short_id(m.id)
         )
     });
-    budget.section(
-        out,
-        "\n## Recurring mistakes (avoid before running the command)\n",
-        lines,
-    );
+    budget.section(out, "\n## Recurring mistakes (avoid them)\n", lines);
 }
 
 fn render_temporary(out: &mut String, budget: &mut Budget, context: &MemoryContext) {
@@ -564,7 +560,7 @@ mod tests {
             ..MemoryContext::default()
         };
         let rendered = render_context(None, &context);
-        assert!(rendered.contains("- … more: `sai memory search`"));
+        assert!(rendered.contains("- … more: `search`"));
     }
 
     #[test]
