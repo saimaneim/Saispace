@@ -113,3 +113,7 @@ release. `scripts/homebrew-formula.sh` generates it from the archives in `dist/`
 newer than the latest release is left alone: an older binary could not open its
 database. `sai upgrade --check` only reports the version and anything missing;
 `sai --version` prints the version and commit.
+
+An upgrade changes the programs, not the hooks that an earlier version wrote in
+the settings of each agent. `sai doctor` names the agents that miss something new
+and the `sai setup <agent>` that updates them.

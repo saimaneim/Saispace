@@ -27,7 +27,7 @@ pub fn run(args: &DoctorArgs) -> CliResult<ExitCode> {
     let db_path = default_db_path()?;
     let cwd = std::env::current_dir()?;
     let home = saispace_core::home_dir();
-    let report = tokio::runtime::Builder::new_current_thread()
+    let mut report = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
         .block_on(saispace_core::doctor::run(
@@ -37,6 +37,11 @@ pub fn run(args: &DoctorArgs) -> CliResult<ExitCode> {
             home.as_deref(),
             args.deep,
         ))?;
+    if let Some(home) = &home {
+        report
+            .checks
+            .extend(crate::setup_agents::earlier_hooks(home));
+    }
     if args.json {
         crate::out!("{}", serde_json::to_string_pretty(&report)?);
     } else {
