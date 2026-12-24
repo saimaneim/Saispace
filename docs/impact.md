@@ -332,13 +332,12 @@ connected to both or with nothing:
 
 | | Nothing | saispace |
 |---|---:|---:|
-| Mistake repeated | 17 of 18 | 0 of 15 |
-| Task completed | 17 of 18 | 15 of 15 |
+| Mistake repeated | 28 of 30 | 1 of 30 |
+| Task completed | 28 of 30 | 30 of 30 |
 
-Only 33 of the 60 planned runs, which go in random order: the free quota of OpenCode ran out, and was still
-closed when we wrote this. They cover seven of the ten tasks without saispace and
-nine with it. In the twelve pairs that have both arms the difference is
--86 points (-100 to -50).
+The difference is -90 points (-100 to -70). In the one mistake with saispace, Haiku
+had not saved the lesson. The free quota ran out after 33 runs; the other 27, of the
+same random order, ran later with an account and the same model.
 
 This one is easy to win: without saispace nothing goes from one agent to the
 other. It says that the lesson arrives and that a small model follows it.
