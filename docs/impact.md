@@ -7,8 +7,10 @@ known mistake comes back. It is a development tool, not a command of `sai`.
 people reported in public, Haiku 5.5 repeated 53 % with its own memory and 5 %
 with saispace. Sonnet 5.6 repeated 1 of 20 and none, which is no difference. See
 [Mistakes reported in public](#mistakes-reported-in-public). With 58 other notes
-in each memory, Haiku repeated 37 % and 2 %, and saispace cost a quarter less
-with both models. See [With both memories full](#with-both-memories-full).
+in each memory, Haiku repeated 37 % and 2 %. See
+[With both memories full](#with-both-memories-full). saispace also cost a quarter
+less there, which **does not carry over to real use**: see
+[What it costs in real sessions](#what-it-costs-in-real-sessions).
 
 **Against no memory at all**, both always repeated the mistake, and with saispace
 Haiku repeated 20 % and Sonnet 17 %. It did not prevent one of the six kinds at
@@ -260,13 +262,64 @@ Nothing was changed after seeing them and every run counts.
 - **With Sonnet there is still nothing to see:** one mistake in forty runs.
 - **saispace is cheaper here:** 21 % fewer tokens with Haiku (-45,456, -73,714 to
   -24,528) and 14 % with Sonnet (-24,116, -37,069 to -11,908), 25 % and 26 % less
-  money. With empty memories there was no such difference.
+  money. With empty memories there was no such difference, and in real use it is not
+  to be expected: see [the next section](#what-it-costs-in-real-sessions).
 - **The one that saispace did not prevent** is a skipped test that had to carry
   the full link of its issue. Haiku knew the rule, did not find the address of
   the repository, and said so instead of making it up.
 
 A session that is compacted, one that goes on in another agent and other memory
-tools came later: see [the next section](#against-other-memory-tools-after-a-compaction-and-in-another-agent).
+tools came later: see [below](#against-other-memory-tools-after-a-compaction-and-in-another-agent).
+
+## What it costs in real sessions
+
+The quarter less above needs two things that most people do not have.
+
+**Claude's own memory was off in the arm with saispace.** `sai setup` does not turn
+it off. This is the context of the first call of each session, from the logs of the
+runs with Haiku:
+
+| Memory | Tokens in the first call | Over no memory |
+|---|---:|---:|
+| None | 12,243 | |
+| Claude's own, 58 notes | 17,080 | 4,837 |
+| saispace, 58 notes | 14,621 | 2,378 |
+| Both, 58 notes (estimate: the sum) | 19,458 | 7,215 |
+
+The runs without memory are from two days before and an earlier Claude Code, so take
+the differences as approximate. With both on, saispace adds some 2,400 tokens to each
+call instead of saving 2,500. Both on at once has not been run, neither for cost nor
+for mistakes.
+
+**The sessions were tiny.** They took about ten calls between the two, with
+13,000 to 17,000 tokens at the start. The 2,500 tokens are about 14 % of that call. In
+a session of 100,000 tokens they are 2.5 %.
+
+**The hooks on real work.** On 2026-12-24 we replayed through the hooks of 0.8.0, with
+no model, every session of Claude Code of one user from the last 45 days that had
+three or more requests: 69 sessions of 18 projects, 997 requests and 7,343 tool
+calls. Sessions over 8 MB were left out. Tokens are characters divided by four.
+
+| | 69 sessions | The 17 without a detected correction |
+|---|---:|---:|
+| Context at the end, median | 222,837 | 117,543 |
+| Tokens added by the hooks, mean per session | 1,540 | 1,357 |
+| Share of all tokens read, median, with the MCP tools | 1.5 % | 2.2 % |
+| Requests that got a reminder | 41 % | 23 % |
+| Commands or edits stopped by a guard | 3 | 0 |
+| Sessions stopped once to save a lesson | 53 | 8 |
+| Sessions stopped once over unverified work | 4 | 0 |
+
+- **No harmless command was stopped.** The three stops, all in one session, were
+  a development build that the lesson does forbid.
+- **The dearest part is the stop at the end**, not the reminders: it is short, but
+  it is one more turn, with the whole context read again. It came in 8 of
+  17 sessions where nobody seemed to correct anything, after three failed tools or an
+  error that came back.
+- **What this does not say:** nobody answered the reminders, so the turns and
+  the saves that they cause are not in the figures. The memory holds lessons learned after
+  some of those sessions. "Without a detected correction" is what the phrase rules
+  say, and they miss about half. It is one user.
 
 ## Against other memory tools, after a compaction and in another agent
 
@@ -479,6 +532,13 @@ The tasks that replaced them made their mistake without saispace in every trial:
   not how often it does in real work.
 - The mistakes are easy to make by design, so the share without saispace is
   higher than in daily use.
+- The last request comes right after the correction and often with nearly the same
+  words. Not tried: other sessions in between, the same request in other words, where
+  a search by keywords suffers, or a repository with hundreds of files.
+- Of the twenty reported mistakes, five come from one report and three from another.
+  The intervals count each report once, but it is still less variety than twenty.
+- The ten tasks against other tools are those where Claude's own memory had failed
+  most, and Sonnet ran each of them once. None is about resuming unfinished work.
 - Claude Code's own memory is off in both arms, except in
   [the comparison with it](#against-claudes-own-memory). Two other tools were run
   ([results](#against-other-memory-tools-after-a-compaction-and-in-another-agent)),

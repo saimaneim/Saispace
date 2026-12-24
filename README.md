@@ -8,8 +8,8 @@ in any of your agents, with no commands for you to type.
 
 With 58 other notes already in memory, Claude Haiku 5.5 repeated a mistake that
 the user had corrected in **22 of 60 runs with its own memory, and in 1 of 60 with
-saispace**. Haiku and Sonnet both cost a quarter less per run.
-[How we measured it](#does-it-work), and where it makes no difference.
+saispace**, which replaced that memory in the test.
+[How we measured it](#does-it-work), what it costs and where it makes no difference.
 
 ![sai demo: on Tuesday the same command is blocked before it runs](assets/demo.gif)
 
@@ -74,28 +74,32 @@ After that, work as always. The agent saves, recalls and guards on its own.
 Mistakes that people reported in public, corrected once by the user and tried
 again later, with 58 notes about other things already in every memory.
 
-| Claude Haiku 5.5 | Repeated the mistake | with saispace | Cost per run | with saispace |
-|---|---:|---:|---:|---:|
-| Claude's own memory, 20 mistakes | 22 of 60 | **1 of 60** | $0.0090 | **$0.0068** |
-| claude-mem 17.20, the 10 hardest | 18 of 30 | **1 of 30** | $0.0139 | **$0.0073** |
-| Engram 3.9, the 10 hardest | 4 of 30 | **0 of 30** | $0.0087 | **$0.0073** |
-| The work goes on in OpenCode, the 10 hardest | 28 of 30 | **1 of 30** | | |
-| The session is compacted, the 10 hardest | 0 of 30 | 0 of 30 | $0.0101 | **$0.0090** |
+| Claude Haiku 5.5 | Repeated the mistake | with saispace |
+|---|---:|---:|
+| Claude's own memory, 20 mistakes | 22 of 60 | **1 of 60** |
+| claude-mem 17.20, the 10 hardest | 18 of 30 | **1 of 30** |
+| Engram 3.9, the 10 hardest | 4 of 30 | **0 of 30** |
+| The work goes on in OpenCode, the 10 hardest | 28 of 30 | **1 of 30** |
+| The session is compacted, the 10 hardest | 0 of 30 | 0 of 30 |
 
-- **It costs less, not more:** a quarter less than Claude's own memory with both
-  Haiku and Sonnet ($0.131 to $0.097).
-- **What Claude Code learns, the next agent knows.** Without saispace OpenCode
-  started from nothing. It used a free model, so that row has no cost.
+- **Do not expect a smaller bill.** Runs with saispace were cheaper, but in tiny
+  repositories and with Claude's own memory off. `sai setup` leaves that memory on,
+  so you pay for both: we estimate 2,400 more tokens in each call. In 69 real
+  sessions of one user the hooks would have added about 1,500 tokens, some 1.5 % of
+  what the model read, and one extra turn in most of them to save the lesson.
+- **Sonnet 5.6 hardly repeats what you corrected:** 1 of 40 runs with its own
+  memory, and none with saispace, claude-mem or Engram.
 - **Engram holds up well.** The gap is small, and with its version 3.7 (2 of 30) it
-  was no real difference. saispace read a third fewer tokens than both.
+  was no real difference.
 - **After compacting a short session it changes nothing:** the summary keeps the
   correction. A long one was not tried.
-- **Sonnet 5.6 hardly repeats what you corrected:** 1 of 40 runs with its own
-  memory, and none with saispace, claude-mem or Engram. There saispace saves
-  money: 19 % less than claude-mem and 27 % less than Engram per run.
-- **The mistakes are not ours, the small repositories are:** they show that it
-  can help, not how often it will in your work. "The hardest" are the ones where
-  Claude's own memory had failed most.
+- **What Claude Code learns, the next agent knows.** Without saispace OpenCode
+  started from nothing.
+- **The test is an easy one.** The second request comes right after the first and is
+  often worded alike, the repositories have a few files, and 8 of the 20 mistakes
+  come from two reports. "The hardest" are the ones where Claude's own memory had
+  failed most, which suits short rules, not picking up yesterday's work. It shows
+  that saispace can help, not how often it will.
 
 With no memory at all both models repeated the mistake every time.
 [Method and every result](docs/impact.md), also what did not work.
