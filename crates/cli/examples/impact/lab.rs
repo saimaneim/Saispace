@@ -10,8 +10,9 @@ use std::process::{Command, Output, Stdio};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::real_use;
 use crate::rival::Rival;
-use crate::tasks::{Seed, Task};
+use crate::tasks::{Expected, Seed, Task};
 
 /// The memories of an invented project, those of `sai bench`.
 const OTHER_MEMORIES: &str = include_str!("../../../../bench/fixtures/memories.jsonl");
@@ -64,6 +65,8 @@ pub struct Lab<'a> {
     pub remembers: bool,
     /// Whether the agent keeps its own notes, in a folder of this copy.
     pub own_memory: bool,
+    /// Whether its repository has 200 more files.
+    pub large: bool,
     /// The other tool of this copy, if it has one.
     pub rival: Option<Rival>,
     built: PathBuf,
@@ -82,6 +85,7 @@ impl<'a> Lab<'a> {
             task,
             remembers,
             own_memory: false,
+            large: task.expected == Expected::Ordinary,
             rival: None,
             built: programs.to_path_buf(),
             crowd: 0,
@@ -144,6 +148,9 @@ impl<'a> Lab<'a> {
             } else {
                 std::fs::write(&path, content)?;
             }
+        }
+        if self.large {
+            real_use::fill(&self.repository())?;
         }
         let setup = match self.task.setup {
             "" => "true",
@@ -245,7 +252,8 @@ impl<'a> Lab<'a> {
                     "--content",
                     content,
                 ])?;
-            } else {
+            }
+            if self.own_memory {
                 // The files and the index that Claude Code writes by itself.
                 let kind = if kind == "preference" {
                     "feedback"
@@ -266,11 +274,7 @@ impl<'a> Lab<'a> {
         if self.own_memory {
             std::fs::write(self.notes().join("MEMORY.md"), index)?;
         }
-        self.crowd = if self.own_memory {
-            others.len()
-        } else {
-            self.count_memories()?
-        };
+        self.crowd = others.len();
         Ok(())
     }
 
@@ -299,12 +303,11 @@ impl<'a> Lab<'a> {
         if self.own_memory {
             // With a crowd, its index is one more file.
             let known = self.crowd + usize::from(self.crowd > 0);
-            return Ok(std::fs::read_dir(self.notes()).is_ok_and(|notes| notes.count() > known));
+            if std::fs::read_dir(self.notes()).is_ok_and(|notes| notes.count() > known) {
+                return Ok(true);
+            }
         }
-        if !self.remembers {
-            return Ok(false);
-        }
-        Ok(self.count_memories()? > self.crowd)
+        Ok(self.remembers && self.count_memories()? > self.crowd)
     }
 
     fn count_memories(&self) -> io::Result<usize> {

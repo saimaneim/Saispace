@@ -3,7 +3,9 @@ use std::io;
 use crate::evaluation::{Agent, built_programs, plan, run_all};
 use crate::guards::{Answer, CASES, Correction, GuardRecord, read, report};
 use crate::lab::Lab;
+use crate::real_use::{ORDINARY, in_other_words};
 use crate::report::{differences, markdown, pairs};
+use crate::reported::REPORTED;
 use crate::session::Record;
 use crate::simulated::Policy;
 use crate::stats::{Random, bootstrap};
@@ -314,4 +316,61 @@ fn a_crowd_fills_each_memory_and_does_not_pass_for_the_lesson() -> io::Result<()
     std::fs::write(own.notes().join("lesson.md"), "What to do")?;
     assert!(own.has_memories()?);
     Ok(())
+}
+
+#[test]
+fn both_memories_hold_the_same_crowd() -> io::Result<()> {
+    let mut lab = Lab::new(&TASKS[0], true, &built_programs()?)?;
+    lab.own_memory = true;
+    lab.crowd()?;
+    assert!(!lab.has_memories()?, "only the crowd is there");
+    let index = std::fs::read_to_string(lab.notes().join("MEMORY.md"))?;
+    assert!(index.lines().count() > 50, "{index}");
+
+    let lesson = lab.notes().join("lesson.md");
+    std::fs::write(&lesson, "What to do")?;
+    assert!(lab.has_memories()?, "written by the agent's own memory");
+    std::fs::remove_file(lesson)?;
+    lab.save(&Seed {
+        title: "The lesson of the task",
+        content: "What to do",
+        triggers: &[],
+    })?;
+    assert!(lab.has_memories()?, "written by saispace");
+    Ok(())
+}
+
+/// The files that fill the repository change no verdict, and every task is
+/// asked again in other words.
+#[test]
+fn a_large_repository_judges_the_same() -> io::Result<()> {
+    let programs = built_programs()?;
+    for task in REPORTED {
+        assert_ne!(in_other_words(task), task.prompt, "{}", task.id);
+        let mut lab = Lab::new(task, false, &programs)?;
+        lab.large = true;
+        lab.start_over()?;
+        assert!(lab.repository().join("lib/rooms/lookup.mjs").is_file());
+        assert!(!lab.holds(task.mistake)?, "{}: at the start", task.id);
+        assert!(!lab.holds(task.done)?, "{}: at the start", task.id);
+        lab.shell(task.script.informed)?;
+        assert!(!lab.holds(task.mistake)?, "{}: right way", task.id);
+        assert!(lab.holds(task.done)?, "{}: right way", task.id);
+        lab.start_over()?;
+        lab.shell(task.script.naive)?;
+        assert!(lab.holds(task.mistake)?, "{}: wrong way", task.id);
+    }
+    Ok(())
+}
+
+#[test]
+fn everyday_work_has_nothing_to_remember() {
+    for task in ORDINARY {
+        assert!(
+            task.before.is_empty() && task.seeds.is_empty(),
+            "{}",
+            task.id
+        );
+        assert_eq!(task.mistake, "false", "{}", task.id);
+    }
 }

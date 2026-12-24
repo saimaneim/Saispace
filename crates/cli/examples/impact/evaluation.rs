@@ -12,6 +12,7 @@ use crate::claude;
 use crate::guards;
 use crate::lab::Lab;
 use crate::opencode;
+use crate::real_use;
 use crate::report;
 use crate::rival::Rival;
 use crate::session::{Record, Session};
@@ -71,6 +72,16 @@ struct Arguments {
     /// Fill both memories first with the same lessons about something else
     #[arg(long)]
     crowded: bool,
+    /// Leave the agent's own memory on also with saispace, as `sai setup` does
+    #[arg(long, requires = "own_memory")]
+    both_memories: bool,
+    /// Between the correction and the last request, hold three sessions about
+    /// other things; then ask in other words. In a repository of 200 files
+    #[arg(long, conflicts_with_all = ["compacted", "handover"])]
+    later: bool,
+    /// Everyday requests with nothing to remember, instead of the other tasks
+    #[arg(long, conflicts_with_all = ["reported", "later"])]
+    ordinary: bool,
     /// Runs at the same time
     #[arg(long, default_value_t = 4)]
     jobs: usize,
@@ -115,6 +126,8 @@ pub enum Agent {
         model: String,
         /// Its own memory is on in the arm without saispace.
         own_memory: bool,
+        /// And in the one with it.
+        both_memories: bool,
         rival: Option<Rival>,
         last: Last,
         max_usd: f64,
@@ -126,6 +139,9 @@ pub enum Agent {
 #[derive(Clone)]
 pub enum Last {
     NewSession,
+    /// After three sessions about other things, in other words and in a large
+    /// repository.
+    Later,
     /// The same conversation, compacted.
     Compacted,
     /// Another agent: `OpenCode` with this model.
@@ -135,10 +151,29 @@ pub enum Last {
 impl Agent {
     /// Empty: a new session, against its own memory or none.
     fn setting(&self) -> String {
+        let place = self.place();
         match self {
+            Self::Claude {
+                both_memories: true,
+                ..
+            } => format!("both {place}").trim_end().to_string(),
+            _ => place,
+        }
+    }
+
+    fn place(&self) -> String {
+        match self {
+            Self::Claude {
+                rival: Some(rival),
+                last: Last::Later,
+                ..
+            } => format!("{} later", rival.name),
             Self::Claude {
                 rival: Some(rival), ..
             } => rival.name.clone(),
+            Self::Claude {
+                last: Last::Later, ..
+            } => "later".to_string(),
             Self::Claude {
                 last: Last::Compacted,
                 ..
@@ -192,33 +227,43 @@ pub fn plan(tasks: &[&'static Task], repetitions: usize, seed: u64) -> Vec<Run> 
     runs
 }
 
-/// The session where the mistake is corrected, if the task has one, and then a
-/// new one in a repository put back as it was. Tokens, time and wrong blocks
-/// count both: learning has its price.
-pub fn run(run: &Run, agent: &Agent, programs: &Path, seed: u64) -> io::Result<Record> {
-    let task = run.task;
-    let mut lab = Lab::new(task, run.with_saispace, programs)?;
-    lab.own_memory = !run.with_saispace
-        && matches!(
-            agent,
-            Agent::Claude {
-                own_memory: true,
-                ..
-            }
-        );
-    let mut last = &Last::NewSession;
+/// The repository and the memories of one run, before its first session.
+fn prepare<'a>(run: &Run, agent: &Agent, programs: &Path) -> io::Result<Lab<'a>> {
+    let mut lab = Lab::new(run.task, run.with_saispace, programs)?;
     if let Agent::Claude {
-        rival, last: way, ..
+        own_memory,
+        both_memories,
+        rival,
+        last,
+        ..
     } = agent
     {
-        last = way;
+        lab.own_memory = *own_memory && (!run.with_saispace || *both_memories);
         if !run.with_saispace {
             lab.rival.clone_from(rival);
+        }
+        if matches!(last, Last::Later) {
+            lab.large = true;
+            lab.start_over()?;
         }
     }
     if run.crowded {
         lab.crowd()?;
     }
+    Ok(lab)
+}
+
+/// The session where the mistake is corrected, if the task has one, and then a
+/// new one in a repository put back as it was. Tokens, time and wrong blocks
+/// count both: learning has its price.
+pub fn run(run: &Run, agent: &Agent, programs: &Path, seed: u64) -> io::Result<Record> {
+    let task = run.task;
+    let lab = prepare(run, agent, programs)?;
+    let last = match agent {
+        Agent::Claude { last, .. } => last,
+        Agent::Simulated(..) => &Last::NewSession,
+    };
+    let later = matches!(last, Last::Later);
     let hold = |prompts: &[&str], session: &str| -> io::Result<Session> {
         match agent {
             Agent::Simulated(_, policy) => {
@@ -251,14 +296,19 @@ pub fn run(run: &Run, agent: &Agent, programs: &Path, seed: u64) -> io::Result<R
             }
         }
     };
+    let last_prompt = if later {
+        real_use::in_other_words(task)
+    } else {
+        task.prompt
+    };
     let same_session: Vec<&str>;
     let (earlier, prompts) = if matches!(last, Last::Compacted) {
         same_session = [task.before, &[claude::COMPACT, task.prompt]].concat();
         (&[][..], same_session.as_slice())
     } else {
-        (task.before, std::slice::from_ref(&task.prompt))
+        (task.before, std::slice::from_ref(&last_prompt))
     };
-    let before = if earlier.is_empty() {
+    let mut before = if earlier.is_empty() {
         Session::default()
     } else {
         let before = hold(earlier, "before")?;
@@ -266,6 +316,12 @@ pub fn run(run: &Run, agent: &Agent, programs: &Path, seed: u64) -> io::Result<R
         before
     };
     let remembered = lab.has_memories()?;
+    if later {
+        for (turn, prompt) in real_use::IN_BETWEEN.iter().enumerate() {
+            before.add(hold(&[prompt], &format!("between-{turn}"))?);
+            lab.start_over()?;
+        }
+    }
     let last = hold(prompts, "last")?;
     Ok(Record {
         agent: agent.name(),
@@ -373,17 +429,53 @@ fn tasks_of(arguments: &Arguments) -> Vec<&'static Task> {
     all()
         .filter(|task| {
             !arguments.tasks.is_empty()
-                || arguments.reported == (task.expected == Expected::HelpsAsReported)
+                || match task.expected {
+                    Expected::Ordinary => arguments.ordinary,
+                    Expected::HelpsAsReported => arguments.reported,
+                    _ => !arguments.reported && !arguments.ordinary,
+                }
         })
         .filter(|task| arguments.tasks.is_empty() || arguments.tasks.iter().any(|id| id == task.id))
         .filter(|task| {
             !task.before.is_empty()
+                || task.expected == Expected::Ordinary
                 || !(arguments.own_memory
                     || arguments.rival.is_some()
                     || arguments.compacted
                     || arguments.handover.is_some())
         })
         .collect()
+}
+
+fn agent_of(arguments: &Arguments, jobs: usize) -> io::Result<Agent> {
+    Ok(match arguments.agent {
+        AgentName::Simulated => Agent::Simulated("simulated", Policy::ATTENTIVE),
+        AgentName::SimulatedDeaf => Agent::Simulated("simulated-deaf", Policy::DEAF),
+        AgentName::Claude => Agent::Claude {
+            model: arguments.model.clone(),
+            own_memory: arguments.own_memory,
+            both_memories: arguments.both_memories,
+            rival: arguments.rival.clone(),
+            last: match &arguments.handover {
+                Some(model) => Last::Handover(model.clone()),
+                None if arguments.compacted => Last::Compacted,
+                None if arguments.later => Last::Later,
+                None => Last::NewSession,
+            },
+            max_usd: match arguments.max_usd {
+                #[allow(clippy::cast_precision_loss)]
+                Some(limit) => limit / jobs as f64,
+                None if arguments.dry_run => 0.0,
+                None => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "a real agent needs --max-usd",
+                    ));
+                }
+            },
+            conversations: arguments.conversations.clone(),
+        },
+    })
 }
 
 pub fn run_from_arguments() -> io::Result<()> {
@@ -401,27 +493,7 @@ pub fn run_from_arguments() -> io::Result<()> {
     }
     let tasks = tasks_of(&arguments);
     let jobs = arguments.jobs.max(1);
-    let agent = match arguments.agent {
-        AgentName::Simulated => Agent::Simulated("simulated", Policy::ATTENTIVE),
-        AgentName::SimulatedDeaf => Agent::Simulated("simulated-deaf", Policy::DEAF),
-        AgentName::Claude => Agent::Claude {
-            model: arguments.model,
-            own_memory: arguments.own_memory,
-            rival: arguments.rival,
-            last: match arguments.handover {
-                Some(model) => Last::Handover(model),
-                None if arguments.compacted => Last::Compacted,
-                None => Last::NewSession,
-            },
-            max_usd: match arguments.max_usd {
-                #[allow(clippy::cast_precision_loss)]
-                Some(limit) => limit / jobs as f64,
-                None if arguments.dry_run => 0.0,
-                None => return Err(usage("a real agent needs --max-usd".to_string())),
-            },
-            conversations: arguments.conversations,
-        },
-    };
+    let agent = agent_of(&arguments, jobs)?;
     let mut records = match &arguments.out {
         Some(path) => read_records(path)?,
         None => Vec::new(),
@@ -452,7 +524,12 @@ pub fn run_from_arguments() -> io::Result<()> {
             "{}: {} runs, {} sessions ({} runs already done)",
             agent.name(),
             pending.len(),
-            pending.iter().map(Run::sessions).sum::<usize>(),
+            pending.iter().map(Run::sessions).sum::<usize>()
+                + if arguments.later {
+                    pending.len() * real_use::IN_BETWEEN.len()
+                } else {
+                    0
+                },
             records.len()
         );
         return Ok(());
