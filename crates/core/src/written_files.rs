@@ -152,8 +152,28 @@ pub fn on_disk(path: PathBuf) -> Vec<PathBuf> {
     found
 }
 
+/// The words of every step of `command`, in order. What it only quotes or
+/// writes through a heredoc is no step.
+pub(crate) fn steps(command: &str) -> Vec<Vec<String>> {
+    let mut found = Vec::new();
+    let mut step = Vec::new();
+    let mut tokens = tokens(command).into_iter().peekable();
+    while let Some(token) = tokens.next() {
+        match token {
+            Token::Word(word) => step.push(word),
+            Token::Into | Token::Aside => {
+                tokens.next_if(|next| matches!(next, Token::Word(_)));
+            }
+            Token::End | Token::Open | Token::Close => found.push(std::mem::take(&mut step)),
+        }
+    }
+    found.push(step);
+    found.retain(|step| !step.is_empty());
+    found
+}
+
 /// The program of a step, without its folder, and its arguments.
-fn program_of(words: &[String]) -> Option<(&str, Vec<&str>)> {
+pub(crate) fn program_of(words: &[String]) -> Option<(&str, Vec<&str>)> {
     let mut words = words.iter().map(String::as_str).peekable();
     loop {
         let word = words.next()?;

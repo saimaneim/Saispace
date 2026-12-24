@@ -16,6 +16,7 @@ use crate::edits::{changed_files, is_edit, is_read, new_findings, read_files, ru
 use crate::nudge::{
     ASKED_DIR, Dialect, HookPayload, append_kpi_event, now_rfc3339, session_marker_path_in,
 };
+use crate::verify_gate::{LEDGER_DIR, VERIFY_SHOWN_DIR};
 use saispace_core::db::memory_triggers::{GuardHits, GuardedCall};
 use saispace_core::models::Memory;
 use saispace_core::recall::{
@@ -195,7 +196,7 @@ fn shown_ids(path: &PathBuf) -> Vec<Uuid> {
         .collect()
 }
 
-fn append_marker_lines(
+pub(crate) fn append_marker_lines(
     path: &Path,
     lines: impl IntoIterator<Item = String>,
 ) -> std::io::Result<()> {
@@ -263,14 +264,20 @@ fn log_lesson_event(
 /// Lets a session see its lessons again, and its guards stop commands again: a
 /// compaction dropped both from the agent's context.
 pub(crate) fn forget_shown(session: &str) {
-    for dir in [RECALLED_DIR, GUARDED_DIR, ASKED_DIR] {
+    for dir in [
+        RECALLED_DIR,
+        GUARDED_DIR,
+        ASKED_DIR,
+        LEDGER_DIR,
+        VERIFY_SHOWN_DIR,
+    ] {
         if let Some(path) = session_marker_path_in(dir, session) {
             let _ = fs::remove_file(path);
         }
     }
 }
 
-fn prune_old_markers(dir: &Path) {
+pub(crate) fn prune_old_markers(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -639,6 +646,7 @@ async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Guarded) -> 
 }
 
 pub async fn run(payload: HookPayload) {
+    crate::verify_gate::record(&payload);
     let opened = &Opened::new();
     if !recall(&payload, opened).await
         && !broken_checks(&payload, opened).await
@@ -648,8 +656,21 @@ pub async fn run(payload: HookPayload) {
     }
 }
 
+/// What the call printed: the head and the tail of a long output.
+pub(crate) fn output_text(payload: &HookPayload) -> String {
+    let mut text = String::new();
+    for value in [&payload.tool_response, &payload.tool_output]
+        .into_iter()
+        .flatten()
+    {
+        collect_strings(value, &mut text);
+    }
+    text.push_str(payload.result.as_deref().unwrap_or_default());
+    edges(&text)
+}
+
 /// The message of a failed call, line by line as the tool wrote it.
-fn error_text(payload: &HookPayload) -> String {
+pub(crate) fn error_text(payload: &HookPayload) -> String {
     let mut text = String::new();
     if let Some(error) = &payload.error {
         collect_strings(error, &mut text);

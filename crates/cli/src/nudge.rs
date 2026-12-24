@@ -86,6 +86,9 @@ pub struct HookPayload {
     /// Cursor's failure message for `postToolUseFailure`.
     #[serde(default)]
     pub error_message: Option<String>,
+    /// Set by Claude Code when the user stopped the call.
+    #[serde(default)]
+    is_interrupt: Option<bool>,
     /// Antigravity's tool call (`name`, `args`) in `PostToolUse`.
     #[serde(default, rename = "toolCall")]
     tool_call: Option<serde_json::Value>,
@@ -245,10 +248,14 @@ impl HookPayload {
     }
 
     /// Whether a previous stop hook already continued this turn.
-    fn followed_up(&self) -> bool {
+    pub(crate) fn followed_up(&self) -> bool {
         self.stop_hook_active
             .or(self.continuation_active)
             .unwrap_or(self.loop_count.is_some_and(|count| count > 0))
+    }
+
+    pub(crate) fn is_interrupted(&self) -> bool {
+        self.is_interrupt.unwrap_or(false)
     }
 
     /// Whether the payload comes from Cursor, whose hooks answer a different schema.
@@ -533,67 +540,69 @@ fn handle_user_prompt(payload: &HookPayload) {
 /// Sessions that already read the whole question about a correction.
 pub(crate) const ASKED_DIR: &str = "asked";
 
+/// The verification gate needs no transcript, the reminder to save lessons
+/// does. What both have to say goes in one answer.
 fn handle_stop(payload: &HookPayload) {
-    let Some(session_id) = payload.session() else {
+    let Some(session) = payload.session() else {
         return;
     };
-    let Some(marker_path) = session_marker_path(Some(session_id)) else {
-        return;
-    };
-    let Some(transcript_path) = payload.transcript() else {
-        return;
-    };
-    let Some(jsonl) = read_tail(Path::new(transcript_path), TRANSCRIPT_TAIL_BYTES) else {
-        return;
-    };
+    let reasons: Vec<String> = [
+        crate::verify_gate::unverified(payload, session),
+        unsaved_lessons(payload, session),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !reasons.is_empty() {
+        let answer = continuation(payload.dialect(), &reasons.join("\n\n"));
+        crate::out!("{answer}");
+    }
+}
+
+/// The answer that keeps the agent working, with `reason` for it.
+fn continuation(dialect: Dialect, reason: &str) -> serde_json::Value {
+    match dialect {
+        Dialect::Claude | Dialect::Copilot => {
+            serde_json::json!({ "decision": "block", "reason": reason })
+        }
+        // Cursor continues with the reason as the next user message.
+        Dialect::Cursor => serde_json::json!({ "followup_message": reason }),
+        // Gemini rejects the response and retries with the reason.
+        Dialect::Gemini => serde_json::json!({ "decision": "deny", "reason": reason }),
+        Dialect::Antigravity => serde_json::json!({ "decision": "continue", "reason": reason }),
+    }
+}
+
+/// The reminder to save what the session learned, once per session.
+fn unsaved_lessons(payload: &HookPayload, session: &str) -> Option<String> {
+    let marker = session_marker_path(Some(session))?;
+    let jsonl = read_tail(Path::new(payload.transcript()?), TRANSCRIPT_TAIL_BYTES)?;
     let signals = analyze_transcript(&jsonl);
     let errors = repeated_errors(&jsonl);
-    let unsaved_repeats = &errors.unsaved[..];
-    let can_block = !payload.followed_up() && !marker_path.exists();
     let needs_block = (!signals.saved_after_last_correction
         && (signals.corrections > 0 || signals.failed_tools >= 3))
-        || !unsaved_repeats.is_empty();
-
-    let mut blocked = false;
-    if can_block
+        || !errors.unsaved.is_empty();
+    let blocked = !payload.followed_up()
         && needs_block
-        && marker_path
+        && marker
             .parent()
             .is_none_or(|parent| fs::create_dir_all(parent).is_ok())
         && fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&marker_path)
-            .is_ok()
-    {
-        let reason = stop_reason(unsaved_repeats);
-        let output = match payload.dialect() {
-            Dialect::Claude | Dialect::Copilot => {
-                serde_json::json!({ "decision": "block", "reason": reason })
-            }
-            // Cursor continues with the reason as the next user message.
-            Dialect::Cursor => serde_json::json!({ "followup_message": reason }),
-            // Gemini rejects the response and retries with the reason.
-            Dialect::Gemini => serde_json::json!({ "decision": "deny", "reason": reason }),
-            Dialect::Antigravity => serde_json::json!({ "decision": "continue", "reason": reason }),
-        };
-        if let Ok(line) = serde_json::to_string(&output) {
-            crate::out!("{line}");
-            blocked = true;
-        }
-    }
-
-    let event = serde_json::json!({
+            .open(&marker)
+            .is_ok();
+    append_kpi_event(&serde_json::json!({
         "ts": now_rfc3339(),
         "event": "stop",
-        "session_id": session_id,
+        "session_id": session,
         "corrections": signals.corrections,
         "failed_tools": signals.failed_tools,
         "saved": signals.saved_after_last_correction,
         "repeated_errors": errors.repeated.len(),
         "blocked": blocked,
-    });
-    append_kpi_event(&event);
+    }));
+    blocked.then(|| stop_reason(&errors.unsaved))
 }
 
 /// The Stop reminder, naming errors that repeated so the agent can save their

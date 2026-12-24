@@ -15,6 +15,7 @@ error trigger.
 | A call leaves something that `.agents/checks` or a lesson's `forbid:` rules out | Tells the agent the line and the fix right after the change, once per session. It reads the whole file and leaves out what the last commit already had, and says nothing when git cannot tell. |
 | Tool call matches a trigger | Injects the matching lesson before the retry (once per session, and again after a compaction). A call that succeeded is matched on its stderr only, so reading code or docs that quote an error recalls nothing. |
 | A failed command works done another way | Asks the agent whether a new session would hit the same error, and if so to save a `bugfix` with the way out as its title. It takes a short error message, no lesson that already covers it, and the same program on the same thing with something new in the command, within ten minutes. At most two questions per session. It needs an agent that reports failed and successful commands apart: Claude Code (checked), Qwen Code, Cursor, Antigravity and OpenCode. |
+| The agent ends its turn with work that no check has seen | Keeps it working, once, with the files, commands and lines: see [Before the agent stops](#before-the-agent-stops). |
 | Session ends | Nudges to persist lessons when corrections or repeated errors went unsaved. |
 
 `sai setup` installs these hooks, next to the MCP server, in every agent it
@@ -53,6 +54,45 @@ appended to a failed tool's result through `overwriteResult`, and the `Stop`
 nudge. Hermes gets the same through its plugin hooks: `pre_llm_call` injects
 the index on the first turn and the nudge on every user message,
 `pre_tool_call` holds the guard, and `transform_tool_result` appends the lesson to a failed tool call.
+
+## Before the agent stops
+
+The tool hooks write down which code files the session edited and which tests,
+builds, type checks and linters it ran. When the agent stops, saispace holds it
+back for one of these reasons, and names the file, the command or the line:
+
+- **Edited after the last check.** `cargo test` ran, then code changed, and
+  nothing ran again. Notes, licences and data do not count, and neither do files
+  that git ignores, that are outside a repository or that are gone.
+- **The last check failed** and none has passed since, in a session that edited
+  code.
+- **A shortcut that `HEAD` had not**, in a file that the session edited: a test
+  turned off, a warning silenced (`#[allow(…)]`, `@ts-ignore`, `# noqa`…), fewer
+  assertions in a test file, or an error caught and dropped. At most five. Code
+  that moves between files is not new, a string that mentions one is not one, and
+  an empty `catch` with a comment inside says why.
+
+It never asks for tests in a session that ran no check: which ones a project has
+is not guessed. Each thing is said once. An agent that explains it and stops
+again goes through, and it only comes back when code changes. No model and no
+database take part.
+
+What it cannot see:
+
+- A pipe hides how a command ended. For `cargo test | tail` it reads the result
+  lines of the usual programs in the output; when the pipe leaves them out, the
+  check counts as passed. When a longer command fails for another step (`cargo
+  test && git push`), what is known about its checks is dropped.
+- Code that a script, a formatter or `git checkout` changes, and files that are
+  deleted.
+- What is already committed when the agent stops, for the shortcuts. They are
+  read in Rust, Python, TypeScript, JavaScript and Go.
+- Who wrote the line: one that you left uncommitted in a file that the agent
+  edited counts too.
+
+It works in the agents with a `Stop` hook, also without a transcript. OpenCode
+and Hermes have none here, and the failed check needs an agent that reports
+failed commands apart. A compaction starts the record again.
 
 ## Lessons that do not hold
 
