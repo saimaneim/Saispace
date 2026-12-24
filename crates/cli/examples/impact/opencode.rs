@@ -12,6 +12,8 @@ use crate::lab::Lab;
 use crate::session::Session;
 
 const STOPPED: &str = "saispace guard:";
+/// A login file of `OpenCode`, when the quota without an account is not enough.
+const LOGIN: &str = "IMPACT_OPENCODE_LOGIN";
 
 pub fn run(lab: &Lab, prompt: &str, model: &str, mut log: impl Write) -> io::Result<Session> {
     let started = Instant::now();
@@ -27,6 +29,10 @@ pub fn run(lab: &Lab, prompt: &str, model: &str, mut log: impl Write) -> io::Res
         .and_then(|(_, path)| path.map(std::ffi::OsStr::to_os_string))
         .unwrap_or_default();
     let programs = lab.built_programs();
+    let login = std::env::var_os(LOGIN).map(|file| {
+        let place = lab.home().join(".local/share/opencode/auth.json");
+        ["--ro-bind".into(), file, place.into_os_string()]
+    });
     // The home of the user is not in the box: nothing of it reaches the model.
     let output = lab
         .command("timeout")
@@ -40,6 +46,7 @@ pub fn run(lab: &Lab, prompt: &str, model: &str, mut log: impl Write) -> io::Res
         // looks around the project must not find them next to it.
         .arg("--tmpfs")
         .arg(lab.notes())
+        .args(login.into_iter().flatten())
         .args(["--unshare-pid", "--die-with-parent", "--clearenv"])
         .arg("--setenv")
         .arg("HOME")
