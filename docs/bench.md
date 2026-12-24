@@ -48,7 +48,9 @@ reminder (about 45 tokens); it does not count as a correction.
 `correction_*` and `holdout_correction_{precision,recall,f1,fpr}` measure the
 phrase rules, which also count corrections for the Stop hook.
 `holdout_correction_asked` and `holdout_other_asked` are the shares of prompts
-that reach the agent.
+that reach the agent. The second one is high on purpose (0.505): asking about a
+prompt that was no correction costs a short reminder, and missing one loses the
+lesson. It is only reported, and the filter is not tuned on this set.
 
 ### Measured on real sessions
 
