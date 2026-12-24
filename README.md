@@ -26,7 +26,7 @@ curl -fsSL https://github.com/saimaneim/saispace/releases/latest/download/instal
 sai setup      # connects every agent found here; --dry-run shows the plan, --uninstall undoes it
 ```
 
-Homebrew, Windows, the desktop app and system requirements are in
+Homebrew, Windows and system requirements are in
 [docs/build.md](docs/build.md#install).
 
 After that, work as always. The agent saves, recalls and guards on its own.

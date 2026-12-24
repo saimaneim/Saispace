@@ -1,7 +1,7 @@
 id = "mcp-client-paths-single-source"
 description = "Each agent's MCP config path lives only in core/src/mcp_clients.rs"
 severity = "error"
-files = ["crates/*/src/**/*.rs", "apps/desktop/src-tauri/src/**/*.rs"]
+files = ["crates/*/src/**/*.rs"]
 exclude = ["crates/core/src/mcp_clients.rs"]
 fix = "Use McpClient::config_path / install_dir"
 

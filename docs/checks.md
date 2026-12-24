@@ -51,15 +51,8 @@ Every rule in `.agents/checks`, kept in step by `.agents/links/checks-docs.toml`
 
 - `anchor-bounded-reads`
 - `anchor-checkout-key`
-- `component-size`
-- `desktop-launcher-never-removed`
 - `mcp-client-paths-single-source`
 - `mcp-no-stdout`
 - `rust-no-dbg`
 - `rust-no-print-in-libs`
 - `rust-no-unwrap`
-- `ui-design-guide`
-- `ui-no-any`
-- `ui-no-console`
-- `ui-no-raw-colors`
-- `ui-pre-wraps`

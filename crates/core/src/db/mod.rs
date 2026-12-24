@@ -35,7 +35,6 @@ pub mod memory_usage;
 pub mod migrations;
 pub mod obsidian;
 pub mod project;
-pub mod project_layout;
 pub mod search;
 mod shared_file;
 pub mod symbol_anchors;

@@ -1,8 +1,0 @@
-id = "ui-no-any"
-description = "No any in TypeScript: type API data in lib/types.ts"
-severity = "error"
-files = ["apps/desktop/src/**/*.{ts,tsx}"]
-
-[check]
-kind = "forbid"
-pattern = '[:=<,|(]\s*any\b|\b(as|extends) any\b'

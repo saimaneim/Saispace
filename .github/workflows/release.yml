@@ -69,8 +69,7 @@ jobs:
       matrix:
         include:
           # The CLI and MCP for linux-x64 are built in an Ubuntu 20.04
-          # container (glibc 2.31, see scripts/build-linux-glibc.sh); the
-          # desktop app below keeps this runner's newer glibc.
+          # container (glibc 2.31, see scripts/build-linux-glibc.sh).
           - name: linux-x64
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
@@ -88,13 +87,6 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
       - uses: oven-sh/setup-bun@v2
-      - name: Linux system deps (Tauri)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
-            libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev pkg-config
       - name: Version
         shell: bash
         run: echo "SAI_RELEASE_VERSION=${TAG#v}" >> "$GITHUB_ENV"
@@ -110,30 +102,19 @@ jobs:
       - name: Smoke test
         shell: bash
         run: bun scripts/smoke.ts ${{ matrix.bin }}
-      - name: Build desktop app
-        working-directory: apps/desktop
-        run: |
-          bun install --frozen-lockfile
-          bunx tauri build --no-bundle --target ${{ matrix.target }}
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
-          # tar resolves each -C relative to the previous one, so both must be
-          # absolute to pack files from two different directories.
-          out="$(cd "${{ matrix.bin }}" && pwd)"
-          desktop="$(cd "target/${{ matrix.target }}/release" && pwd)"
-          cp "$desktop/saispace-desktop" "$desktop/saispace"
           archive="saispace-$TAG-${{ matrix.name }}.tar.gz"
-          tar -czf "$archive" -C "$out" sai saispace-mcp -C "$desktop" saispace
+          tar -czf "$archive" -C "${{ matrix.bin }}" sai saispace-mcp
           echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
       - name: Package (windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $out = "target/${{ matrix.target }}/release"
-          Copy-Item "$out/saispace-desktop.exe" "$out/saispace.exe"
           $archive = "saispace-$env:TAG-${{ matrix.name }}.zip"
-          Compress-Archive -Path "$out/sai.exe","$out/saispace-mcp.exe","$out/saispace.exe" -DestinationPath $archive
+          Compress-Archive -Path "$out/sai.exe","$out/saispace-mcp.exe" -DestinationPath $archive
           "ARCHIVE=$archive" | Out-File -FilePath $env:GITHUB_ENV -Append
       - uses: actions/upload-artifact@v7
         with:
@@ -165,11 +146,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Version
         run: echo "SAI_RELEASE_VERSION=${TAG#v}" >> "$GITHUB_ENV"
-      - name: Build, sign and package both arches
+      - name: Build and package both arches
         shell: bash
         run: |
           set -euo pipefail
-          (cd apps/desktop && bun install --frozen-lockfile)
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
             case "$target" in
               aarch64-*) name=macos-arm64 ;;
@@ -179,19 +159,8 @@ jobs:
             bin="target/$target/release"
             # x86_64 is cross-compiled here and runs under Rosetta.
             bun scripts/smoke.ts "$bin"
-            # The config disables bundling for local builds; `--bundles app`
-            # turns it back on for this step only.
-            (cd apps/desktop && bunx tauri build --target "$target" --bundles app \
-              --config '{"bundle":{"active":true,"targets":["app"]}}')
-            app="target/$target/release/bundle/macos/saispace.app"
-            test -d "$app"
-            # Notarization needs the paid Apple Developer Program; an ad-hoc
-            # signature still keeps the bundle internally consistent.
-            codesign --force --deep --sign - "$app"
-            codesign --verify --deep --strict --verbose=2 "$app"
             archive="saispace-$TAG-$name.tar.gz"
-            tar -czf "$archive" -C "$(cd "$bin" && pwd)" sai saispace-mcp \
-              -C "$(cd "$(dirname "$app")" && pwd)" saispace.app
+            tar -czf "$archive" -C "$bin" sai saispace-mcp
           done
       - uses: actions/upload-artifact@v7
         with:
@@ -217,17 +186,11 @@ jobs:
         env:
           TAG: ${{ needs.version.outputs.tag }}
         run: bash scripts/homebrew-formula.sh "$TAG" dist > dist/saispace.rb
-      - name: Homebrew cask
-        env:
-          TAG: ${{ needs.version.outputs.tag }}
-        run: bash scripts/homebrew-cask.sh "$TAG" dist > dist/saispace-app.rb
       - uses: actions/upload-artifact@v7
         with:
-          # The `formula` job copies exactly these files, not the release assets.
+          # The `formula` job copies exactly this file, not the release assets.
           name: homebrew-formula
-          path: |
-            dist/saispace.rb
-            dist/saispace-app.rb
+          path: dist/saispace.rb
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS
       - uses: softprops/action-gh-release@v2
@@ -252,10 +215,9 @@ jobs:
           gh release edit "$TAG" --latest="$latest"
 
   formula:
-    # Keeps Formula/saispace.rb and Casks/saispace-app.rb on main in step with
-    # the newest release, so `brew install saimaneim/saispace/saispace` (CLI)
-    # and `brew install --cask saimaneim/saispace/saispace-app` (app) install
-    # it. It copies the files `publish` generated in this same run.
+    # Keeps Formula/saispace.rb on main in step with the newest release, so
+    # `brew install saimaneim/saispace/saispace` installs it. It copies the file
+    # `publish` generated in this same run.
     needs: [version, publish]
     runs-on: ubuntu-24.04-arm
     permissions:
@@ -268,7 +230,7 @@ jobs:
         with:
           name: homebrew-formula
           path: formula
-      - name: Update the formula and cask
+      - name: Update the formula
         env:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
@@ -277,18 +239,14 @@ jobs:
             echo "Formula stays: $TAG is not the newest release ($newest)"
             exit 0
           fi
-          mkdir -p Formula Casks
           cp formula/saispace.rb Formula/saispace.rb
-          cp formula/saispace-app.rb Casks/saispace-app.rb
-          # `git status` also sees the cask on the first release, when it is
-          # still untracked (a plain `git diff` would not).
-          if [ -z "$(git status --porcelain -- Formula/saispace.rb Casks/saispace-app.rb)" ]; then
-            echo "Formula and cask already at $TAG"
+          if git diff --quiet -- Formula/saispace.rb; then
+            echo "Formula already at $TAG"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/saispace.rb Casks/saispace-app.rb
+          git add Formula/saispace.rb
           git commit -m "chore(homebrew): saispace $TAG"
           # Another merge may have moved main: rebase and retry, then fail loudly
           # (re-run the job, or dispatch the release again, to reconcile).

@@ -1,5 +1,5 @@
-//! `sai upgrade`: installs the latest GitHub release (`sai`, `saispace-mcp` and
-//! the desktop app) next to the running `sai`, through the same checksummed
+//! `sai upgrade`: installs the latest GitHub release (`sai` and
+//! `saispace-mcp`) next to the running `sai`, through the same checksummed
 //! `install.sh` as a first install. Uses `curl`, so no HTTP stack is linked.
 
 use crate::{CliError, CliResult};
@@ -14,8 +14,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 const REPO: &str = "saimaneim/saispace";
-const RELEASE_BINARIES: [&str; 4] = ["sai", "saispace-mcp", "saispace", "saispace-desktop"];
-const APP_BUNDLE: &str = "saispace.app";
+const RELEASE_BINARIES: [&str; 2] = ["sai", "saispace-mcp"];
 
 #[derive(Args)]
 pub struct UpgradeArgs {
@@ -218,54 +217,17 @@ fn is_ahead(tag: &str, version: &str) -> bool {
     }
 }
 
-fn installed_binaries(bin_dir: &Path) -> Vec<&'static str> {
-    RELEASE_BINARIES
-        .into_iter()
-        .filter(|name| {
-            let exe = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-            bin_dir.join(exe).is_file()
-        })
-        .collect()
+fn has_mcp_server(bin_dir: &Path) -> bool {
+    bin_dir
+        .join(format!("saispace-mcp{}", std::env::consts::EXE_SUFFIX))
+        .is_file()
 }
 
-/// Parts of a release that `install.sh` puts on this machine and that are gone:
-/// the MCP server next to `sai` and, on macOS, the app bundle in any of
-/// `app_dirs`. An empty `app_dirs` means the platform ships no bundle.
-fn missing_components(bin_dir: &Path, app_dirs: &[PathBuf]) -> Vec<&'static str> {
-    let mut missing = Vec::new();
-    let mcp = format!("saispace-mcp{}", std::env::consts::EXE_SUFFIX);
-    if !bin_dir.join(mcp).is_file() {
-        missing.push("saispace-mcp");
-    }
-    if !app_dirs.is_empty() && !app_dirs.iter().any(|dir| dir.join(APP_BUNDLE).is_dir()) {
-        missing.push(APP_BUNDLE);
-    }
-    missing
-}
-
-/// Where a macOS install may have put the app: `SAISPACE_APP_DIR`, the
-/// `install.sh` default `~/Applications`, and `/Applications` (Homebrew cask).
-fn macos_app_dirs() -> Vec<PathBuf> {
-    if !cfg!(target_os = "macos") {
-        return Vec::new();
-    }
-    let mut dirs = vec![PathBuf::from("/Applications")];
-    if let Some(home) = saispace_core::home_dir() {
-        dirs.push(home.join("Applications"));
-    }
-    if let Some(custom) = std::env::var_os("SAISPACE_APP_DIR") {
-        dirs.push(PathBuf::from(custom));
-    }
-    dirs
-}
-
-fn format_upgrade_summary(from: &str, to: &str, bin_dir: &Path, binaries: &[&str]) -> String {
+fn format_upgrade_summary(from: &str, to: &str, bin_dir: &Path) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "Upgraded saispace: {from} -> {to}");
     let _ = writeln!(out, "Location: {}", bin_dir.display());
-    if !binaries.is_empty() {
-        let _ = writeln!(out, "Binaries: {}", binaries.join(", "));
-    }
+    let _ = writeln!(out, "Binaries: {}", RELEASE_BINARIES.join(", "));
     let _ = write!(
         out,
         "Next: run `sai doctor` to verify the database, index and agent connections."
@@ -306,42 +268,32 @@ pub fn run(args: &UpgradeArgs) -> CliResult<ExitCode> {
     if !install_release(&tag, &bin_dir, &format!("Upgrading {current} -> {tag}"))? {
         return Ok(ExitCode::FAILURE);
     }
-    let binaries = installed_binaries(&bin_dir);
-    crate::out!(
-        "{}",
-        format_upgrade_summary(&current, &tag, &bin_dir, &binaries)
-    );
+    crate::out!("{}", format_upgrade_summary(&current, &tag, &bin_dir));
     Ok(ExitCode::SUCCESS)
 }
 
-/// The CLI is current: reinstall the same release only if a component is gone.
+/// The CLI is current: reinstall the same release only if the MCP server is gone.
 fn repair(tag: &str, bin_dir: &Path, check_only: bool) -> CliResult<ExitCode> {
-    let missing = missing_components(bin_dir, &macos_app_dirs());
-    if missing.is_empty() {
+    if has_mcp_server(bin_dir) {
         crate::out!(
             "Already on the latest release ({tag}; installed: {}).",
             crate::VERSION
         );
         return Ok(ExitCode::SUCCESS);
     }
-    let names = missing.join(", ");
     if check_only {
-        crate::out!("On the latest release ({tag}), but missing: {names}.");
+        crate::out!("On the latest release ({tag}), but missing: saispace-mcp.");
         crate::out!("Run `sai upgrade` to reinstall it.");
         return Ok(ExitCode::SUCCESS);
     }
-    if !install_release(tag, bin_dir, &format!("Reinstalling {names} from {tag}"))? {
+    if !install_release(
+        tag,
+        bin_dir,
+        &format!("Reinstalling saispace-mcp from {tag}"),
+    )? {
         return Ok(ExitCode::FAILURE);
     }
-    let still_missing = missing_components(bin_dir, &macos_app_dirs());
-    if !still_missing.is_empty() {
-        eprintln!(
-            "{tag} does not ship {} for this system.",
-            still_missing.join(", ")
-        );
-        return Ok(ExitCode::FAILURE);
-    }
-    crate::out!("Repaired saispace {tag}: reinstalled {names}.");
+    crate::out!("Repaired saispace {tag}: reinstalled saispace-mcp.");
     Ok(ExitCode::SUCCESS)
 }
 
@@ -380,10 +332,11 @@ fn install_release(tag: &str, bin_dir: &Path, label: &str) -> CliResult<bool> {
 #[cfg(test)]
 mod tests {
     use super::{
-        APP_BUNDLE, format_upgrade_summary, format_version_tag, installed_binaries, is_ahead,
-        is_current, missing_components, release_url_tag,
+        format_upgrade_summary, format_version_tag, has_mcp_server, is_ahead, is_current,
+        release_url_tag,
     };
     use std::fs;
+    use std::path::Path;
 
     #[test]
     fn reads_the_tag_from_the_release_redirect() {
@@ -425,46 +378,20 @@ mod tests {
     }
 
     #[test]
-    fn summary_lists_versions_directory_and_installed_binaries() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        for bin in ["sai", "saispace-mcp"] {
-            let name = format!("{bin}{}", std::env::consts::EXE_SUFFIX);
-            fs::write(dir.path().join(name), "").expect("bin");
-        }
-        let bins = installed_binaries(dir.path());
-        assert_eq!(bins, vec!["sai", "saispace-mcp"]);
-        let msg = format_upgrade_summary("v0.1.5", "v0.1.6", dir.path(), &bins);
+    fn summary_lists_versions_directory_and_binaries() {
+        let msg = format_upgrade_summary("v0.1.5", "v0.1.6", Path::new("/opt/bin"));
         assert!(msg.contains("Upgraded saispace: v0.1.5 -> v0.1.6"), "{msg}");
+        assert!(msg.contains("Location: /opt/bin"), "{msg}");
         assert!(msg.contains("Binaries: sai, saispace-mcp"), "{msg}");
         assert!(msg.contains("sai doctor"), "{msg}");
     }
 
     #[test]
-    fn finds_missing_mcp_server_and_app_bundle() {
+    fn notices_a_missing_mcp_server() {
         let bin = tempfile::tempdir().expect("bin");
-        let apps = tempfile::tempdir().expect("apps");
-        let app_dirs = vec![apps.path().to_path_buf()];
-        assert_eq!(
-            missing_components(bin.path(), &app_dirs),
-            vec!["saispace-mcp", APP_BUNDLE]
-        );
-
+        assert!(!has_mcp_server(bin.path()));
         let mcp = format!("saispace-mcp{}", std::env::consts::EXE_SUFFIX);
         fs::write(bin.path().join(mcp), "").expect("mcp");
-        assert_eq!(missing_components(bin.path(), &app_dirs), vec![APP_BUNDLE]);
-
-        fs::create_dir(apps.path().join(APP_BUNDLE)).expect("app");
-        assert_eq!(
-            missing_components(bin.path(), &app_dirs),
-            Vec::<&str>::new()
-        );
-    }
-
-    #[test]
-    fn no_app_dirs_means_no_bundle_to_miss() {
-        let bin = tempfile::tempdir().expect("bin");
-        let mcp = format!("saispace-mcp{}", std::env::consts::EXE_SUFFIX);
-        fs::write(bin.path().join(mcp), "").expect("mcp");
-        assert_eq!(missing_components(bin.path(), &[]), Vec::<&str>::new());
+        assert!(has_mcp_server(bin.path()));
     }
 }

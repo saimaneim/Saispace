@@ -1,5 +1,5 @@
 class Saispace < Formula
-  desc "Local-first memory, plan and project context shared by coding agents"
+  desc "Memory that keeps coding agents from making the same mistake twice"
   homepage "https://github.com/saimaneim/saispace"
   version "0.6.1"
   license "MIT"

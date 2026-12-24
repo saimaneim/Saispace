@@ -7,7 +7,6 @@ pub mod doctor;
 pub mod error;
 pub mod git_history;
 pub mod glossary;
-pub mod inventory;
 pub mod learning;
 pub mod mcp_clients;
 pub mod memory_render;

@@ -3,25 +3,26 @@
 ## Install
 
 ```sh
-# Linux and macOS: the CLI and the MCP server, plus the app on macOS
+# Linux and macOS: the CLI and the MCP server
 curl -fsSL https://github.com/saimaneim/saispace/releases/latest/download/install.sh | sh
 
-# Homebrew: the formula brings the CLI and MCP, the cask the macOS app
+# Homebrew
 brew tap saimaneim/saispace https://github.com/saimaneim/saispace
 brew install saimaneim/saispace/saispace
-brew install --cask saimaneim/saispace/saispace-app
 ```
 
 On Windows (x64), download the archive from the
-[latest release](https://github.com/saimaneim/saispace/releases/latest). It also
-has the desktop app for Linux. What each system needs is in
-[Platform support](#platform-support).
+[latest release](https://github.com/saimaneim/saispace/releases/latest).
+What each system needs is in [Platform support](#platform-support).
+
+Up to 0.6.1 a release also had a desktop app. Later ones do not: `sai upgrade`
+leaves an installed app where it is, and `sai tui` shows the same memories in
+the terminal.
 
 ## Requirements
 
 - Rust stable (edition 2024)
-- [Bun](https://bun.sh) 1.4.5+ for `apps/desktop` and `integrations/opencode`
-- Tauri 2 system dependencies to build the desktop app
+- [Bun](https://bun.sh) 1.4.5+ for `integrations/opencode`
 - Docker for the old-glibc Linux build (`scripts/build-linux-glibc.sh`)
 
 ## Platform support
@@ -29,14 +30,11 @@ has the desktop app for Linux. What each system needs is in
 | Artifact | Runtime requirement |
 |---|---|
 | `sai`, `saispace-mcp` for linux-x64 | glibc 2.31+ (Debian 11, Ubuntu 20.04 and newer) |
-| `saispace` desktop app for linux-x64 | glibc 2.35+ and `libwebkit2gtk-4.1` (Ubuntu 22.04+, Debian 12+) |
-| `saispace.app` for macos-arm64 / macos-x64 | Ad-hoc signed; see [macOS app](#macos-app) |
+| `sai`, `saispace-mcp` for macos-arm64 / macos-x64 | macOS |
 | `sai`, `saispace-mcp` for windows-x64 | Windows 10+ x64 |
 
 The Linux CLI and MCP are built on `ubuntu:20.04` (glibc 2.31) on purpose, so
-older distributions keep working. The desktop app cannot: Tauri 2 needs
-webkit2gtk-4.1 and a newer glibc, so it is built on `ubuntu-22.04` (glibc 2.35)
-and Debian 11 / Ubuntu 20.04 users get the CLI only.
+older distributions keep working.
 
 ## Workspace
 
@@ -46,7 +44,6 @@ crates/cli      `sai` binary
 crates/mcp      `saispace-mcp` binary (rmcp, stdio transport)
 crates/rules    Rule engine for `.agents/checks` (`sai check`)
 crates/tui      Terminal viewer (`sai tui`)
-apps/desktop    Tauri 2 desktop app (React + Vite frontend, Rust backend)
 integrations/   Agent integrations (OpenCode and Hermes plugins, Codex/Cursor docs)
 ```
 
@@ -57,14 +54,6 @@ cargo build --release -p saispace-cli -p saispace-mcp
 
 cargo install --path crates/cli   # installs `sai`
 cargo install --path crates/mcp   # installs `saispace-mcp`
-```
-
-Desktop app:
-
-```sh
-cd apps/desktop
-bun install
-bunx tauri dev      # or: bunx tauri build
 ```
 
 ## Old-glibc Linux binaries
@@ -89,12 +78,7 @@ release.
 ## Tests
 
 ```sh
-cargo test --workspace
-
-cd apps/desktop
-bun run check   # typecheck (bun check --no-script)
-bun run lint    # bun lint + bun fmt --check
-bun test        # frontend end-to-end tests
+cargo test
 ```
 
 ## Releases
@@ -103,10 +87,9 @@ Releases are cut by [release-please](https://github.com/googleapis/release-pleas
 merges to `main` feed an open release PR whose version and changelog come from
 the Conventional Commits. Merging that PR tags `vX.Y.Z` and publishes:
 
-- linux-x64: `sai`, `saispace-mcp` (glibc 2.31) and the `saispace` desktop binary
-- macos-arm64, macos-x64: `sai`, `saispace-mcp` and the ad-hoc signed `saispace.app`
-- windows-x64: `sai`, `saispace-mcp` and `saispace.exe`
-- `SHA256SUMS`, `install.sh`, `saispace.rb` and `saispace-app.rb`
+- `sai` and `saispace-mcp` for linux-x64 (glibc 2.31), macos-arm64, macos-x64
+  and windows-x64
+- `SHA256SUMS`, `install.sh` and `saispace.rb`
 
 macOS builds both arches in a single job. GitHub's hosted macOS pool is
 capacity constrained and cancels a queued job after fifteen minutes when it
@@ -121,42 +104,12 @@ The new release is not marked as the latest one until `publish` uploads its
 archives, so `install.sh` and `sai upgrade` keep serving the previous version
 while it builds.
 
-The `formula` job keeps `Formula/saispace.rb` (CLI and MCP) and
-`Casks/saispace-app.rb` (app) on `main` in step with the newest release:
-
-```sh
-brew tap saimaneim/saispace https://github.com/saimaneim/saispace
-brew install saimaneim/saispace/saispace
-brew install --cask saimaneim/saispace/saispace-app
-```
-
-`scripts/homebrew-formula.sh` and `scripts/homebrew-cask.sh` generate those
-files from the archives in `dist/`; the cask token is `saispace-app` so it does
-not collide with the `saispace` formula.
+The `formula` job keeps `Formula/saispace.rb` on `main` in step with the newest
+release. `scripts/homebrew-formula.sh` generates it from the archives in `dist/`.
 
 `sai upgrade` (alias `update`) installs the latest release next to the running
-`sai` by running the release's `install.sh`; `install.sh` also replaces the
-macOS app bundle. When `sai` is already current but `saispace-mcp` or, on
-macOS, `saispace.app` is missing, it reinstalls the same release to bring them
-back. A build newer than the latest release is left alone: an older binary could
-not open its database. `sai upgrade --check` only reports the version and anything missing;
+`sai` by running the release's `install.sh`. When `sai` is already current but
+`saispace-mcp` is missing, it reinstalls the same release to bring it back. A build
+newer than the latest release is left alone: an older binary could not open its
+database. `sai upgrade --check` only reports the version and anything missing;
 `sai --version` prints the version and commit.
-
-## macOS app
-
-`install.sh` puts the bundle in `${SAISPACE_APP_DIR:-$HOME/Applications}` (the
-cask installs it in `/Applications`). It is signed ad-hoc
-(`codesign --force --deep --sign -`) and verified with
-`codesign --verify --deep --strict` during the release build, but it is not
-notarized: notarization requires the paid Apple Developer Program, so it is out
-of scope for this project.
-
-Because of that, a downloaded app may be blocked by Gatekeeper on first launch.
-Once per install, either:
-
-- right-click `saispace.app`, choose **Open**, then confirm; or
-- `xattr -dr com.apple.quarantine ~/Applications/saispace.app` (or the cask's
-  `/Applications/saispace.app`), then open it normally.
-
-The signature stays valid through the archive and through `sai upgrade`; only
-the quarantine flag needs clearing.

@@ -1,9 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/mcp", "crates/rules", "crates/cli", "crates/tui", "apps/desktop/src-tauri"]
-# Plain `cargo build/test/clippy` skip the Tauri app, the slowest crate to
-# build; `--workspace` (or `-p saispace-desktop`) still includes it.
-default-members = ["crates/core", "crates/mcp", "crates/rules", "crates/cli", "crates/tui"]
+members = ["crates/core", "crates/mcp", "crates/rules", "crates/cli", "crates/tui"]
 
 [workspace.package]
 license = "MIT"

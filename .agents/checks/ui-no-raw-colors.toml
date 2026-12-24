@@ -1,8 +1,0 @@
-id = "ui-no-raw-colors"
-description = "Colors only through index.css tokens (no hex/rgba in components)"
-severity = "warn"
-files = ["apps/desktop/src/**/*.tsx"]
-
-[check]
-kind = "forbid"
-pattern = '#[0-9a-fA-F]{3,8}\b|rgba?\('

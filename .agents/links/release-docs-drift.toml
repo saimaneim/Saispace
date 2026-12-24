@@ -1,6 +1,6 @@
 id = "release-docs-drift"
 kind = "drift"
 description = "Release workflow changes may leave docs/build.md behind"
-watch = [".github/workflows/release*.yml", "install.sh", "release-please-config.json", "scripts/homebrew-formula.sh", "scripts/homebrew-cask.sh", "scripts/build-linux-glibc.sh", "scripts/glibc-container-build.sh", "scripts/check-glibc.sh", "Formula/**", "Casks/**"]
+watch = [".github/workflows/release*.yml", "install.sh", "release-please-config.json", "scripts/homebrew-formula.sh", "scripts/build-linux-glibc.sh", "scripts/glibc-container-build.sh", "scripts/check-glibc.sh", "Formula/**"]
 target = "docs/build.md##Releases"
 prompt = "Verify the release assets, triggers and install instructions."

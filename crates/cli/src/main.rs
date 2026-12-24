@@ -127,7 +127,7 @@ enum Command {
         about = "Show a symbol with its callers, tests, dependencies and lessons, a file's outline, or what your edits reach"
     )]
     Code(code::CodeArgs),
-    #[command(about = "Persistent memory shared with the MCP server and the app")]
+    #[command(about = "Persistent memory shared with the MCP server")]
     #[command(subcommand)]
     Memory(memory::MemoryCommand),
     #[command(about = "Import memory from other tools")]
@@ -150,7 +150,7 @@ enum Command {
     #[command(about = "Show the daily memory and learning KPIs")]
     Kpi(kpi::KpiArgs),
     #[command(
-        about = "Upgrade sai, the MCP server and the app to the latest release",
+        about = "Upgrade sai and the MCP server to the latest release",
         visible_alias = "update"
     )]
     Upgrade(upgrade::UpgradeArgs),

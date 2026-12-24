@@ -1,8 +1,0 @@
-id = "component-size"
-description = "Components under 800 lines: split the bigger ones"
-severity = "warn"
-files = ["apps/desktop/src/components/**/*.tsx"]
-
-[check]
-kind = "max_lines"
-max = 800

@@ -5,7 +5,7 @@ description: Use in any project registered in saispace. Defines how to read and 
 
 # saispace
 
-saispace is the local memory and rules hub. The MCP server `saispace` and the `sai` CLI share one SQLite database, so anything saved from one is visible in the other and in the desktop app.
+saispace is the local memory and rules hub. The MCP server `saispace` and the `sai` CLI share one SQLite database, so anything saved from one is visible in the other.
 
 ## Session start
 

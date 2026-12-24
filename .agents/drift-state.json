@@ -1,9 +1,10 @@
 [
   {
     "link_id": "cli-docs-drift",
-    "source_hash": "251e107923fe69bc",
+    "source_hash": "850faafbe367f15e",
     "target_ref": "docs/cli.md##CLI reference",
-    "status": "updated"
+    "status": "acked",
+    "ack_reason": "only the help text of memory and upgrade changed; no command or flag did"
   },
   {
     "link_id": "mcp-docs-drift",
@@ -14,9 +15,10 @@
   },
   {
     "link_id": "release-docs-drift",
-    "source_hash": "ebef917ff936e9a9",
+    "source_hash": "34d880f9ea801abe",
     "target_ref": "docs/build.md##Releases",
-    "status": "updated"
+    "status": "acked",
+    "ack_reason": "docs/build.md lists the new assets, install.sh and formula without the app"
   },
   {
     "link_id": "rules-docs-drift",

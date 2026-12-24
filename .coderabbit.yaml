@@ -12,7 +12,6 @@ reviews:
     - "!**/Cargo.lock"
     - "!bench/history.jsonl"
     - "!bench/holdout/**"
-    - "!apps/desktop/dist/**"
   auto_review:
     enabled: true
     drafts: false

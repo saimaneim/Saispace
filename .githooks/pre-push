@@ -9,14 +9,6 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
 cargo fmt --all -- --check
 cargo clippy --all-targets -q -- -D warnings -W clippy::pedantic
 cargo test -q
-# The Tauri app is slow to build: check it only when it changed.
-# Its local dependencies count too; with no base to compare, check it.
-base=$(git merge-base HEAD origin/main 2>/dev/null || true)
-if [ -z "$base" ] || ! git diff --quiet "$base" HEAD -- apps/desktop/src-tauri crates/core Cargo.toml Cargo.lock; then
-  cargo clippy -p saispace-desktop --all-targets -q -- -D warnings -W clippy::pedantic
-  cargo test -p saispace-desktop -q
-fi
-(cd apps/desktop && bun run check && bun run lint && bun test)
 (cd integrations/opencode && bun check && bun test)
 # Debug build, already compiled by the tests above (CI runs the bench the same way).
 # A throwaway database: this build may carry migrations the installed sai

@@ -21,23 +21,6 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
 
-  - package-ecosystem: npm
-    # Bun project: Dependabot reads apps/desktop/bun.lock.
-    directory: /apps/desktop
-    schedule:
-      interval: weekly
-      day: monday
-      time: "06:00"
-      timezone: Europe/Madrid
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: chore
-    labels: [dependencies]
-    groups:
-      desktop-minor:
-        patterns: ["*"]
-        update-types: [minor, patch]
-
   - package-ecosystem: github-actions
     directory: /
     schedule:
