@@ -6,6 +6,7 @@ use crate::setup_mcp::{self, Client};
 use crate::setup_plan::{Step, describe, execute, find_on_path, pretty, print_dry_run};
 use crate::{CliError, CliResult};
 use saispace_core::claude_code;
+use saispace_core::doctor::Check;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
@@ -54,6 +55,28 @@ impl Agent {
             Self::OpenCode { .. } => "OpenCode",
             Self::Client(client) => client.label(),
         }
+    }
+
+    /// The name that `sai setup` takes.
+    fn name(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => CLAUDE,
+            Self::OpenCode { .. } => "opencode",
+            Self::Client(client) => client.agent_name(),
+        }
+    }
+
+    /// Whether it has hooks of saispace that `sai setup` would still change.
+    /// The plugin of Claude Code updates its own.
+    fn has_earlier_hooks(self, home: &Path) -> bool {
+        if matches!(self, Self::ClaudeCode) && claude_code::has_plugin(home) {
+            return false;
+        }
+        let changes = |remove| {
+            self.plan(Part::Hooks, home, remove)
+                .is_ok_and(|steps| !steps.is_empty())
+        };
+        changes(true) && changes(false)
     }
 
     fn plan(self, part: Part, home: &Path, remove: bool) -> CliResult<Vec<Step>> {
@@ -124,6 +147,23 @@ impl Agent {
             _ => Vec::new(),
         }
     }
+}
+
+/// The agents whose hooks an earlier version of saispace wrote: an upgrade
+/// changes the programs, not the settings of each agent.
+pub(crate) fn earlier_hooks(home: &Path) -> Vec<Check> {
+    Agent::installed(home)
+        .into_iter()
+        .filter(|agent| agent.has_earlier_hooks(home))
+        .map(|agent| Check {
+            name: format!("{} hooks", agent.label()),
+            ok: false,
+            detail: format!(
+                "of an earlier version, so they miss some calls: run sai setup {}",
+                agent.name()
+            ),
+        })
+        .collect()
 }
 
 /// The version of an `OpenCode` that cannot load the plugin, which is written

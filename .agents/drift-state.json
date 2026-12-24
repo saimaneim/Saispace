@@ -13,10 +13,10 @@
   },
   {
     "link_id": "release-docs-drift",
-    "source_hash": "a290ecd856bd7213",
+    "source_hash": "7b5a5cd2603aafdc",
     "target_ref": "docs/build.md##Releases",
     "status": "acked",
-    "ack_reason": "action-gh-release v3 and cache v6 only move to Node 24; assets, triggers and install steps are the same"
+    "ack_reason": "the upgrade section says that hooks are updated with sai setup, as doctor now reports"
   },
   {
     "link_id": "rules-docs-drift",

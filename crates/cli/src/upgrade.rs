@@ -230,7 +230,7 @@ fn format_upgrade_summary(from: &str, to: &str, bin_dir: &Path) -> String {
     let _ = writeln!(out, "Binaries: {}", RELEASE_BINARIES.join(", "));
     let _ = write!(
         out,
-        "Next: run `sai doctor` to verify the database, index and agent connections."
+        "Next: run `sai doctor`. It says which agents need `sai setup` to get what is new."
     );
     out
 }

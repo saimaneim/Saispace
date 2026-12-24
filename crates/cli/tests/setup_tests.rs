@@ -373,6 +373,39 @@ fn mcp_only_leaves_the_hooks_out_and_in_place() {
     assert!(home.read(".codex/hooks.json").contains("sai memory"));
 }
 
+/// An upgrade replaces the programs, not the hooks that an earlier version
+/// wrote in the settings of each agent.
+#[test]
+#[cfg(unix)]
+fn doctor_names_the_agents_whose_hooks_are_of_an_earlier_version() {
+    let home = Home::new().with_claude();
+    let doctor = || home.run(Path::new(env!("CARGO_BIN_EXE_sai")), &["doctor"]);
+    assert!(
+        !stdout(&doctor()).contains("earlier version"),
+        "nothing is connected yet"
+    );
+    home.sai(&["setup"]);
+    let current = home.read(".claude/settings.json");
+    assert!(doctor().status.success(), "{}", stdout(&doctor()));
+
+    let earlier = current.replace("Bash|Read|Edit|Write|MultiEdit|NotebookEdit", "Bash");
+    assert_ne!(earlier, current);
+    home.write(".claude/settings.json", &earlier);
+    let report = doctor();
+    let text = stdout(&report);
+    assert!(
+        text.contains("Claude Code hooks: of an earlier version"),
+        "{text}"
+    );
+    assert!(text.contains("run sai setup claude"), "{text}");
+    assert!(!text.contains("Codex hooks"), "{text}");
+    assert!(!report.status.success(), "the guards on files are off");
+
+    home.sai(&["setup", "claude"]);
+    assert_eq!(home.read(".claude/settings.json"), current);
+    assert!(doctor().status.success());
+}
+
 #[test]
 #[cfg(unix)]
 fn the_claude_plugin_replaces_the_hooks_and_the_server() {

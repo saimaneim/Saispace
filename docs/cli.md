@@ -288,7 +288,7 @@ prints the row to paste instead of guessing.
 
 ```sh
 sai migrate [--dry-run] [--to VERSION]  # apply schema migrations, or print their SQL
-sai doctor [--deep] [--json]  # database, index and connected agents
+sai doctor [--deep] [--json]  # database, index, connected agents and hooks of an earlier version
 sai kpi                       # daily memory and learning KPIs
 sai kpi lessons               # which lessons work, and which errors come back anyway
 sai lesson promote <id>       # the guard or check that would hold a lesson; --apply, --enforce, --undo
