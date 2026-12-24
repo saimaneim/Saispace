@@ -4,9 +4,11 @@
 
 use crate::nudge::HookPayload;
 use saispace_core::memory_render::excerpt;
-use saispace_core::recall::command_fingerprint;
+use saispace_core::models::Memory;
+use saispace_core::recall::{code_guard, command_fingerprint, lesson_text};
+use saispace_core::short_id;
 use saispace_core::written_files::files_written_by;
-use saispace_rules::{Engine, Finding, find_root, load_rules};
+use saispace_rules::{Check, Engine, Finding, RuleDef, Severity, find_root, load_rules};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -100,32 +102,34 @@ fn existing_file(path: &Path) -> Option<ChangedFile> {
 }
 
 /// The findings that the working tree has and `HEAD` had not, with a
-/// fingerprint of each one, so a session hears about it once.
-pub(crate) fn new_findings(files: &[ChangedFile]) -> Vec<(String, Finding)> {
+/// fingerprint of each one, so a session hears about it once. `lessons` go
+/// with the rules of the project.
+pub(crate) fn new_findings(files: &[ChangedFile], lessons: &[RuleDef]) -> Vec<(String, Finding)> {
     files
         .iter()
-        .flat_map(|file| findings_of(file).unwrap_or_default())
+        .flat_map(|file| findings_of(file, lessons).unwrap_or_default())
         .collect()
 }
 
-fn findings_of(file: &ChangedFile) -> Option<Vec<(String, Finding)>> {
+fn findings_of(file: &ChangedFile, lessons: &[RuleDef]) -> Option<Vec<(String, Finding)>> {
     let path = file.root.join(&file.rel);
     if path.metadata().ok()?.len() > MAX_FILE_BYTES {
         return None;
     }
-    let mut rules = load_rules(&file.root).ok()?;
+    let mut rules = load_rules(&file.root).unwrap_or_default();
     // A rule that only guides has nothing to check.
     rules.retain(|rule| rule.check.is_some());
+    rules.extend_from_slice(lessons);
     if rules.is_empty() {
         return None;
     }
-    let engine = Engine::new(&rules).ok()?;
+    let engine = Engine::for_file(&rules, &file.rel).ok()?;
     let found = engine.check_text(&file.rel, &std::fs::read_to_string(&path).ok()?);
     if found.is_empty() {
         return None;
     }
     let mut known: HashMap<String, usize> = HashMap::new();
-    for finding in engine.check_text(&file.rel, &text_at_head(file).unwrap_or_default()) {
+    for finding in engine.check_text(&file.rel, &text_at_head(file)?) {
         *known.entry(fingerprint(&finding)).or_default() += 1;
     }
     let new = found.into_iter().filter_map(|finding| {
@@ -148,20 +152,64 @@ fn fingerprint(finding: &Finding) -> String {
     command_fingerprint(&format!("{} {} {snippet}", finding.rule, finding.path))
 }
 
+/// The file in the last commit, empty when it was not there. `None` when git
+/// cannot say: then nothing tells what is new, and nothing is reported.
 fn text_at_head(file: &ChangedFile) -> Option<String> {
-    let out = Command::new("git")
-        .arg("show")
-        .arg(format!("HEAD:./{}", file.rel))
-        .current_dir(&file.root)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())?;
-    String::from_utf8(out.stdout).ok()
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(args)
+            .current_dir(&file.root)
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .and_then(|out| String::from_utf8(out.stdout).ok())
+    };
+    git(&["show", &format!("HEAD:./{}", file.rel)]).or_else(|| {
+        let known = if git(&["rev-parse", "--verify", "--quiet", "HEAD"]).is_some() {
+            git(&["ls-tree", "HEAD", "--", &file.rel])?
+        } else {
+            // A repository without commits: all of it is new.
+            git(&["rev-parse", "--git-dir"]).map(|_| String::new())?
+        };
+        known.is_empty().then(String::new)
+    })
+}
+
+/// The lessons that forbid some code, as rules.
+pub(crate) fn rules_of(lessons: &[(Memory, Vec<String>)]) -> Vec<RuleDef> {
+    lessons
+        .iter()
+        .flat_map(|(memory, guards)| {
+            let guards = guards.iter().filter_map(|guard| code_guard(guard));
+            guards.enumerate().map(|(i, (glob, regex))| RuleDef {
+                id: format!("lesson-{}-{i}", short_id(memory.id)),
+                description: memory.title.clone(),
+                severity: Severity::Warn,
+                files: vec![glob.to_string()],
+                exclude: Vec::new(),
+                only_if: None,
+                unless: None,
+                check: Some(Check::Forbid {
+                    pattern: regex.to_string(),
+                    stop_at: None,
+                    multiline: false,
+                    unless_line: None,
+                    except: None,
+                    within: None,
+                    unless_span: None,
+                    unless_before: None,
+                    before_chars: None,
+                }),
+                fix: Some(lesson_text(&memory.content, 160)),
+                guide: None,
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn render(findings: &[&Finding]) -> String {
     let mut out = String::from(
-        "saispace: this change breaks rules of the project (.agents/checks). Fix it now, before you go on:\n",
+        "saispace: this change breaks rules of the project (.agents/checks and saved lessons). Fix it now, before you go on:\n",
     );
     for finding in findings.iter().take(MAX_FINDINGS) {
         let _ = write!(

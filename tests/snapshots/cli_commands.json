@@ -1634,7 +1634,7 @@
         "hidden": false
       },
       {
-        "id": "never_run",
+        "id": "run",
         "long": "never-run",
         "short": null,
         "aliases": [],
@@ -1646,8 +1646,20 @@
         "hidden": false
       },
       {
-        "id": "never_edit",
+        "id": "edit",
         "long": "never-edit",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "write",
+        "long": "never-write",
         "short": null,
         "aliases": [],
         "positional": false,
@@ -2360,7 +2372,7 @@
         "hidden": false
       },
       {
-        "id": "never_run",
+        "id": "run",
         "long": "never-run",
         "short": null,
         "aliases": [],
@@ -2372,8 +2384,20 @@
         "hidden": false
       },
       {
-        "id": "never_edit",
+        "id": "edit",
         "long": "never-edit",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": true,
+        "possible_values": [],
+        "hidden": false
+      },
+      {
+        "id": "write",
+        "long": "never-write",
         "short": null,
         "aliases": [],
         "positional": false,

@@ -3,27 +3,26 @@
     "link_id": "cli-docs-drift",
     "source_hash": "850faafbe367f15e",
     "target_ref": "docs/cli.md##CLI reference",
-    "status": "acked",
-    "ack_reason": "only the help text of memory and upgrade changed; no command or flag did"
+    "status": "updated"
   },
   {
     "link_id": "mcp-docs-drift",
-    "source_hash": "7f90c7019d2d55a5",
+    "source_hash": "3e2a9e173c5efdeb",
     "target_ref": "docs/mcp.md##Tools",
-    "status": "acked",
-    "ack_reason": "docs/mcp.md describes never_run, never_edit and the shorter triggers"
+    "status": "updated"
   },
   {
     "link_id": "release-docs-drift",
-    "source_hash": "34d880f9ea801abe",
+    "source_hash": "a290ecd856bd7213",
     "target_ref": "docs/build.md##Releases",
     "status": "acked",
-    "ack_reason": "docs/build.md lists the new assets, install.sh and formula without the app"
+    "ack_reason": "action-gh-release v3 and cache v6 only move to Node 24; assets, triggers and install steps are the same"
   },
   {
     "link_id": "rules-docs-drift",
-    "source_hash": "b623851fa2235e91",
+    "source_hash": "bdb415451cb1b48a",
     "target_ref": "docs/checks.md##Static checks",
-    "status": "updated"
+    "status": "acked",
+    "ack_reason": "the engine only gained for_file, which compiles the rules of one file; check kinds are the same"
   }
 ]

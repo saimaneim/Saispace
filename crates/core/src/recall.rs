@@ -5,7 +5,8 @@
 //! `cmd:<regex>` trigger is checked against a shell command before it runs,
 //! so a known mistake is stopped instead of explained after it failed;
 //! `cmd-warn:<regex>` is the same guard while it only warns. `file:<glob>` and
-//! `file-warn:<glob>` do the same with a change to a file that exists.
+//! `file-warn:<glob>` do the same with a change to a file that exists, and
+//! `forbid:<glob>:<regex>` names code that a change must not leave behind.
 
 use crate::db::kpi_lessons::LessonRecord;
 use crate::memory_render::excerpt;
@@ -134,6 +135,7 @@ pub fn normalize_trigger(raw: &str) -> Result<String, String> {
             return normalize_guard(action, regex.trim());
         }
         Some((GuardTarget::File, action, glob)) => return normalize_file_guard(action, glob),
+        Some((GuardTarget::Code, _, rest)) => return normalize_code_guard(rest),
         None => {}
     }
     let pattern = normalize_text(raw);
@@ -183,6 +185,9 @@ enum GuardTarget {
     Command,
     /// A file about to be changed, with a glob.
     File,
+    /// The code that a change left, with a glob and a regex. It is read once
+    /// it is written, so it never stops a call.
+    Code,
 }
 
 const GUARDS: &[(&str, GuardTarget, GuardAction)] = &[
@@ -190,12 +195,14 @@ const GUARDS: &[(&str, GuardTarget, GuardAction)] = &[
     ("cmd-warn:", GuardTarget::Command, GuardAction::Warn),
     ("file:", GuardTarget::File, GuardAction::Stop),
     ("file-warn:", GuardTarget::File, GuardAction::Warn),
+    (CODE_PREFIX, GuardTarget::Code, GuardAction::Warn),
 ];
+const CODE_PREFIX: &str = "forbid:";
 
 fn prefix_of(target: GuardTarget, action: GuardAction) -> &'static str {
     GUARDS
         .iter()
-        .find(|(_, t, a)| *t == target && *a == action)
+        .find(|(_, t, a)| *t == target && (*a == action || target == GuardTarget::Code))
         .map_or("", |(prefix, ..)| prefix)
 }
 
@@ -218,10 +225,24 @@ impl GuardAction {
 fn split_guard(pattern: &str) -> Option<(GuardTarget, GuardAction, &str)> {
     GUARDS.iter().find_map(|&(prefix, target, action)| {
         let rest = pattern.strip_prefix(prefix)?;
-        let is_text =
-            target == GuardTarget::File && (rest.is_empty() || rest.contains(char::is_whitespace));
+        let is_text = match target {
+            GuardTarget::Command => false,
+            GuardTarget::File => rest.is_empty() || rest.contains(char::is_whitespace),
+            GuardTarget::Code => split_code(rest).is_none(),
+        };
         (!is_text).then_some((target, action, rest))
     })
+}
+
+fn split_code(rest: &str) -> Option<(&str, &str)> {
+    rest.split_once(':')
+        .filter(|(glob, regex)| !glob.contains(char::is_whitespace) && !regex.is_empty())
+}
+
+/// The files and the regex of a guard on code.
+#[must_use]
+pub fn code_guard(pattern: &str) -> Option<(&str, &str)> {
+    split_code(pattern.strip_prefix(CODE_PREFIX)?)
 }
 
 fn with_action(pattern: &str, action: GuardAction) -> String {
@@ -278,6 +299,23 @@ fn normalize_file_guard(action: GuardAction, glob: &str) -> Result<String, Strin
         ));
     }
     Ok(format!("{prefix}{glob}"))
+}
+
+fn normalize_code_guard(rest: &str) -> Result<String, String> {
+    let (glob, regex) = split_code(rest).unwrap_or_default();
+    // The same files as a file guard: inside the project, and not all of them.
+    normalize_file_guard(GuardAction::Warn, glob)?;
+    if !(MIN_GUARD_CHARS..=MAX_TRIGGER_CHARS).contains(&regex.chars().count())
+        || !regex::Regex::new(regex).is_ok_and(|regex| !regex.is_match(""))
+    {
+        return Err(format!(
+            "'{regex}' must be a regex of {MIN_GUARD_CHARS} to {MAX_TRIGGER_CHARS} characters for the code to forbid"
+        ));
+    }
+    Ok(format!(
+        "{CODE_PREFIX}{}:{regex}",
+        glob.trim_start_matches("./")
+    ))
 }
 
 /// The glob as a regex: `*` stays inside a folder, `**` crosses them, a name
@@ -512,6 +550,14 @@ pub fn render_file_guard(path: &str, hits: &[Memory]) -> String {
     out.push_str(
         "If the user asked for this exact change to this file, send it again unchanged: it will go through.",
     );
+    out
+}
+
+/// Context for a change to a file that saved lessons are about.
+#[must_use]
+pub fn render_about_file(hits: &[Memory]) -> String {
+    let mut out = String::from("saispace: saved about the file you are changing:\n");
+    push_lessons(&mut out, hits);
     out
 }
 

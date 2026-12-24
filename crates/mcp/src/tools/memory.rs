@@ -9,11 +9,11 @@ use saispace_core::models::{
     MemoryLink, MemoryRelation, MemoryScope, Project, RecordActivityInput, SaveMemoryInput,
     SimilarMemory, Visibility,
 };
-use saispace_core::promote::guards_for;
+use saispace_core::promote::{Forbidden, guards_for};
 use saispace_core::{CoreError, short_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -34,13 +34,16 @@ pub struct SaveMemoryParams {
     /// Same for editing files: `migrations/*.sql`.
     #[schemars(with = "Vec<String>", required)]
     pub never_edit: Option<Vec<String>>,
-    /// Expires at: RFC 3339, `YYYY-MM-DD`, or `6h`/`3d` from now.
+    /// Same for code: `src/**/*.ts: any`, or a /regex/.
+    #[schemars(with = "Vec<String>", required)]
+    pub never_write: Option<Vec<String>>,
+    /// RFC 3339, `YYYY-MM-DD`, or `6h`/`3d` from now.
     pub expires_at: Option<String>,
     /// Not exported by `sai sync`.
     pub personal: Option<bool>,
     /// Memory this replaces (kept, leaves search).
     pub supersedes: Option<String>,
-    /// Files it is about (staleness).
+    /// Files it is about.
     pub files: Option<Vec<String>>,
 }
 
@@ -54,7 +57,7 @@ pub struct MemoryContextParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MemoryIdParams {
-    /// Full id or the 8-digit short id shown in listings.
+    /// Full or short id.
     pub id: String,
 }
 
@@ -373,33 +376,35 @@ impl SaiSpaceServer {
         &self,
         Parameters(params): Parameters<SaveMemoryParams>,
     ) -> CallToolResult {
-        let kind_raw = params.kind.as_deref().unwrap_or("note");
-        let Some(kind) = MemoryKind::parse(kind_raw) else {
-            return format_error(&CoreError::Validation(format!(
-                "unknown memory kind '{kind_raw}'"
-            )));
+        let forbidden = Forbidden {
+            run: params.never_run.as_deref().unwrap_or_default(),
+            edit: params.never_edit.as_deref().unwrap_or_default(),
+            write: params.never_write.as_deref().unwrap_or_default(),
+        };
+        let kind = match params.kind.as_deref() {
+            None => forbidden.default_kind(),
+            Some(raw) => match MemoryKind::parse(raw) {
+                Some(kind) => kind,
+                None => {
+                    return format_error(&CoreError::Validation(format!(
+                        "unknown memory kind '{raw}'"
+                    )));
+                }
+            },
         };
         if let Some(list) = &params.triggers
             && let Err(msg) = saispace_core::recall::normalize_triggers(list)
         {
             return format_error(&CoreError::Validation(msg));
         }
-        let guards = match guards_for(
-            kind,
-            params.never_run.as_deref().unwrap_or_default(),
-            params.never_edit.as_deref().unwrap_or_default(),
-        ) {
-            Ok(guards) => guards,
-            Err(msg) => return format_error(&CoreError::Validation(msg)),
-        };
-        let project_id = if params.global == Some(true) {
+        let project = if params.global == Some(true) {
             None
         } else {
             match self
                 .memory_project(params.project_id.as_deref(), params.path.as_deref(), true)
                 .await
             {
-                Ok(Some(project)) => Some(project.id),
+                Ok(Some(project)) => Some(project),
                 Ok(None) => {
                     return format_error(&CoreError::Validation(
                         "no project for this directory: pass the project path, or global=true for cross-project knowledge".to_string(),
@@ -408,6 +413,15 @@ impl SaiSpaceServer {
                 Err(result) => return *result,
             }
         };
+        let guards = match guards_for(
+            kind,
+            forbidden,
+            project.as_ref().map(|p| Path::new(&p.path)),
+        ) {
+            Ok(guards) => guards,
+            Err(msg) => return format_error(&CoreError::Validation(msg)),
+        };
+        let project_id = project.map(|p| p.id);
         let expires_at = match params
             .expires_at
             .as_deref()

@@ -42,7 +42,10 @@ sai memory edit 90f0ad12 --trigger "would remove .env" --trigger 'cmd:\bgit\s+cl
 ```
 
 `--never-run` takes a command as you type it and `--never-edit` a glob of files,
-and both write the trigger for you.
+and both write the trigger for you. `--never-write "src/**/*.ts: any"` does
+it for code, as you type it or as a `/regex/`. A glob that covers more than half
+of the project is refused. Without `--kind`, a memory that forbids something is
+a preference.
 
 A trigger brings a lesson back on its own: error text recalls it after the
 tool fails, `env:<host>` loads it in that host, and `cmd:<regex>` stops a
@@ -64,6 +67,11 @@ commands on this machine, set it again with
 `file:<glob>` stops changes to the files that match and exist, relative to the
 project: `file:migrations/*.sql`, `file:bun.lock` (at any depth) or `file:vendor`
 (all it holds). `file-warn:<glob>` only warns.
+
+`forbid:<glob>:<regex>` names code. When a change leaves a new line of it in
+those files, the agent hears about it right after, once per session. It stops
+nothing, and lives in the memory: for a rule that the whole team keeps, use a
+[check](checks.md).
 
 Saving again with the same `--topic` updates the memory instead of creating a
 duplicate. Mentioning another memory's id or `topic_key` in the content creates

@@ -26,7 +26,7 @@ pub fn context_budget_from_env() -> usize {
         .map_or(CONTEXT_BUDGET, |n| n.max(MIN_CONTEXT_BUDGET))
 }
 
-const CUT_NOTE: &str = "- … more with `sai memory search`\n";
+const CUT_NOTE: &str = "- … more: `sai memory search`\n";
 
 /// Appends `line` while it fits in `budget`; once one line does not fit,
 /// every later line is dropped and a single cut note is written.
@@ -285,7 +285,7 @@ pub fn render_context_within(
         None => out.push_str("# Global memory (this directory has no memories of its own yet)\n"),
     }
     out.push_str(
-        "Open: `sai memory get <id>` · search: `sai memory search \"<text>\"` · save: `sai memory save --topic <topic>` (corrections: `--kind preference`).\n",
+        "`sai memory get <id>`, `search \"<text>\"`, `save --topic X --title X --content X` (correction: `--kind preference`; always banned: `--never-run <cmd>|--never-edit <glob>|--never-write \"<glob>: <code>\"`)\n",
     );
     let preferences = context.preferences.iter().map(|m| {
         format!(
@@ -559,7 +559,7 @@ mod tests {
             ..MemoryContext::default()
         };
         let rendered = render_context(None, &context);
-        assert!(rendered.contains("- … more with `sai memory search`"));
+        assert!(rendered.contains("- … more: `sai memory search`"));
     }
 
     #[test]
@@ -574,7 +574,7 @@ mod tests {
         let rendered = render_context_within(None, &context, 2_000);
         assert!(rendered.len() <= 2_000, "{}", rendered.len());
         assert!(rendered.contains("Preferencia 0"));
-        assert_eq!(rendered.matches("… more with").count(), 1);
+        assert_eq!(rendered.matches("… more: ").count(), 1);
     }
 
     #[test]
@@ -610,7 +610,7 @@ mod tests {
         };
         let rendered = render_context_within(None, &context, 1_000);
         assert!(rendered.len() <= 1_000, "{}", rendered.len());
-        assert_eq!(rendered.matches("… more with").count(), 1);
+        assert_eq!(rendered.matches("… more: ").count(), 1);
     }
 
     fn memory(title: &str, content: &str) -> Memory {

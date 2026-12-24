@@ -1316,7 +1316,9 @@ async fn what_a_saved_lesson_forbids_is_blocked() {
         .expect("save");
     let required = save.input_schema["required"].to_string();
     assert!(
-        required.contains("never_run") && required.contains("never_edit"),
+        ["never_run", "never_edit", "never_write"]
+            .iter()
+            .all(|field| required.contains(field)),
         "the agent has to decide it in every save: {required}"
     );
     let lesson = |never_run: serde_json::Value| json!({ "title": "t", "content": "\u{4e0d}", "kind": "preference", "global": true, "topic_key": "force", "never_run": never_run, "never_edit": [] });
@@ -1330,11 +1332,17 @@ async fn what_a_saved_lesson_forbids_is_blocked() {
     let guard = kept["triggers"][0].as_str().expect("trigger");
     assert!(guard.starts_with("cmd:"), "{kept}");
 
+    let without_kind =
+        json!({ "title": "v", "content": "c", "global": true, "never_run": ["git push --mirror"] });
+    let saved = text_json(&call(&client, "save_memory", without_kind).await);
+    let kept = text_json(&call(&client, "get_memory", json!({ "id": saved["id"] })).await);
+    assert_eq!(kept["kind"], "preference");
+
     let old_client = json!({ "title": "u", "content": "c", "global": true });
     let saved = text_json(&call(&client, "save_memory", old_client).await);
     assert!(
         saved["id"].is_string(),
-        "both fields may be missing: {saved}"
+        "the fields may be missing: {saved}"
     );
     client.cancel().await.expect("cancel");
     server_task.await.expect("server task");

@@ -35,7 +35,7 @@ After that, work as always. The agent saves, recalls and guards on its own.
 
 - **Lessons that come back.** When an error or a situation repeats, the agent reads the saved lesson before it tries again.
 - **Guards.** A command you ruled out, or a change to a file you said not to touch, is stopped before it happens, with the lesson as the reason.
-- **Checks on the spot.** An edit that breaks a [rule of your project](docs/checks.md) is reported to the agent right away, not at the push.
+- **Checks on the spot.** An edit that breaks a [rule of your project](docs/checks.md), or leaves code that you ruled out, is reported to the agent right away, not at the push.
 - **One memory for all your agents.** What Claude Code learns, Codex knows.
 - **Local.** One SQLite file. No daemon, no account, no API key, no model calls. Known credential formats are redacted before they are written.
 

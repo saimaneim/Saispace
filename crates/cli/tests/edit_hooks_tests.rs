@@ -60,12 +60,23 @@ impl Project {
         self.root().join(rel).display().to_string()
     }
 
-    fn sai(&self, args: &[&str], stdin: &str, dialect: &str) -> String {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_sai"))
+    fn program(&self, args: &[&str]) -> Command {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_sai"));
+        program
             .args(args)
             .current_dir(self.root())
             .env("SAISPACE_DB_PATH", self.dir.path().join("data/s.db"))
-            .env("HOME", self.dir.path().join("home"))
+            .env("HOME", self.dir.path().join("home"));
+        program
+    }
+
+    fn run(&self, args: &[&str]) -> std::process::Output {
+        self.program(args).output().expect("sai")
+    }
+
+    fn sai(&self, args: &[&str], stdin: &str, dialect: &str) -> String {
+        let mut child = self
+            .program(args)
             .env("SAISPACE_HOOK_DIALECT", dialect)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -322,4 +333,109 @@ fn the_files_that_a_saved_lesson_forbids_editing_are_blocked() {
     assert!(told.contains("is now blocked"), "{told}");
     let edit = json!({ "file_path": project.path("migrations/001.sql"), "old_string": "a", "new_string": "b" });
     assert!(project.denies("s1", "Edit", &edit));
+}
+
+#[test]
+fn old_findings_stay_quiet_when_git_cannot_read_the_last_commit() {
+    let project = Project::new();
+    project.guard("file:nothing.here");
+    let input =
+        json!({ "file_path": project.path("src/a.rs"), "old_string": "a", "new_string": "b" });
+    let after = |session: &str| project.hook(&project.call("PostToolUse", session, "Edit", &input));
+    let blob = Command::new("git")
+        .args(["rev-parse", "HEAD:src/a.rs"])
+        .current_dir(project.root())
+        .output()
+        .expect("git");
+    let id = String::from_utf8(blob.stdout).expect("id");
+    let (folder, name) = id.trim().split_at(2);
+    fs::remove_file(project.root().join(".git/objects").join(folder).join(name)).expect("blob");
+    assert_eq!(after("s1"), "", "the blob is missing");
+
+    fs::remove_dir_all(project.root().join(".git")).expect("no git");
+    assert_eq!(after("s2"), "", "no repository");
+
+    project.git(&["init", "-q"]);
+    assert!(after("s3").contains("src/a.rs:1"), "nothing committed yet");
+}
+
+const SAVE: &str = "memory save --kind preference --title House-rule --content Because";
+
+#[test]
+fn code_that_a_saved_lesson_forbids_is_told_right_after_the_change() {
+    let project = Project::new();
+    project.write("src/a.css", "a { color: #fff; }\n");
+    let mut args: Vec<&str> = SAVE.split(' ').collect();
+    args.extend(["--never-write", "src/**/*.rs: todo!("]);
+    args.extend(["--never-write", "**/*.css: /#[0-9a-f]{3,6}\\b/"]);
+    args.retain(|arg| !["--kind", "preference"].contains(arg));
+    let told = project.sai(&args, "", "");
+    assert!(told.contains("right after the change"), "{told}");
+    assert!(told.contains("[Preference]"), "what is forbidden: {told}");
+    let after = |file: &str| {
+        let input = json!({ "file_path": project.path(file), "content": "x" });
+        project.hook(&project.call("PostToolUse", "s1", "Write", &input))
+    };
+    assert_eq!(after("src/a.rs"), "");
+    project.write("src/a.rs", "fn old() { todo!(1); }\n");
+    let answer = after("src/a.rs");
+    assert!(
+        answer.contains("src/a.rs:1") && answer.contains("House-rule"),
+        "{answer}"
+    );
+    assert_eq!(after("src/a.rs"), "", "said once");
+    assert!(after("src/a.css").contains("src/a.css:1"));
+    let input = json!({ "file_path": project.path("src/a.rs"), "content": "x" });
+    assert!(
+        !project.denies("s2", "Write", &input),
+        "it never stops a call"
+    );
+
+    let wrong = ["src/**/*.rs", "src/**/*.rs: /(/", "**: /a*/"];
+    for item in wrong {
+        let mut args: Vec<&str> = SAVE.split(' ').collect();
+        args.extend(["--never-write", item]);
+        assert!(!project.run(&args).status.success(), "{item}");
+    }
+}
+
+#[test]
+fn a_guard_on_most_of_the_project_is_refused() {
+    let project = Project::new();
+    for i in 0..12 {
+        project.write(&format!("src/m{i}.rs"), "\n");
+        project.write(&format!("migrations/1{i}.sql"), "\n");
+    }
+    project.write("src/n.rs", "\n");
+    project.write("src/o.rs", "\n");
+    project.write("src/p.rs", "\n");
+    project.git(&["add", "-A"]);
+    for (glob, saved) in [("src/**", false), ("*.rs", false), ("migrations/**", true)] {
+        let mut args: Vec<&str> = SAVE.split(' ').collect();
+        args.extend(["--never-edit", glob]);
+        let out = project.run(&args);
+        assert_eq!(out.status.success(), saved, "{glob}");
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(error.contains("files of the project"), !saved, "{error}");
+    }
+}
+
+#[test]
+fn a_lesson_about_a_file_comes_with_its_first_change() {
+    let project = Project::new();
+    let mut args: Vec<&str> = SAVE.split(' ').collect();
+    args.extend(["--file", "src/a.rs"]);
+    project.sai(&args, "", "");
+    let before = |session: &str, file: &str| {
+        let input =
+            json!({ "file_path": project.path(file), "old_string": "a", "new_string": "b" });
+        project.hook(&project.call("PreToolUse", session, "Edit", &input))
+    };
+    let answer = before("s1", "src/a.rs");
+    assert!(
+        answer.contains("House-rule") && !answer.contains("\"deny\""),
+        "{answer}"
+    );
+    assert_eq!(before("s1", "src/a.rs"), "", "once per session");
+    assert_eq!(before("s2", "migrations/001.sql"), "", "another file");
 }

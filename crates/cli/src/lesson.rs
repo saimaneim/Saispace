@@ -9,7 +9,7 @@ use clap::{Args, Subcommand};
 use saispace_core::memory_render::excerpt;
 use saispace_core::models::Memory;
 use saispace_core::promote::{GuardProposal, Replay, Source, propose_guard, replay};
-use saispace_core::recall::{is_guard, lesson_text, shared_guard};
+use saispace_core::recall::{code_guard, is_guard, lesson_text, shared_guard};
 use saispace_core::secret_scrub::scrub;
 use saispace_core::shell_history::{
     HISTORY_DAYS, HistorySources, Outcome, ShellHistory, shell_history,
@@ -402,7 +402,8 @@ fn print_check(rule: &RuleDef, report: &Report) {
 
 async fn enforce(db: &Db, lesson: &Lesson, root: &Path) -> CliResult<()> {
     let mut enforced = Vec::new();
-    if !lesson.guards().is_empty() {
+    let stops = |guard: &&String| code_guard(guard).is_none();
+    if lesson.guards().iter().any(stops) {
         let triggers: Vec<String> = lesson.triggers.iter().map(|t| shared_guard(t)).collect();
         db.set_memory_triggers(lesson.memory.id, &triggers).await?;
         enforced.push("the guard denies the command");

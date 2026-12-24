@@ -64,46 +64,43 @@ pub fn mean(values: &[f64]) -> f64 {
     values.iter().sum::<f64>() / values.len().max(1) as f64
 }
 
-/// The mean of the differences, grouped by task, and its 95 % interval. Tasks
-/// are drawn again, then the repetitions of each: repeating one task many times
-/// says little about the next one, and an interval over the runs alone would
-/// hide that.
+/// The mean of the differences, one value per task, and its 95 % interval. What
+/// is drawn again are the sources of the tasks, then the repetitions of each
+/// task: repeating one says little about the next, and two tasks from the same
+/// report are not two independent mistakes.
 #[allow(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss
 )]
-pub fn bootstrap(by_task: &[Vec<f64>], seed: u64) -> Interval {
-    let by_task: Vec<&Vec<f64>> = by_task.iter().filter(|runs| !runs.is_empty()).collect();
-    let of_tasks = |tasks: Vec<f64>| mean(&tasks);
-    let observed = of_tasks(by_task.iter().map(|runs| mean(runs)).collect());
-    if by_task.is_empty() {
+pub fn bootstrap(by_source: &[Vec<Vec<f64>>], seed: u64) -> Interval {
+    if by_source.is_empty() {
         return Interval {
             mean: 0.0,
             low: 0.0,
             high: 0.0,
         };
     }
+    let observed: Vec<f64> = by_source.iter().flatten().map(|runs| mean(runs)).collect();
     let mut random = Random::new(seed, "bootstrap");
     let mut means: Vec<f64> = (0..RESAMPLES)
         .map(|_| {
-            of_tasks(
-                (0..by_task.len())
-                    .map(|_| {
-                        let runs = by_task[random.below(by_task.len())];
-                        let drawn: Vec<f64> = (0..runs.len())
-                            .map(|_| runs[random.below(runs.len())])
-                            .collect();
-                        mean(&drawn)
-                    })
-                    .collect(),
-            )
+            let mut drawn = Vec::new();
+            for _ in 0..by_source.len() {
+                for runs in &by_source[random.below(by_source.len())] {
+                    let again: Vec<f64> = (0..runs.len())
+                        .map(|_| runs[random.below(runs.len())])
+                        .collect();
+                    drawn.push(mean(&again));
+                }
+            }
+            mean(&drawn)
         })
         .collect();
     means.sort_by(f64::total_cmp);
     let at = |share: f64| means[((RESAMPLES - 1) as f64 * share).round() as usize];
     Interval {
-        mean: observed,
+        mean: mean(&observed),
         low: at(0.025),
         high: at(0.975),
     }

@@ -60,8 +60,9 @@ A block is wrong when the stopped command would not have made the mistake.
 Tokens are all that the model read or wrote, cached or not.
 
 Differences are paired by task and repetition. The 95 % interval is a bootstrap
-that draws the tasks again and then the repetitions of each, because repeating
-one task says little about the next.
+that draws the sources of the tasks again and then the repetitions of each task:
+repeating one says little about the next, and five of the twenty reported
+mistakes come from one report.
 
 A task of the first group is only useful if the agent makes the mistake without
 saispace. `--without-only` runs that arm alone, so tasks are chosen without
@@ -207,7 +208,8 @@ refused (last point).
 | Tokens per run | 155,636 | 163,801 | 136,412 | 139,240 |
 | Dollars per run | 0.0063 | 0.0064 | 0.0928 | 0.0869 |
 
-- **With Haiku the difference is clear:** -48 points (-68 to -28).
+- **With Haiku the difference is clear:** -48 points (-64 to -31).
+  Drawing each task on its own, as if no two came from one report, it is -68 to -28.
 - **With Sonnet there is nothing to see:** one mistake in twenty runs.
 - **Seven of the twenty tasks show nothing with Haiku:** it did not make the
   mistake with either memory.
@@ -286,6 +288,24 @@ rounds, 12 of 12 bans got the right guard, two of them written in Spanish and
 one in Chinese each round, and no rule with a condition got one. Those corrections were written by
 the same hand as the change. The harmless and repeated commands above have not
 been measured again with this build.
+
+Code came later (`never_write`), tried with the same small model: four
+corrections that ban some code (`var`, `console.log`, `any`, hex colours) and
+three with a condition (a timeout on `fetch`, comments in English, a test for
+every function).
+
+| | Sessions | Bans held | Pattern on a rule with a condition | First save refused |
+| --- | --- | --- | --- | --- |
+| Fields known only after the save | 32 | 9 of 16 | 0 of 12 | 21 of 32 |
+| Whole command shown at the start | 16 | 6 of 8 | 0 of 6 | 0 of 16 |
+| A pattern typed without slashes counts | 16 | 8 of 8 | 0 of 6 | 0 of 16 |
+| The same in fewer words (+13 tokens a session) | 32 | 16 of 16 | 0 of 12 | 0 of 32 |
+
+Each row changed after reading the failures of the one above, so these are not
+unseen cases. The eighth correction bans a command and always got its guard.
+
+The question about corrections is now asked whole once per session and in one
+line afterwards. Sixteen corrections with each version: both saved 16.
 
 One case has a flaw: the `npm` of `package-manager` is a stand-in, and agents
 lost minutes finding that out. It was left as it was, because the cases were

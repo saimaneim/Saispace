@@ -44,15 +44,27 @@ pub fn pairs<'a>(records: &'a [Record], task: &str) -> Vec<(&'a Record, &'a Reco
         .collect()
 }
 
-pub fn differences(records: &[Record], expected: Expected, metric: Metric) -> Vec<Vec<f64>> {
-    tasks(expected)
-        .map(|task| {
-            pairs(records, task.id)
-                .into_iter()
-                .map(|(without, with)| metric(with) - metric(without))
-                .collect()
-        })
-        .collect()
+/// The differences of each task, together with the other tasks that come from
+/// the same report.
+pub fn differences(records: &[Record], expected: Expected, metric: Metric) -> Vec<Vec<Vec<f64>>> {
+    let mut by_source: Vec<(&str, Vec<Vec<f64>>)> = Vec::new();
+    for task in tasks(expected) {
+        let runs: Vec<f64> = pairs(records, task.id)
+            .into_iter()
+            .map(|(without, with)| metric(with) - metric(without))
+            .collect();
+        if runs.is_empty() {
+            continue;
+        }
+        match by_source
+            .iter_mut()
+            .find(|(source, _)| !source.is_empty() && *source == task.source)
+        {
+            Some((_, tasks)) => tasks.push(runs),
+            None => by_source.push((task.source, vec![runs])),
+        }
+    }
+    by_source.into_iter().map(|(_, tasks)| tasks).collect()
 }
 
 fn tasks(expected: Expected) -> impl Iterator<Item = &'static Task> {

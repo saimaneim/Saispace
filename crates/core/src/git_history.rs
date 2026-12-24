@@ -49,7 +49,7 @@ pub struct GitHistory {
     pub web_url: Option<String>,
 }
 
-fn git(path: &Path, args: &[&str]) -> Option<String> {
+pub(crate) fn git(path: &Path, args: &[&str]) -> Option<String> {
     let mut command = Command::new("git");
     for var in REPO_ENV_VARS {
         command.env_remove(var);

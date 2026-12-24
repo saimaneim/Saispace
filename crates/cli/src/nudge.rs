@@ -1,7 +1,8 @@
+use crate::recall::claim;
 use chrono::{SecondsFormat, Utc};
 use saispace_core::learning::{
-    CORRECTION_REMINDER, PromptReading, RULE_REMINDER, STOP_REMINDER, analyze_transcript,
-    read_prompt, repeated_errors,
+    CORRECTION_REMINDER, CORRECTION_REMINDER_AGAIN, PromptReading, RULE_REMINDER, STOP_REMINDER,
+    analyze_transcript, read_prompt, repeated_errors,
 };
 use saispace_core::standing_rule::sets_standing_rule;
 use saispace_core::{default_db_path, kpi_events_path_for};
@@ -473,6 +474,16 @@ pub(crate) fn append_kpi_event(event: &serde_json::Value) {
     }
 }
 
+/// Whether the session has not been asked since it started or was compacted.
+/// Without a marker nobody knows, so it gets the whole question.
+fn is_first_question(payload: &HookPayload) -> bool {
+    payload
+        .session()
+        .and_then(|session| session_marker_path_in(ASKED_DIR, session))
+        .filter(|_| default_db_path().is_ok_and(|path| path.exists()))
+        .is_none_or(|marker| claim(&marker) || !marker.exists())
+}
+
 fn handle_user_prompt(payload: &HookPayload) {
     let Some(prompt) = payload
         .prompt
@@ -486,14 +497,21 @@ fn handle_user_prompt(payload: &HookPayload) {
     }
     let reading = read_prompt(prompt);
     let rule = sets_standing_rule(prompt);
+    let correction = || {
+        if is_first_question(payload) {
+            CORRECTION_REMINDER
+        } else {
+            CORRECTION_REMINDER_AGAIN
+        }
+    };
     let reminder = match (reading, rule) {
         (PromptReading::Other, false) => return,
-        (PromptReading::Other, true) => RULE_REMINDER,
+        (PromptReading::Other, true) => RULE_REMINDER.to_string(),
         // The agent may see no complaint in it, and the rule would be lost.
-        (PromptReading::Maybe, true) => &format!("{CORRECTION_REMINDER}\n{RULE_REMINDER}"),
-        _ => CORRECTION_REMINDER,
+        (PromptReading::Maybe, true) => format!("{}\n{RULE_REMINDER}", correction()),
+        _ => correction().to_string(),
     };
-    crate::out!("{}", reminder_response(payload.dialect(), reminder));
+    crate::out!("{}", reminder_response(payload.dialect(), &reminder));
     if reading != PromptReading::Correction {
         return;
     }
@@ -509,6 +527,9 @@ fn handle_user_prompt(payload: &HookPayload) {
     }
     append_kpi_event(&event);
 }
+
+/// Sessions that already read the whole question about a correction.
+pub(crate) const ASKED_DIR: &str = "asked";
 
 fn handle_stop(payload: &HookPayload) {
     let Some(session_id) = payload.session() else {

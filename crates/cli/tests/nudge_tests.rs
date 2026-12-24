@@ -1,4 +1,6 @@
-use saispace_core::learning::{CORRECTION_REMINDER, RULE_REMINDER, STOP_REMINDER};
+use saispace_core::learning::{
+    CORRECTION_REMINDER, CORRECTION_REMINDER_AGAIN, RULE_REMINDER, STOP_REMINDER,
+};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -605,4 +607,24 @@ fn stop_names_repeated_errors_and_suggests_a_trigger() {
     assert!(reason.starts_with(STOP_REMINDER), "{reason}");
     assert!(reason.contains("`exit code 144` (2 times)"), "{reason}");
     assert!(reason.contains("--trigger"), "{reason}");
+}
+
+#[test]
+fn a_session_reads_the_whole_question_once() {
+    let sb = NudgeSandbox::new("asked");
+    let list = sb.run_sai(&["memory", "list"], None, &[]);
+    assert!(list.status.success() && sb.db_path().exists());
+    let ask = |session: &str| {
+        let payload = serde_json::json!({
+            "hook_event_name": "UserPromptSubmit", "session_id": session, "prompt": "No hagas eso, usa bun",
+        });
+        let out = sb.run_sai(&["memory", "nudge"], Some(&payload.to_string()), &[]);
+        stdout_str(&out).trim().to_string()
+    };
+    assert_eq!(ask("s1"), CORRECTION_REMINDER);
+    assert_eq!(ask("s1"), CORRECTION_REMINDER_AGAIN);
+    assert_eq!(ask("s2"), CORRECTION_REMINDER);
+    let compacted = r#"{"hook_event_name":"SessionStart","session_id":"s1","source":"compact"}"#;
+    sb.run_sai(&["memory", "context"], Some(compacted), &[]);
+    assert_eq!(ask("s1"), CORRECTION_REMINDER, "it left the context");
 }

@@ -330,6 +330,18 @@ fn compile_matcher(def: &RuleDef) -> RulesResult<Matcher> {
     })
 }
 
+fn compile(def: &RuleDef, include: GlobSet) -> RulesResult<Compiled> {
+    def.validate()?;
+    Ok(Compiled {
+        include,
+        exclude: glob_set(&def.id, &def.exclude)?,
+        only_if: optional_regex(&def.id, def.only_if.as_deref())?,
+        unless: optional_regex(&def.id, def.unless.as_deref())?,
+        def: def.clone(),
+        matcher: compile_matcher(def)?,
+    })
+}
+
 impl Engine {
     /// # Errors
     ///
@@ -345,18 +357,24 @@ impl Engine {
         }
         let rules = defs
             .iter()
-            .map(|def| {
-                def.validate()?;
-                Ok(Compiled {
-                    include: glob_set(&def.id, &def.files)?,
-                    exclude: glob_set(&def.id, &def.exclude)?,
-                    only_if: optional_regex(&def.id, def.only_if.as_deref())?,
-                    unless: optional_regex(&def.id, def.unless.as_deref())?,
-                    def: def.clone(),
-                    matcher: compile_matcher(def)?,
-                })
-            })
+            .map(|def| compile(def, glob_set(&def.id, &def.files)?))
             .collect::<RulesResult<Vec<_>>>()?;
+        Ok(Self { rules })
+    }
+
+    /// Only the rules that apply to one file, so the others cost nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`], for the rules that apply.
+    pub fn for_file(defs: &[RuleDef], rel: &str) -> RulesResult<Self> {
+        let mut rules = Vec::new();
+        for def in defs {
+            let include = glob_set(&def.id, &def.files)?;
+            if include.is_match(rel) {
+                rules.push(compile(def, include)?);
+            }
+        }
         Ok(Self { rules })
     }
 

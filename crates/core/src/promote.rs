@@ -4,11 +4,14 @@
 //! the lesson's error share, tried on the commands that agents already ran.
 
 use crate::models::MemoryKind;
-use crate::recall::{Guard, GuardAction, MAX_TRIGGER_CHARS, normalize_text, normalize_trigger};
+use crate::recall::{
+    Guard, GuardAction, MAX_TRIGGER_CHARS, file_guard_fires, normalize_text, normalize_trigger,
+};
 use crate::secret_scrub::{has_credential_assignment, scrub};
 use crate::shell::text_spans;
 use crate::shell_history::{Outcome, ShellCall};
 use std::collections::{BTreeSet, HashSet};
+use std::path::Path;
 
 const PROGRAM_START: &str = r"(^|[\s;&|(])";
 const WORD_END: &str = r"([\s;&|)]|$)";
@@ -96,17 +99,41 @@ pub struct GuardProposal {
     pub replay: Replay,
 }
 
-/// The guards for what the agent says that a lesson always forbids: shell
-/// commands as they are typed, and globs of files not to edit. Which ones is a
-/// judgement about the lesson, in any language, so the agent makes it.
+/// What the agent says that a lesson always forbids. It is a judgement about
+/// the lesson, in any language, so the agent makes it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Forbidden<'a> {
+    /// Shell commands as they are typed.
+    pub run: &'a [String],
+    /// Globs of files not to edit.
+    pub edit: &'a [String],
+    /// Code not to write: `<glob>: <code>`, with the code as it is typed or as
+    /// a `/regex/`.
+    pub write: &'a [String],
+}
+
+impl Forbidden<'_> {
+    /// The kind of a memory saved without one. What is always forbidden is a
+    /// rule, and a note would not be shown as such.
+    #[must_use]
+    pub const fn default_kind(&self) -> MemoryKind {
+        if self.run.is_empty() && self.edit.is_empty() && self.write.is_empty() {
+            MemoryKind::Note
+        } else {
+            MemoryKind::Preference
+        }
+    }
+}
+
+/// The guards for what a lesson forbids in the project at `root`.
 ///
 /// # Errors
 ///
 /// Returns a message for the agent when one of them cannot be a guard.
 pub fn guards_for(
     kind: MemoryKind,
-    never_run: &[String],
-    never_edit: &[String],
+    forbidden: Forbidden<'_>,
+    root: Option<&Path>,
 ) -> Result<Vec<String>, String> {
     // The agent's own conclusion may be wrong, so it only warns.
     let action = if kind == MemoryKind::Bugfix {
@@ -114,7 +141,7 @@ pub fn guards_for(
     } else {
         GuardAction::Stop
     };
-    let commands = never_run.iter().map(|command| {
+    let commands = forbidden.run.iter().map(|command| {
         // "./deploy.sh (with changes)": a condition, which no command holds.
         let regex = command_regex(command)
             .filter(|_| !command.contains(" ("))
@@ -123,10 +150,81 @@ pub fn guards_for(
             })?;
         normalize_trigger(&action.guard(&regex))
     });
-    let files = never_edit
+    let files = forbidden.edit.iter().map(|glob| {
+        let guard = normalize_trigger(&action.file_guard(glob.trim()))?;
+        match root.and_then(|root| too_wide(root, &guard)) {
+            Some(reason) => Err(format!("'{glob}' {reason}")),
+            None => Ok(guard),
+        }
+    });
+    let code = forbidden.write.iter().map(|item| code_guard_of(item));
+    commands.chain(files).chain(code).collect()
+}
+
+/// Below this many files, a guard on most of them may be right.
+const MIN_WIDE_FILES: usize = 10;
+
+/// Why a guard would stop most of the work: `src/**` and `migrations/**` look
+/// the same, and only the files of the project tell them apart.
+fn too_wide(root: &Path, guard: &str) -> Option<String> {
+    if !guard.contains(['*', '?']) {
+        return None;
+    }
+    let listed = crate::git_history::git(root, &["ls-files"])?;
+    let covered = listed
+        .lines()
+        .filter(|path| file_guard_fires(guard, path).is_some())
+        .count();
+    let all = listed.lines().count();
+    (covered >= MIN_WIDE_FILES && covered * 2 > all).then(|| {
+        format!("covers {covered} of the {all} files of the project: name only the ones never to edit, or leave it out if it depends")
+    })
+}
+
+/// `src/**/*.ts: any` as a guard on code.
+fn code_guard_of(item: &str) -> Result<String, String> {
+    let wrong = || format!("'{item}' must be '<glob>: <code>', like 'src/**/*.ts: any'");
+    let (glob, code) = item.split_once(": ").ok_or_else(wrong)?;
+    let (glob, code) = (glob.trim(), code.trim());
+    let regex = match code.strip_prefix('/').and_then(|c| c.strip_suffix('/')) {
+        Some(regex) if !regex.is_empty() => regex.to_string(),
+        _ if is_regex_syntax(code) => code.to_string(),
+        _ => literal_regex(code),
+    };
+    if glob.is_empty() || glob.contains(char::is_whitespace) || regex.is_empty() {
+        return Err(wrong());
+    }
+    normalize_trigger(&format!("forbid:{glob}:{regex}"))
+}
+
+/// Agents forget the slashes. Taken letter by letter, `#[0-9a-f]{6}` would never
+/// be found in the code, and nobody would know. `rows[n-1]` is still code.
+fn is_regex_syntax(code: &str) -> bool {
+    let has_class = [r"\b", r"\s", r"\w", r"\d"]
         .iter()
-        .map(|glob| normalize_trigger(&action.file_guard(glob.trim())));
-    commands.chain(files).collect()
+        .any(|class| code.contains(class));
+    let has_range = code
+        .split('[')
+        .skip(1)
+        .filter_map(|rest| rest.split_once(']'))
+        .any(|(set, _)| {
+            ["0-9", "a-z", "A-Z", "a-f", "A-F"]
+                .iter()
+                .any(|range| set.contains(range))
+        });
+    has_class || has_range
+}
+
+/// The code as it is typed. A word stays a word: `any` is not in `many`.
+fn literal_regex(code: &str) -> String {
+    let is_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let edge = |is_word: bool| if is_word { r"\b" } else { "" };
+    format!(
+        "{}{}{}",
+        edge(is_word(code.chars().next())),
+        escape(code),
+        edge(is_word(code.chars().last()))
+    )
 }
 
 /// The guard that fits best what the commands that hit the lesson's error
@@ -302,6 +400,38 @@ fn shared_patterns(content: &str, calls: &[ShellCall]) -> Vec<String> {
 mod tests {
     use super::*;
 
+    fn guards_on(kind: MemoryKind, run: &[String], edit: &[String]) -> Result<Vec<String>, String> {
+        let forbidden = Forbidden {
+            run,
+            edit,
+            write: &[],
+        };
+        guards_for(kind, forbidden, None)
+    }
+
+    #[test]
+    fn code_is_taken_as_it_is_typed_or_as_a_regex() {
+        for (item, guard) in [
+            ("src/**/*.js: alert(", r"forbid:src/**/*.js:\balert\("),
+            ("*.ts: any", r"forbid:*.ts:\bany\b"),
+            ("*.css: /#[0-9a-f]{6}/", "forbid:*.css:#[0-9a-f]{6}"),
+        ] {
+            assert_eq!(code_guard_of(item).as_deref(), Ok(guard));
+        }
+        for (item, guard) in [
+            ("*.css: #[0-9a-fA-F]{3,8}", "forbid:*.css:#[0-9a-fA-F]{3,8}"),
+            (r"*.js: \bvar\b", r"forbid:*.js:\bvar\b"),
+            (r"*.js: rows[0]", r"forbid:*.js:\brows\[0\]"),
+            (r"*.js: rows[n-1]", r"forbid:*.js:\brows\[n-1\]"),
+            (r#"*.js: "\n""#, r#"forbid:*.js:"\\n""#),
+        ] {
+            assert_eq!(code_guard_of(item).as_deref(), Ok(guard), "{item}");
+        }
+        for item in ["any", ": any", "a b: any", "../x: any", "*: any", "*.ts: "] {
+            assert!(code_guard_of(item).is_err(), "{item}");
+        }
+    }
+
     fn call(command: &str, outcome: Outcome) -> ShellCall {
         ShellCall {
             command: command.to_string(),
@@ -310,7 +440,7 @@ mod tests {
     }
 
     fn guard_on(command: &str) -> Guard {
-        let guards = guards_for(MemoryKind::Preference, &[command.to_string()], &[]);
+        let guards = guards_on(MemoryKind::Preference, &[command.to_string()], &[]);
         Guard::parse(&guards.expect(command)[0]).expect(command)
     }
 
@@ -359,9 +489,9 @@ mod tests {
     fn the_word_of_the_user_stops_and_a_conclusion_of_the_agent_warns() {
         let run = ["git add -A".to_string()];
         let edit = ["migrations/*.sql".to_string()];
-        let stop = guards_for(MemoryKind::Preference, &run, &edit).expect("guards");
+        let stop = guards_on(MemoryKind::Preference, &run, &edit).expect("guards");
         assert!(stop[0].starts_with("cmd:") && stop[1] == "file:migrations/*.sql");
-        let warn = guards_for(MemoryKind::Bugfix, &run, &edit).expect("guards");
+        let warn = guards_on(MemoryKind::Bugfix, &run, &edit).expect("guards");
         assert!(warn[0].starts_with("cmd-warn:") && warn[1] == "file-warn:migrations/*.sql");
         for (run, edit) in [
             ("", "a"),
@@ -369,7 +499,7 @@ mod tests {
             ("ls", "/etc/hosts"),
             ("ls", "*"),
         ] {
-            let wrong = guards_for(
+            let wrong = guards_on(
                 MemoryKind::Preference,
                 &[run.to_string()],
                 &[edit.to_string()],
