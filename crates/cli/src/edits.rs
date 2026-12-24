@@ -41,7 +41,7 @@ const PATH_KEYS: &[&str] = &[
     "AbsolutePath",
 ];
 const PATCH_MARKS: &[&str] = &["*** Update File: ", "*** Delete File: ", "*** Add File: "];
-const MAX_FILE_BYTES: u64 = 512 * 1024;
+pub(crate) const MAX_FILE_BYTES: u64 = 512 * 1024;
 const MAX_FINDINGS: usize = 5;
 /// A command that prints more files is a search, not a file being opened.
 const MAX_FILES_READ: usize = 5;
@@ -50,9 +50,9 @@ const MAX_FILES_CHANGED: usize = 200;
 
 pub(crate) struct ChangedFile {
     /// The folder whose checks look at the file.
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     /// Relative to `root`, with `/`.
-    rel: String,
+    pub(crate) rel: String,
     /// Relative to the project, as lessons and guards name it.
     pub(crate) in_project: String,
 }
@@ -138,7 +138,7 @@ fn tracked_in(folder: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn base_of(payload: &HookPayload) -> PathBuf {
+pub(crate) fn base_of(payload: &HookPayload) -> PathBuf {
     payload
         .project_dir()
         .map(PathBuf::from)
@@ -258,22 +258,25 @@ fn fingerprint(finding: &Finding) -> String {
     command_fingerprint(&format!("{} {} {snippet}", finding.rule, finding.path))
 }
 
+/// What git prints in `folder`, or `None` when it fails.
+pub(crate) fn git_output(folder: &Path, args: &[&str]) -> Option<String> {
+    let mut command = Command::new("git");
+    for var in REPO_ENV_VARS {
+        command.env_remove(var);
+    }
+    command
+        .args(args)
+        .current_dir(folder)
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+}
+
 /// The file in the last commit, empty when it was not there. `None` when git
 /// cannot say: then nothing tells what is new, and nothing is reported.
-fn text_at_head(file: &ChangedFile) -> Option<String> {
-    let git = |args: &[&str]| {
-        let mut command = Command::new("git");
-        for var in REPO_ENV_VARS {
-            command.env_remove(var);
-        }
-        command
-            .args(args)
-            .current_dir(&file.root)
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .and_then(|out| String::from_utf8(out.stdout).ok())
-    };
+pub(crate) fn text_at_head(file: &ChangedFile) -> Option<String> {
+    let git = |args: &[&str]| git_output(&file.root, args);
     git(&["show", &format!("HEAD:./{}", file.rel)]).or_else(|| {
         let is_new = match git(&["ls-tree", "HEAD", "--", &file.rel]) {
             Some(listed) => listed.is_empty(),

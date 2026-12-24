@@ -22,6 +22,7 @@ pub mod standing_rule;
 pub mod tech;
 pub mod timeline;
 pub mod topic_key;
+pub mod verify;
 pub mod written_files;
 
 pub use db::Db;

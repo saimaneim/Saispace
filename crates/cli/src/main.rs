@@ -46,6 +46,7 @@ mod style;
 mod sync;
 mod tui;
 mod upgrade;
+mod verify_gate;
 
 use clap::{Parser, Subcommand};
 use std::process::ExitCode;

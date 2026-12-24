@@ -1,10 +1,10 @@
 [
   {
     "link_id": "cli-docs-drift",
-    "source_hash": "38f6d249715e551d",
+    "source_hash": "bcb5bf94f3cc39dc",
     "target_ref": "docs/cli.md##CLI reference",
     "status": "acked",
-    "ack_reason": "the Reading code section went away with the command"
+    "ack_reason": "main.rs only declares the module of the Stop gate: no command or flag changed"
   },
   {
     "link_id": "mcp-docs-drift",
