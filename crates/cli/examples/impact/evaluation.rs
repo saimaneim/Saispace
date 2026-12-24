@@ -56,6 +56,9 @@ struct Arguments {
     /// which its own memory would not have
     #[arg(long)]
     own_memory: bool,
+    /// Fill both memories first with the same lessons about something else
+    #[arg(long)]
+    crowded: bool,
     /// Runs at the same time
     #[arg(long, default_value_t = 4)]
     jobs: usize,
@@ -118,6 +121,8 @@ pub struct Run {
     pub task: &'static Task,
     pub repetition: usize,
     pub with_saispace: bool,
+    /// Whether the memory starts with lessons about something else.
+    pub crowded: bool,
 }
 
 impl Run {
@@ -136,6 +141,7 @@ pub fn plan(tasks: &[&'static Task], repetitions: usize, seed: u64) -> Vec<Run> 
                     task,
                     repetition,
                     with_saispace,
+                    crowded: false,
                 })
             })
         })
@@ -158,6 +164,9 @@ pub fn run(run: &Run, agent: &Agent, programs: &Path, seed: u64) -> io::Result<R
                 ..
             }
         );
+    if run.crowded {
+        lab.crowd()?;
+    }
     let hold = |prompts: &[&str], session: &str| -> io::Result<Session> {
         match agent {
             Agent::Simulated(_, policy) => {
@@ -340,6 +349,9 @@ pub fn run_from_arguments() -> io::Result<()> {
         return Err(usage(format!("the results file is of {}", other.agent)));
     }
     let mut pending = plan(&tasks, arguments.repetitions, arguments.seed);
+    for run in &mut pending {
+        run.crowded = arguments.crowded;
+    }
     pending.retain(|run| {
         let excluded = arguments.without_only && run.with_saispace;
         let recorded = records.iter().any(|done| {

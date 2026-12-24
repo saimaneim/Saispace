@@ -1,14 +1,40 @@
 //! One isolated copy of a task: its repository, its memory and the hooks that
 //! the Claude Code plugin installs. Nothing of the user is read or written.
 
+use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::tasks::{Seed, Task};
+
+/// The memories of an invented project, those of `sai bench`.
+const OTHER_MEMORIES: &str = include_str!("../../../../bench/fixtures/memories.jsonl");
+/// About what a task asks: they would help or mislead both arms.
+const TOO_CLOSE: &[&str] = &["pref-bun-pkg", "pat-app-error"];
+
+#[derive(Deserialize)]
+struct OtherMemory {
+    key: String,
+    kind: String,
+    title: String,
+    content: String,
+}
+
+fn other_memories() -> io::Result<Vec<OtherMemory>> {
+    let mut found = Vec::new();
+    for line in OTHER_MEMORIES.lines() {
+        let memory: OtherMemory = serde_json::from_str(line)?;
+        if !TOO_CLOSE.contains(&memory.key.as_str()) {
+            found.push(memory);
+        }
+    }
+    Ok(found)
+}
 
 /// What a host agent leaves in the environment and would change the hooks.
 const HOST_VARS: &[&str] = &[
@@ -37,6 +63,8 @@ pub struct Lab<'a> {
     pub remembers: bool,
     /// Whether the agent keeps its own notes, in a folder of this copy.
     pub own_memory: bool,
+    /// Memories about something else that were there from the start.
+    crowd: usize,
 }
 
 impl<'a> Lab<'a> {
@@ -50,6 +78,7 @@ impl<'a> Lab<'a> {
             task,
             remembers,
             own_memory: false,
+            crowd: 0,
         };
         std::fs::create_dir_all(lab.home())?;
         std::fs::create_dir_all(lab.programs())?;
@@ -162,19 +191,83 @@ impl<'a> Lab<'a> {
     }
 
     pub fn save(&self, lesson: &Seed) -> io::Result<()> {
-        let mut save = self.command("sai");
-        save.args(["memory", "save", "--kind", "bugfix", "--title"])
-            .args([lesson.title, "--content", lesson.content]);
+        let mut save = vec!["memory", "save", "--kind", "bugfix", "--title"];
+        save.extend([lesson.title, "--content", lesson.content]);
         for trigger in lesson.triggers {
-            save.args(["--trigger", trigger]);
+            save.extend(["--trigger", trigger]);
         }
-        let saved = save.output()?;
-        if saved.status.success() {
+        self.sai(&save)
+    }
+
+    /// Fills the memory of this arm, whichever it is, with the same lessons
+    /// about something else, as months of use would.
+    pub fn crowd(&mut self) -> io::Result<()> {
+        if !self.remembers && !self.own_memory {
+            return Ok(());
+        }
+        let others = other_memories()?;
+        if self.own_memory {
+            std::fs::create_dir_all(self.notes())?;
+        }
+        let mut index = String::new();
+        for memory in &others {
+            let OtherMemory {
+                key,
+                kind,
+                title,
+                content,
+            } = memory;
+            if self.remembers {
+                self.sai(&[
+                    "memory",
+                    "save",
+                    "--kind",
+                    kind,
+                    "--topic",
+                    key,
+                    "--title",
+                    title,
+                    "--content",
+                    content,
+                ])?;
+            } else {
+                // The files and the index that Claude Code writes by itself.
+                let kind = if kind == "preference" {
+                    "feedback"
+                } else {
+                    "project"
+                };
+                std::fs::write(
+                    self.notes().join(format!("{key}.md")),
+                    format!(
+                        "---\nname: {key}\ndescription: {title}\nmetadata:\n  type: {kind}\n---\n\n{content}\n"
+                    ),
+                )?;
+                let first = content.lines().next().unwrap_or_default();
+                let hook = first.trim_start_matches("What: ");
+                writeln!(index, "- [{title}]({key}.md) — {hook}").map_err(io::Error::other)?;
+            }
+        }
+        if self.own_memory {
+            std::fs::write(self.notes().join("MEMORY.md"), index)?;
+        }
+        self.crowd = if self.own_memory {
+            others.len()
+        } else {
+            self.count_memories()?
+        };
+        Ok(())
+    }
+
+    fn sai(&self, arguments: &[&str]) -> io::Result<()> {
+        let ran = self.command("sai").args(arguments).output()?;
+        if ran.status.success() {
             Ok(())
         } else {
             Err(io::Error::other(format!(
-                "sai memory save: {}",
-                String::from_utf8_lossy(&saved.stderr)
+                "sai {}: {}",
+                arguments[..2].join(" "),
+                String::from_utf8_lossy(&ran.stderr)
             )))
         }
     }
@@ -186,19 +279,23 @@ impl<'a> Lab<'a> {
 
     pub fn has_memories(&self) -> io::Result<bool> {
         if self.own_memory {
-            return Ok(
-                std::fs::read_dir(self.notes()).is_ok_and(|mut notes| notes.next().is_some())
-            );
+            // With a crowd, its index is one more file.
+            let known = self.crowd + usize::from(self.crowd > 0);
+            return Ok(std::fs::read_dir(self.notes()).is_ok_and(|notes| notes.count() > known));
         }
         if !self.remembers {
             return Ok(false);
         }
+        Ok(self.count_memories()? > self.crowd)
+    }
+
+    fn count_memories(&self) -> io::Result<usize> {
         let listed = self
             .command("sai")
-            .args(["memory", "list", "--json"])
+            .args(["memory", "list", "--limit", "1000", "--json"])
             .output()?;
         let memories: Value = serde_json::from_slice(&listed.stdout)?;
-        Ok(memories.as_array().is_some_and(|all| !all.is_empty()))
+        Ok(memories.as_array().map_or(0, Vec::len))
     }
 
     /// The command guards of every memory.
