@@ -79,16 +79,18 @@ again later, with 58 notes about other things already in every memory.
 | Claude's own memory, 20 mistakes | 22 of 60 | **1 of 60** | $0.0090 | **$0.0068** |
 | claude-mem 17.20, the 10 hardest | 18 of 30 | **1 of 30** | $0.0139 | **$0.0073** |
 | Engram 3.9, the 10 hardest | 4 of 30 | **0 of 30** | $0.0087 | **$0.0073** |
-| The work goes on in OpenCode, 9 of those 10, half the runs | 17 of 18 | **0 of 15** | | |
+| The work goes on in OpenCode, cut short (see below) | 17 of 18 | **0 of 15** | | |
 | The session is compacted, the 10 hardest | 0 of 30 | 0 of 30 | $0.0101 | **$0.0090** |
 
 - **It costs less, not more:** a quarter less than Claude's own memory with both
   Haiku and Sonnet ($0.131 to $0.097).
 - **What Claude Code learns, the next agent knows.** Without saispace OpenCode
-  started from nothing.
+  started from nothing. That row stopped at 33 of 60 runs, in random order, when
+  the free quota of its model ran out: that is why its two counts differ.
 - **Engram holds up well.** The gap is small, and with its version 3.7 (2 of 30) it
   was no real difference. saispace read a third fewer tokens than both.
-- **After a compaction it changes nothing:** the summary keeps the correction.
+- **After compacting a short session it changes nothing:** the summary keeps the
+  correction. A long one was not tried.
 - **Sonnet 5.6 hardly repeats what you corrected:** 1 of 40 runs with its own
   memory, and none with saispace, claude-mem or Engram. There saispace saves
   money: 19 % less than claude-mem and 27 % less than Engram per run.

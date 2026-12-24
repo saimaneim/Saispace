@@ -1,18 +1,18 @@
 # Compared with other memories
 
-Read on 2026-12-23 from each project's own documentation and source. These
+Read on 2026-12-23, and claude-mem again on 2026-12-24, from each project's own documentation and source. These
 projects move fast: check the links before you decide. Tell us in an issue if a
 row is wrong or out of date.
 
 | | saispace | [claude-mem][cm] | [Engram][en] | [agentmemory][am] | Claude Code's own memory |
 |---|---|---|---|---|---|
-| Version read | 0.6.0 | 17.19.0 | 3.9.0 | 0.9.39 | [docs][cc], 2.1.356 |
+| Version read | This one | 17.20.1 | 3.9.0 | 0.9.39 | [docs][cc], 2.1.356 |
 | Made for | Not repeating a mistake | Picking up where the last session ended | Decisions and fixes the agent saves on purpose | Shared history across agents, with search | Notes Claude keeps for itself |
 | What gets saved | Lessons the agent saves when it is corrected or finds the way out of an error | Everything the agent does, summarised by a second agent | What the agent saves with `mem_save` | Session events, recorded by hooks, and lessons the agent saves | What Claude decides, as Markdown |
 | Stops a shell command or a file change that repeats a mistake | Yes, with a guard made from the lesson | Not found. It can stop a whole-file read when it knows the file | Not found. It can refuse calls to its own tools | Not found: its `PreToolUse` hook adds context, and only if you turn it on | No: "They aren't enforced configuration" |
-| Turns a lesson into a code check | Yes, `sai lesson promote` and `sai check` | Not found. It suggests rules, which you approve into a file | Not found | Not found | No |
+| Turns a lesson into a code check | Yes, `sai lesson promote` and `sai check` | Not found. It suggests rules, which you approve into a file, and recalls the ones marked as standing before each prompt | Not found | Not found | No |
 | Runs in the background | Nothing | A local worker (Bun) | A local server for session tracking | A local server and a viewer | Nothing |
-| Model calls of its own | None | Yes, to take the notes | None needed | Optional | Within Claude's session |
+| Model calls of its own | None | Yes, to take the notes and to pick the standing rules that fit a prompt | None needed | Optional | Within Claude's session |
 | Search | Keywords (FTS5) | Keywords and local embeddings | Keywords (FTS5) | Keywords; embeddings and graph optional | Loads the index, reads files on demand |
 | Sync between machines | A file in git | Optional paid cloud | Git or optional cloud | Workspaces on a shared server | None |
 | License | MIT | Apache-2.0 | MIT | Apache-2.0 | Part of Claude Code |
@@ -51,7 +51,7 @@ Sonnet 5.6 repeated nothing with any of the three, on the ten tasks, and saispac
 cost 19 % less than claude-mem and 27 % less than Engram 3.9.0.
 
 Engram comes close, and with 3.7.2 there is no real difference: it keeps what the
-user says word for word.
+user says word for word, and shows the last ten messages.
 claude-mem wrote down what had been done rather than the rule. It is made to pick
 up the work where it was left, which this does not measure.
 

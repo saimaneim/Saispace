@@ -290,7 +290,10 @@ Haiku 5.5, three repetitions:
 
 - **Engram: no difference in mistakes** (-7 points, -21 to 0). Haiku never saved a
   memory with it, but Engram keeps every message of the user and shows the last
-  ones at the start, so the correction was there. saispace read 35 % fewer tokens
+  ones at the start, so the correction was there. It shows the last ten, and here the
+  next session came right after: with more messages in between, the correction leaves
+  that list and only a saved memory would bring it back. We did not measure that.
+  saispace read 35 % fewer tokens
   (-102,224, -118,157 to -88,472) and cost 13 % less.
 - **Engram 3.9.0**, the newest, was run after the version that we had installed,
   against the same thirty runs of saispace: 4 of 30 mistakes, 299,070 tokens and
@@ -299,7 +302,10 @@ Haiku 5.5, three repetitions:
 - **claude-mem: a clear difference** (-57 points, -79 to -29). It wrote
   something down in all thirty runs. In the failed ones that we read, it was what
   had been done ("docs/progress.md logs the VAT change") and not the rule that the
-  user gave. Its cost includes the calls that its own worker makes.
+  user gave. Its list of standing rules (*Top of mind*, new in 17.20.0) is
+  filled by the agent: Haiku marked nothing in any run, and Sonnet did in nine of
+  ten. Its cost includes the calls that its own
+  worker makes.
 
 **With Sonnet 5.6**, once per task. The saispace arm is the same against both and is
 shared. Three of its tasks had already run twice: both runs count, averaged.
@@ -317,7 +323,8 @@ shared. Three of its tasks had already run twice: both runs count, averaged.
 
 **After a compaction**, in the same conversation, Claude's own memory against
 saispace: nobody repeated a mistake, 0 of 30 and 0 of 30. The summary keeps the
-correction. saispace cost 10 % less.
+correction. saispace cost 10 % less. This was a short session, compacted right after
+the correction: in a long one, or after several compactions, the result may differ.
 
 **In another agent:** the user corrects Claude Code, and the next request is made
 in OpenCode 2.6.7 with a free model (`deepseek-v4.1-flash-free`), with saispace
@@ -328,7 +335,7 @@ connected to both or with nothing:
 | Mistake repeated | 17 of 18 | 0 of 15 |
 | Task completed | 17 of 18 | 15 of 15 |
 
-Only 33 of the 60 planned runs: the free quota of OpenCode ran out, and was still
+Only 33 of the 60 planned runs, which go in random order: the free quota of OpenCode ran out, and was still
 closed when we wrote this. They cover seven of the ten tasks without saispace and
 nine with it. In the twelve pairs that have both arms the difference is
 -86 points (-100 to -50).

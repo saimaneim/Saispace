@@ -1,9 +1,12 @@
 //! Another memory tool in the arm without saispace, as its own installer
 //! leaves it. `rival.sh` holds the box it runs in and how it is installed.
 
+use std::collections::BTreeSet;
 use std::io;
+use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 use serde::Deserialize;
 use serde_json::json;
@@ -33,11 +36,23 @@ struct Spent {
     tokens: u64,
 }
 
+/// Ports of this evaluation. The system may give the same one twice, because
+/// nobody holds it until the server in the box starts.
+static GIVEN: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
+
 /// Both tools leave a server in the box, and the boxes share the network: a
-/// port that nobody had when the session started.
+/// port that nobody has, and that no other box was given.
 fn free_port() -> io::Result<u16> {
-    let taken = std::net::TcpListener::bind(("127.0.0.1", 0))?;
-    Ok(taken.local_addr()?.port())
+    let mut given = GIVEN
+        .lock()
+        .map_err(|_| io::Error::other("a run crashed"))?;
+    for _ in 0..100 {
+        let port = TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port();
+        if given.insert(port) {
+            return Ok(port);
+        }
+    }
+    Err(io::Error::other("no port is left for another box"))
 }
 
 impl Rival {
@@ -123,5 +138,25 @@ impl Rival {
                 .and_then(|count| count.trim().parse().ok())
                 .ok_or_else(|| io::Error::other("the rival did not say what it holds"))?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_two_boxes_get_the_same_port() {
+        let boxes: Vec<_> = (0..8)
+            .map(|_| {
+                std::thread::spawn(|| (0..100).map(|_| free_port()).collect::<Result<Vec<_>, _>>())
+            })
+            .collect();
+        let mut ports = Vec::new();
+        for thread in boxes {
+            ports.extend(thread.join().expect("thread").expect("a port"));
+        }
+        let given: BTreeSet<_> = ports.iter().collect();
+        assert_eq!(given.len(), ports.len());
     }
 }
