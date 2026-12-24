@@ -1,7 +1,7 @@
 # MCP server
 
-`saispace-mcp` speaks MCP over stdio and exposes the same database as the CLI
-and the desktop app. It has no network listener and needs no account or API
+`saispace-mcp` speaks MCP over stdio and exposes the same database as the CLI.
+It has no network listener and needs no account or API
 key. The tool names, input schemas and compatibility guarantee are in
 [mcp-contract.md](mcp-contract.md).
 
@@ -59,9 +59,9 @@ most agents only call what they see. For the same job:
 | `link_memories` | Name the id or `topic_key` of the other memory in the text, or `sai memory connect` |
 | `tidy_memories` | `sai memory tidy` |
 | `register_project` | Saving the first memory registers it, or `sai init` |
-| `memory_timeline` | `sai tui`, the desktop app |
+| `memory_timeline` | `sai tui` |
 | `doctor`, `mem_anchor_status` (deprecated) | `sai doctor`, `sai anchor status` |
-| `list_projects` (deprecated), `get_project_context` | The desktop app |
+| `list_projects` (deprecated), `get_project_context` | `sai tui` |
 | `upsert_tech_rule` | A `preference`, or `sai rule add` for what a check can hold. `search_memory` still finds the saved ones |
 
 `save_memory` asks in every call what the memory forbids in every situation:
@@ -84,7 +84,7 @@ Example `save_memory` payload:
 ```json
 {
   "title": "SQLite as single store",
-  "content": "CLI, MCP and desktop share one SQLite DB.",
+  "content": "CLI and MCP share one SQLite DB.",
   "kind": "decision",
   "topic_key": "architecture/storage"
 }

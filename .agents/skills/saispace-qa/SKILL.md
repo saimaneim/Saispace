@@ -14,10 +14,6 @@ description: Run and interpret the saispace verification and release gate (`sai 
 cargo fmt --all -- --check
 cargo clippy --all-targets -q -- -D warnings -W clippy::pedantic
 cargo test -q
-# desktop Rust crate only when it or core/Cargo changed
-cargo clippy -p saispace-desktop --all-targets -q -- -D warnings -W clippy::pedantic
-cargo test -p saispace-desktop -q
-(cd apps/desktop && bun run check && bun run lint && bun test)
 (cd integrations/opencode && bun check && bun test)
 cargo run -q -p saispace-cli -- check
 cargo run -q -p saispace-cli -- bench --compare
@@ -53,7 +49,7 @@ README misses a command or an agent.
   co-author, no "Generated with" trailers.
 - release-please turns merges to `main` into a release PR: version bump and
   changelog come from the commit types. Merging it tags `vX.Y.Z` and publishes
-  `sai`, `saispace-mcp`, the desktop app, `SHA256SUMS`, `install.sh` and the
+  `sai`, `saispace-mcp`, `SHA256SUMS`, `install.sh` and the
   Homebrew formula. A breaking change needs `!` or a `BREAKING CHANGE:` footer.
 - After merging a PR, delete its branch (remote and local) unless it is `main`
   or another long-lived branch.

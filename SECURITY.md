@@ -24,7 +24,7 @@ Do **not** open a public issue.
 - Fallback if advisories fail: email samiLiebre@proton.me.
 
 Please include the version (`sai --version`), the interface you used (`sai`,
-`saispace-mcp`, `sai tui`, desktop app), the steps to reproduce and what an
+`saispace-mcp`, `sai tui`), the steps to reproduce and what an
 attacker gets. A redacted database or a failing test is more useful than a
 description.
 
@@ -45,10 +45,8 @@ Anything that breaks one of these promises:
   nothing more: no arbitrary command execution from database content, no path
   traversal outside the paths they accept, no write outside the configured
   database.
-- **The desktop app** does not expose the database to another
-  origin, and its Tauri commands are limited to what the UI needs.
-- **Installer and releases** (`install.sh`, archives, Homebrew formula and
-  cask, checksums) are what the workflow built, not a substituted binary.
+- **Installer and releases** (`install.sh`, archives, Homebrew formula,
+  checksums) are what the workflow built, not a substituted binary.
 
 ## Out of scope
 

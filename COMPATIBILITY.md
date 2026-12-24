@@ -23,7 +23,7 @@ pattern.
 | 0.4.0 | `20261220000000` | 29 |
 | 0.5.0 | `20261221000000` | 30 |
 | 0.6.0 | `20261222000000` | 31 |
-| next release | `20261223000000` | 32 |
+| 0.6.1 | `20261223000000` | 32 |
 
 `sai migrate --dry-run` prints the current database version and the pending
 SQL without touching the file; `sai migrate` applies everything, and
@@ -84,7 +84,7 @@ undo that.
 
 If you must return to an older release:
 
-1. Stop every process using the database (`sai`, the MCP server, the app).
+1. Stop every process using the database (`sai`, the MCP server).
 2. Restore the backup you took before upgrading.
 3. Only then start the older binary.
 

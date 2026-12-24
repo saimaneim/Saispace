@@ -71,7 +71,7 @@ fn git(path: &Path, args: &[&str]) -> Option<String> {
 
 /// Reads up to `limit` first-parent commits, every tag and the GitHub URL.
 /// A folder that is not a repository (or has no commits) yields an empty
-/// history rather than an error: the timeline still shows the plan.
+/// history rather than an error: the timeline still shows the memories.
 #[must_use]
 pub fn read_git_history(path: &Path, limit: usize) -> GitHistory {
     let limit_arg = format!("--max-count={limit}");

@@ -1,9 +1,0 @@
-id = "desktop-launcher-never-removed"
-description = "The app launcher is never removed: a taskbar pin points at its file name and turns blank"
-severity = "error"
-files = ["apps/desktop/src-tauri/src/desktop_entry.rs"]
-fix = "Write or update the .desktop file under the same name; never delete it"
-
-[check]
-kind = "forbid"
-pattern = '\bremove_file\b|\bremove_dir'

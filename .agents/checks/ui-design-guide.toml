@@ -1,5 +1,0 @@
-id = "ui-design-guide"
-description = "App visual guide"
-severity = "error"
-files = ["apps/desktop/src/**/*.{tsx,css}"]
-guide = "Read apps/desktop/DESIGN.md: no borders, no gradients or blur, index.css tokens, sentence case."

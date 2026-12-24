@@ -10,7 +10,6 @@ on:
     paths:
       - '.github/workflows/audit.yml'
       - 'Cargo.lock'
-      - 'apps/desktop/bun.lock'
   schedule:
     - cron: '17 6 * * 1'
   workflow_dispatch:
@@ -31,10 +30,5 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
-      - uses: oven-sh/setup-bun@v2
       - name: Rust crates
         run: cargo audit
-      - name: Desktop packages
-        if: always()
-        working-directory: apps/desktop
-        run: bun audit

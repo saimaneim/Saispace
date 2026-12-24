@@ -1,6 +1,0 @@
-id = "versions-tauri"
-kind = "value"
-description = "The desktop package and the Tauri config move together"
-source = "apps/desktop/package.json::version"
-target = "apps/desktop/src-tauri/tauri.conf.json::version"
-autofix = true

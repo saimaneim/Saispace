@@ -1,6 +1,0 @@
-id = "versions"
-kind = "value"
-description = "The workspace version and the desktop package move together"
-source = "Cargo.toml::workspace.package.version"
-target = "apps/desktop/package.json::version"
-autofix = true

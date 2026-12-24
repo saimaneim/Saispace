@@ -56,8 +56,6 @@ if [ ! -x "$CARGO_HOME/bin/cargo" ] ||
 fi
 
 cd /work
-# Only the CLI and MCP are shipped for old glibc; the desktop app keeps its
-# newer build (webkit2gtk-4.1 and glibc 2.35).
 cargo build --release --locked -p saispace-cli -p saispace-mcp
 
 bash scripts/check-glibc.sh /target/release/sai /target/release/saispace-mcp

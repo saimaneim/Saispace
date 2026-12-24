@@ -18,7 +18,7 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value=='saispace-cli' || @.name.value=='saispace-core' || @.name.value=='saispace-desktop' || @.name.value=='saispace-mcp' || @.name.value=='saispace-rules' || @.name.value=='saispace-tui')].version"
+          "jsonpath": "$.package[?(@.name.value=='saispace-cli' || @.name.value=='saispace-core' || @.name.value=='saispace-mcp' || @.name.value=='saispace-rules' || @.name.value=='saispace-tui')].version"
         },
         {
           "type": "generic",
@@ -31,16 +31,6 @@
         {
           "type": "generic",
           "path": "crates/tui/Cargo.toml"
-        },
-        {
-          "type": "json",
-          "path": "apps/desktop/package.json",
-          "jsonpath": "$.version"
-        },
-        {
-          "type": "json",
-          "path": "apps/desktop/src-tauri/tauri.conf.json",
-          "jsonpath": "$.version"
         }
       ]
     }

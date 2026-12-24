@@ -8,23 +8,17 @@ safe to repeat. At the end, tell the user in one or two lines what you connected
 ```sh
 curl -fsSL https://github.com/saimaneim/saispace/releases/latest/download/install.sh | sh
 
-# or, with Homebrew: the formula brings the CLI and MCP, the cask the macOS app
+# or, with Homebrew
 brew tap saimaneim/saispace https://github.com/saimaneim/saispace
 brew install saimaneim/saispace/saispace
-brew install --cask saimaneim/saispace/saispace-app   # macOS app bundle
 
 sai --version
 ```
 
-This installs `sai` (CLI) and `saispace-mcp` (MCP server); `install.sh` also
-installs `saispace.app` into `~/Applications` on macOS (`SAISPACE_APP_DIR` to
-change it). From a clone: `cargo install --path crates/cli` and `cargo install --path crates/mcp`.
+This installs `sai` (CLI) and `saispace-mcp` (MCP server). From a clone: `cargo install --path crates/cli` and `cargo install --path crates/mcp`.
 
-The CLI and MCP need glibc 2.31 or newer, so they run on Debian 11 and Ubuntu
-20.04. The Linux desktop app needs glibc 2.35 and `libwebkit2gtk-4.1`
-(Ubuntu 22.04+, Debian 12+); on older distributions use the CLI. On macOS the
-app is ad-hoc signed, not notarized: the first launch needs right-click > Open
-or `xattr -dr com.apple.quarantine "$HOME/Applications/saispace.app"`.
+On Linux they need glibc 2.31 or newer, so they run on Debian 11 and Ubuntu
+20.04.
 
 ## 2. Connect your agent
 
@@ -55,4 +49,4 @@ sai import claude-code      # seed memory from your past Claude Code sessions (r
 sai init                    # pin this repo to a project name
 ```
 
-Memory, plans and rules are then available to the agent through the MCP tools (`memory_context`, `search_memory`, `save_memory`) and `sai check`. Full documentation: [README.md](README.md).
+The agent then has the memory through the MCP tools (`memory_context`, `search_memory`, `save_memory`) and the project's rules through `sai check`. Full documentation: [README.md](README.md).

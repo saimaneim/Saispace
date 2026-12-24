@@ -139,7 +139,7 @@ impl AnchorState {
 /// Which memories a query may see.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemoryScope {
-    /// Every memory, from every project (the desktop overview).
+    /// Every memory, from every project.
     All,
     /// Only cross-project memories saved with `global`.
     GlobalOnly,

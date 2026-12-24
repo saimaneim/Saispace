@@ -83,7 +83,7 @@ impl Loader {
         self.project = project;
     }
 
-    /// Every project, in the same order the desktop overview shows them.
+    /// Every project, the pinned ones first.
     ///
     /// # Errors
     ///

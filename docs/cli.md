@@ -25,7 +25,7 @@ project.
 ```sh
 sai memory save --kind decision --topic architecture/storage \
     --title "SQLite as single store" \
-    --content "CLI, MCP and desktop share one SQLite DB."
+    --content "CLI and MCP share one SQLite DB."
 90f0ad12  2026-11-25  [Decision] SQLite as single store  (saispace)
 
 sai memory search "sqlite"      # id, kind, title
@@ -285,7 +285,7 @@ sai kpi lessons               # which lessons work, and which errors come back a
 sai lesson promote <id>       # the guard or check that would hold a lesson; --apply, --enforce, --undo
 sai demo [--json]             # a mistake on Monday, blocked on Tuesday; throwaway database
 sai upgrade [--check]         # install the latest GitHub release, or restore missing parts
-sai tui [--lang en|es]        # browse memories, links, plan, history and status (needs a terminal)
+sai tui [--lang en|es]        # browse memories, links, history and status (needs a terminal)
 ```
 
 ## Benchmarks
@@ -298,20 +298,17 @@ conversations. See [bench.md](bench.md) for the metrics and the measured runs.
 
 Shipped in `.agents/skills`, kept in step by `.agents/links/skills-docs.toml`.
 
-- `frontend-design`
 - `rust-best-practices`
 - `saispace`
 - `saispace-checks`
 - `saispace-qa`
-- `tauri-v2`
-- `web-design-guidelines`
 
 ## Links and drift
 
 `.agents/links/*.toml` declares files that must stay in step:
 
-- `value`: two config paths hold the same scalar (`Cargo.toml::workspace.package.version`
-  to `apps/desktop/package.json::version`), or a generated Markdown block between
+- `value`: two config paths hold the same scalar (`Cargo.toml::package.version`
+  to `package.json::version`), or a generated Markdown block between
   `<!-- sai:link:<id> -->` and `<!-- /sai:link -->` is rendered from a JSONL record.
   With `autofix = true` the scalar is rewritten in place (JSON, TOML and YAML keep
   their formatting, key order and comments).
