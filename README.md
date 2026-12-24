@@ -91,7 +91,7 @@ again later, with 58 notes about other things already in every memory.
 - **After a compaction it changes nothing:** the summary keeps the correction.
 - **Sonnet 5.6 hardly repeats what you corrected:** 1 of 40 runs with its own
   memory, and none with saispace, claude-mem or Engram. There saispace saves
-  money: 19 % less than claude-mem and 26 % less than Engram per run.
+  money: 19 % less than claude-mem and 27 % less than Engram per run.
 - **The mistakes are not ours, the small repositories are:** they show that it
   can help, not how often it will in your work. "The hardest" are the ones where
   Claude's own memory had failed most.

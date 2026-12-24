@@ -47,8 +47,8 @@ Ten mistakes corrected once and tried again in a new session, with Haiku 5.5 and
 | Engram 3.9.0 | 4 of 30 | 0 of 30 | 0.0087 | 0.0073 |
 | claude-mem 17.20.1 | 18 of 30 | 1 of 30 | 0.0139 | 0.0073 |
 
-Sonnet 5.6 repeated nothing with any of the three, in ten runs each, and saispace
-cost 19 % less than claude-mem and 26 % less than Engram 3.9.0.
+Sonnet 5.6 repeated nothing with any of the three, on the ten tasks, and saispace
+cost 19 % less than claude-mem and 27 % less than Engram 3.9.0.
 
 Engram comes close, and with 3.7.2 there is no real difference: it keeps what the
 user says word for word.

@@ -299,22 +299,21 @@ Haiku 5.5, three repetitions:
 - **claude-mem: a clear difference** (-57 points, -79 to -29). It wrote
   something down in all thirty runs. In the failed ones that we read, it was what
   had been done ("docs/progress.md logs the VAT change") and not the rule that the
-  user gave. Its cost includes the
-  calls that its own worker makes.
+  user gave. Its cost includes the calls that its own worker makes.
 
-**With Sonnet 5.6**, once per task. The saispace arm is the same against both, so
-each task ran once and is shared:
+**With Sonnet 5.6**, once per task. The saispace arm is the same against both and is
+shared. Three of its tasks had already run twice: both runs count, averaged.
 
 | | Engram 3.9.0 | claude-mem 17.20.1 | saispace |
 |---|---:|---:|---:|
-| Mistake repeated | 0 of 10 | 0 of 10 | 0 of 10 |
-| Task completed | 10 of 10 | 10 of 10 | 10 of 10 |
-| Tokens per run | 281,288 | 322,287 | 160,959 |
-| Dollars per run | 0.139 | 0.125 | 0.102 |
+| Mistake repeated | 0 of 10 | 0 of 10 | 0 of 13 |
+| Task completed | 10 of 10 | 10 of 10 | 13 of 13 |
+| Tokens per run | 281,288 | 322,287 | 164,706 |
+| Dollars per run | 0.139 | 0.125 | 0.101 |
 
 - **No mistake with any of the three.** What is left is the cost: saispace spent
-  $0.036 less per run than Engram ($0.024 to $0.051) and $0.023 less than
-  claude-mem ($0.009 to $0.040), with 43 % and 50 % fewer tokens.
+  $0.037 less per run than Engram ($0.026 to $0.051) and $0.024 less than
+  claude-mem ($0.012 to $0.040), with 41 % and 49 % fewer tokens.
 
 **After a compaction**, in the same conversation, Claude's own memory against
 saispace: nobody repeated a mistake, 0 of 30 and 0 of 30. The summary keeps the
