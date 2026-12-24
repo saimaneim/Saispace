@@ -51,6 +51,22 @@ measure() {
   fi
 }
 
+# The worker of claude-mem is already up when a real user opens a session, and
+# nobody kills it halfway through writing.
+start() {
+  [ "$name" = claude-mem ] || return 0
+  claude-mem start >/dev/null
+  for _ in $(seq 50); do
+    ! api stats >/dev/null || return 0
+    sleep 0.2
+  done
+  return 1
+}
+
+finish() {
+  [ "$name" = engram ] || claude-mem stop >/dev/null
+}
+
 case $what in
 install)
   mkdir -p "$home"
@@ -80,7 +96,7 @@ box)
 seed)
   lab=$home
   : >"$lab/inside"
-  [ "$name" = engram ] || claude-mem start >/dev/null
+  start
   for memory in "$lab"/seeds/*.json; do
     if [ "$name" = engram ]; then
       engram save "$(jq -r .title "$memory")" "$(jq -r .content "$memory")" \
@@ -91,13 +107,13 @@ seed)
     fi
   done
   measure >"$lab/after"
+  finish
   ;;
 claude)
   lab=$home
   shift
   : >"$lab/inside"
-  # The worker of claude-mem stays up between two sessions of a real user.
-  [ "$name" = engram ] || claude-mem start >/dev/null
+  start
   measure >"$lab/before"
   status=0
   claude "$@" || status=$?
@@ -114,6 +130,7 @@ claude)
     done
   fi
   measure >"$lab/after"
+  finish
   exit "$status"
   ;;
 esac
