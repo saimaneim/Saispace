@@ -1,7 +1,7 @@
-//! Which files a shell command writes, so a rule about a file holds when the
-//! agent changes it from the shell and not only with its edit tool. It reads
-//! the usual ways (`>`, `tee`, `sed -i`, `mv`, `rm`); a script that opens the
-//! file itself is not seen.
+//! What a shell command does with files, so a rule about a file holds when the
+//! agent opens or changes it from the shell and not only with its own tools. It
+//! knows the usual ways (`cat`, `>`, `tee`, `sed -i`, `mv`, `rm`); a script that
+//! opens the file itself is not seen.
 
 use std::iter::Peekable;
 use std::str::Chars;
@@ -21,11 +21,26 @@ enum Token {
     End,
 }
 
-/// Paths as the command names them, joined to the folder of a `cd` before it.
+/// Paths are as the command names them, joined to the folder of a `cd` before.
+#[derive(Debug, Default)]
+pub struct ShellFiles {
+    pub written: Vec<String>,
+    /// Arguments of the programs that print files. Some are not files.
+    pub read: Vec<String>,
+    /// Where the last `cd` leaves the shell; empty without one.
+    pub folder: String,
+    /// `git switch` or `git checkout`: what follows runs on another branch.
+    pub switches_branch: bool,
+}
+
 #[must_use]
 pub fn files_written_by(command: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    let mut folder = String::new();
+    shell_files(command).written
+}
+
+#[must_use]
+pub fn shell_files(command: &str) -> ShellFiles {
+    let mut found = ShellFiles::default();
     let mut step: Vec<String> = Vec::new();
     let mut tokens = tokens(command).into_iter();
     while let Some(token) = tokens.next() {
@@ -33,20 +48,26 @@ pub fn files_written_by(command: &str) -> Vec<String> {
             Token::Word(word) => step.push(word),
             Token::Into => {
                 if let Some(Token::Word(path)) = tokens.next() {
-                    push(&mut found, &folder, &path);
+                    push(&mut found.written, &found.folder, &path);
                 }
             }
             Token::Aside => {
                 tokens.next();
             }
-            Token::End => finish(&mut step, &mut folder, &mut found),
+            Token::End => finish(&mut step, &mut found),
         }
     }
-    finish(&mut step, &mut folder, &mut found);
+    finish(&mut step, &mut found);
     found
 }
 
-fn finish(step: &mut Vec<String>, folder: &mut String, found: &mut Vec<String>) {
+fn finish(step: &mut Vec<String>, found: &mut ShellFiles) {
+    let ShellFiles {
+        written,
+        read,
+        folder,
+        switches_branch,
+    } = found;
     let words = std::mem::take(step);
     let mut words = words
         .iter()
@@ -67,12 +88,16 @@ fn finish(step: &mut Vec<String>, folder: &mut String, found: &mut Vec<String>) 
             }
         }
         "tee" | "rm" | "mv" | "truncate" | "unlink" => {
-            paths.for_each(|path| push(found, folder, path));
+            paths.for_each(|path| push(written, folder, path));
         }
-        "sed" | "perl" if edits_in_place => paths.for_each(|path| push(found, folder, path)),
+        "sed" | "perl" if edits_in_place => paths.for_each(|path| push(written, folder, path)),
+        "cat" | "head" | "tail" | "sed" | "less" | "bat" | "nl" | "awk" => {
+            paths.for_each(|path| push(read, folder, path));
+        }
+        "git" => *switches_branch |= matches!(paths.next(), Some("switch" | "checkout")),
         "cp" | "install" => {
             if let Some(target) = paths.next_back() {
-                push(found, folder, target);
+                push(written, folder, target);
             }
         }
         _ => {}

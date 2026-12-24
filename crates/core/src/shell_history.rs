@@ -5,6 +5,7 @@
 mod codex;
 mod opencode;
 
+use crate::audit::error_kind;
 use crate::db::import_claude_code::{
     REFUSALS, default_claude_code_path, first_cwd, project_of, transcript_files,
 };
@@ -19,7 +20,7 @@ use std::time::{Duration, SystemTime};
 
 pub const HISTORY_DAYS: u64 = 30;
 /// Newest transcripts first: past this many bytes the older ones are left out.
-const MAX_HISTORY_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_HISTORY_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -33,6 +34,10 @@ pub enum Outcome {
 pub struct ShellCall {
     pub command: String,
     pub outcome: Outcome,
+    /// What went wrong, without what changes from one time to the next.
+    pub error: Option<String>,
+    /// Which of the sessions of the history ran it.
+    pub session: usize,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -117,6 +122,9 @@ pub async fn shell_history(
                 "Codex"
             }
         };
+        for call in &mut history.calls[before..] {
+            call.session = history.sessions;
+        }
         if history.calls.len() > before {
             history.sessions += 1;
             if !history.agents.contains(&name) {
@@ -219,11 +227,9 @@ fn read_calls(
                 }
                 Some("tool_result") => {
                     let command = text("tool_use_id").and_then(|id| running.remove(id));
-                    if let Some(command) = command
-                        && let Some(outcome) = outcome(block, &entry, triggers)
-                    {
-                        calls.push(ShellCall { command, outcome });
-                    }
+                    calls.extend(
+                        command.and_then(|command| call_of(command, block, &entry, triggers)),
+                    );
                 }
                 _ => {}
             }
@@ -231,7 +237,12 @@ fn read_calls(
     }
 }
 
-fn outcome(block: &Value, entry: &Value, triggers: &[String]) -> Option<Outcome> {
+fn call_of(
+    command: String,
+    block: &Value,
+    entry: &Value,
+    triggers: &[String],
+) -> Option<ShellCall> {
     let failed = is_failed_result(block, entry);
     let answer = failed_result_text(block, entry).unwrap_or_default();
     let lowered = answer.to_lowercase();
@@ -243,13 +254,19 @@ fn outcome(block: &Value, entry: &Value, triggers: &[String]) -> Option<Outcome>
         .pointer("/toolUseResult/stderr")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    judge(&answer, stderr, failed, triggers)
+    judge(command, &answer, stderr, failed, triggers)
 }
 
 /// `None` for a command a guard stopped, and for one that worked but printed
 /// the error: a step that failed in the middle and a file that quotes the
 /// error look the same.
-fn judge(answer: &str, stderr: &str, failed: bool, triggers: &[String]) -> Option<Outcome> {
+fn judge(
+    command: String,
+    answer: &str,
+    stderr: &str,
+    failed: bool,
+    triggers: &[String],
+) -> Option<ShellCall> {
     if is_guard_denial(answer) {
         return None;
     }
@@ -257,11 +274,17 @@ fn judge(answer: &str, stderr: &str, failed: bool, triggers: &[String]) -> Optio
         let text = normalize_text(text);
         triggers.iter().any(|t| trigger_fires(t, &text, &[]))
     };
-    match (failed, shows_the_error(answer)) {
-        (true, true) => Some(Outcome::HitTheError),
-        (true, false) => Some(Outcome::FailedOtherwise),
-        (false, _) if shows_the_error(stderr) => Some(Outcome::HitTheError),
-        (false, true) => None,
-        (false, false) => Some(Outcome::Worked),
-    }
+    let outcome = match (failed, shows_the_error(answer)) {
+        (true, true) => Outcome::HitTheError,
+        (true, false) => Outcome::FailedOtherwise,
+        (false, _) if shows_the_error(stderr) => Outcome::HitTheError,
+        (false, true) => return None,
+        (false, false) => Outcome::Worked,
+    };
+    Some(ShellCall {
+        error: failed.then(|| error_kind(answer)).flatten(),
+        command,
+        outcome,
+        session: 0,
+    })
 }

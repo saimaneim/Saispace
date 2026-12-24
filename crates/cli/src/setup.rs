@@ -39,26 +39,35 @@ const CLAUDE_HOOKS: &[(&str, &str)] = &[
     ("PostToolUseFailure", "sai memory nudge 2>/dev/null || true"),
 ];
 
-/// The calls a guard reads: shell commands and changes to files. The hook does
+/// The calls a guard reads: shell commands, and files changed or, where a hook
+/// can speak before the call, opened. The hook does
 /// not start for any other tool. After it, what earlier versions installed.
-const CLAUDE_GUARDED: (&str, &str) = ("Bash|Edit|Write|MultiEdit|NotebookEdit", "Bash");
-const CODEX_GUARDED: (&str, &str) = ("Bash|apply_patch", "Bash");
-const GEMINI_GUARDED: (&str, &str) = ("run_shell_command|replace|write_file", "run_shell_command");
-const QWEN_GUARDED: (&str, &str) = ("run_shell_command|edit|write_file", "run_shell_command");
-const ANTIGRAVITY_GUARDED: (&str, &str) = ("run_command|edit_file|write_file", "run_command");
+type Matcher = (&'static str, &'static [&'static str]);
+const CLAUDE_GUARDED: Matcher = (
+    "Bash|Read|Edit|Write|MultiEdit|NotebookEdit",
+    &["Bash", "Bash|Edit|Write|MultiEdit|NotebookEdit"],
+);
+const CODEX_GUARDED: Matcher = ("Bash|apply_patch", &["Bash"]);
+const GEMINI_GUARDED: Matcher = (
+    "run_shell_command|replace|write_file",
+    &["run_shell_command"],
+);
+const QWEN_GUARDED: Matcher = ("run_shell_command|edit|write_file", &["run_shell_command"]);
+const ANTIGRAVITY_GUARDED: Matcher = ("run_command|edit_file|write_file", &["run_command"]);
 /// `beforeShellExecution` already reads the shell.
 const CURSOR_GUARDED: &str = "Write|Delete";
 
 /// Widens the matcher of the group that only runs `command` and that `sai`
 /// wrote. One that somebody edited stays as it is.
-fn widen_matcher(groups: &mut [Value], command: &str, (now, before): (&str, &str)) -> bool {
+fn widen_matcher(groups: &mut [Value], command: &str, (now, before): Matcher) -> bool {
     let mut widened = false;
     for group in groups {
         let only_ours = group
             .get("hooks")
             .and_then(Value::as_array)
             .is_some_and(|hooks| hooks.len() == 1 && runs_command(&hooks[0], command));
-        if only_ours && group.get("matcher").and_then(Value::as_str) == Some(before) {
+        let matcher = group.get("matcher").and_then(Value::as_str);
+        if only_ours && matcher.is_some_and(|matcher| before.contains(&matcher)) {
             group["matcher"] = Value::from(now);
             widened = true;
         }
@@ -950,7 +959,7 @@ pub fn plan_uninstall_cursor(config: &Path) -> CliResult<Vec<Step>> {
 fn plan_install_grouped(
     path: &Path,
     hooks: &[(&str, String)],
-    guarded: (&str, &str),
+    guarded: Matcher,
     stale: &[(&str, String)],
 ) -> CliResult<Vec<Step>> {
     let mut root = read_settings_object(path)?;
@@ -1642,6 +1651,10 @@ mod tests {
         let nudge = "sai memory nudge 2>/dev/null || true";
         for (before, after) in [
             ("Bash", super::CLAUDE_GUARDED.0),
+            (
+                "Bash|Edit|Write|MultiEdit|NotebookEdit",
+                super::CLAUDE_GUARDED.0,
+            ),
             ("Bash|Task", "Bash|Task"),
         ] {
             let settings = serde_json::json!({

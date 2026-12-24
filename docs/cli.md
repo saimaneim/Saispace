@@ -42,7 +42,8 @@ sai memory edit 90f0ad12 --trigger "would remove .env" --trigger 'cmd:\bgit\s+cl
 ```
 
 `--never-run` takes a command as you type it and `--never-edit` a glob of files,
-and both write the trigger for you. `--never-write "src/**/*.ts: any"` does
+and both write the trigger for you. `--never-run "git commit on main"` holds only
+on that branch; any other condition is refused. `--never-write "src/**/*.ts: any"` does
 it for code, as you type it or as a `/regex/`. A glob that covers more than half
 of the project is refused. Without `--kind`, a memory that forbids something is
 a preference.
@@ -291,6 +292,7 @@ sai doctor [--deep] [--json]  # database, index and connected agents
 sai kpi                       # daily memory and learning KPIs
 sai kpi lessons               # which lessons work, and which errors come back anyway
 sai lesson promote <id>       # the guard or check that would hold a lesson; --apply, --enforce, --undo
+sai audit [--project <name>] [--json]  # errors your agents hit again in another session, from their transcripts; writes nothing
 sai demo [--json]             # a mistake on Monday, blocked on Tuesday; throwaway database
 sai upgrade [--check]         # install the latest GitHub release, or restore missing parts
 sai tui [--lang en|es]        # browse memories, links, history and status (needs a terminal)

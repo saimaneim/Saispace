@@ -12,7 +12,7 @@
 //! the same action works done another way, the agent is asked whether that is a
 //! lesson.
 
-use crate::edits::{changed_files, is_edit, new_findings, rules_of};
+use crate::edits::{changed_files, is_edit, is_read, new_findings, read_files, rules_of};
 use crate::nudge::{
     ASKED_DIR, Dialect, HookPayload, append_kpi_event, now_rfc3339, session_marker_path_in,
 };
@@ -304,7 +304,17 @@ fn quotes_title(haystack: &str, title: &str) -> bool {
     title.chars().count() >= MIN_QUOTED_TITLE_CHARS && haystack.contains(&title)
 }
 
+/// Opened once: a hook answers one call, and several of its questions read it.
 async fn open_project_scope(payload: &HookPayload) -> Option<(Db, MemoryScope)> {
+    static OPENED: tokio::sync::OnceCell<Option<(Db, MemoryScope)>> =
+        tokio::sync::OnceCell::const_new();
+    OPENED
+        .get_or_init(|| find_project_scope(payload))
+        .await
+        .clone()
+}
+
+async fn find_project_scope(payload: &HookPayload) -> Option<(Db, MemoryScope)> {
     let db_path = default_db_path().ok()?;
     // Never create the database from a hook: no database, no lessons.
     if !db_path.exists() {
@@ -330,7 +340,7 @@ struct Guarded {
     warn: Vec<Memory>,
     /// The file that a lesson protects, when no command guard stops the call.
     file: Option<String>,
-    /// Lessons saved about a file that the call changes.
+    /// Lessons saved about a file that the call opens or changes.
     about: Vec<Memory>,
 }
 
@@ -359,28 +369,37 @@ async fn guarded(payload: &HookPayload, db: &Db, scope: MemoryScope) -> Option<G
     let mut found = Guarded::default();
     // What an edit writes may hold any command: nothing runs it.
     if let Some(command) = payload.shell_command().filter(|_| !is_edit(payload)) {
+        let dir = payload
+            .project_dir()
+            .map_or_else(|| PathBuf::from("."), PathBuf::from);
         let hits = db
-            .guarded_memories(scope, GuardedCall::Command(command))
+            .guarded_memories(scope, GuardedCall::Command(command, &dir))
             .await;
         found.add(hits.ok()?, None);
     }
-    for file in changed_files(payload) {
+    let mut files = changed_files(payload);
+    for file in &files {
         let hits = db
             .guarded_memories(scope, GuardedCall::File(&file.rel))
             .await;
         found.add(hits.ok()?, Some(&file.rel));
-        if let MemoryScope::Project(project) = scope {
-            found
-                .about
-                .extend(db.memories_about_file(project, &file.rel).await.ok()?);
+    }
+    files.extend(read_files(payload));
+    if let MemoryScope::Project(project) = scope {
+        for file in files {
+            for memory in db.memories_about_file(project, &file.rel).await.ok()? {
+                if found.about.iter().all(|m| m.id != memory.id) {
+                    found.about.push(memory);
+                }
+            }
         }
     }
     Some(found)
 }
 
-/// What identifies a call sent again: its command, or all that an edit says.
+/// What identifies a call sent again: its command, or all that its tool says.
 fn call_fingerprint(payload: &HookPayload) -> Option<String> {
-    if is_edit(payload) {
+    if is_edit(payload) || is_read(payload) {
         return Some(command_fingerprint(
             &payload.tool_input.as_ref()?.to_string(),
         ));
@@ -575,7 +594,7 @@ async fn broken_checks(payload: &HookPayload) -> bool {
 }
 
 /// Hands over the lessons that the session has not seen: those whose guard
-/// only warns or, without one, those about the file.
+/// only warns, and those about the file.
 async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Guarded) -> bool {
     let Some(marker) = payload
         .reader()
@@ -584,28 +603,34 @@ async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Guarded) -> 
         return false;
     };
     let already = shown_ids(&marker);
-    let unseen = |lessons: Vec<Memory>| -> Vec<Memory> {
-        let unseen = lessons.into_iter().filter(|m| !already.contains(&m.id));
-        unseen.take(MAX_RECALL_HITS).collect()
-    };
-    let warned = unseen(found.warn);
-    let is_warning = !warned.is_empty();
-    let hits = if is_warning {
-        warned
-    } else {
-        unseen(found.about)
-    };
-    let ids: Vec<Uuid> = hits.iter().map(|m| m.id).collect();
-    if ids.is_empty() || append_marker_lines(&marker, ids.iter().map(Uuid::to_string)).is_err() {
+    let Guarded { warn, about, .. } = found;
+    let warned: Vec<_> = warn
+        .into_iter()
+        .filter(|m| !already.contains(&m.id))
+        .take(MAX_RECALL_HITS)
+        .collect();
+    let ids: Vec<Uuid> = warned.iter().map(|m| m.id).collect();
+    let about: Vec<_> = about
+        .into_iter()
+        .filter(|m| !already.contains(&m.id) && !ids.contains(&m.id))
+        .take(MAX_RECALL_HITS - warned.len())
+        .collect();
+    let shown = warned.iter().chain(&about).map(|m| m.id.to_string());
+    if warned.is_empty() && about.is_empty() || append_marker_lines(&marker, shown).is_err() {
         return false;
     }
-    if is_warning {
-        print_context(payload, &render_warning(&hits));
+    let mut parts = Vec::new();
+    if !warned.is_empty() {
+        parts.push(render_warning(&warned));
+    }
+    if !about.is_empty() {
+        parts.push(render_about_file(&about));
+    }
+    print_context(payload, &parts.join("\n"));
+    // A lesson about the file is not a mistake that came back.
+    if !ids.is_empty() {
         let _ = db.touch_memories(&ids).await;
         log_lesson_event("recall", session, payload, ids);
-    } else {
-        // Not a mistake that came back: it does not count as one.
-        print_context(payload, &render_about_file(&hits));
     }
     true
 }

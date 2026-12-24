@@ -285,7 +285,7 @@ pub fn render_context_within(
         None => out.push_str("# Global memory (this directory has no memories of its own yet)\n"),
     }
     out.push_str(
-        "`sai memory get <id>`, `search \"<text>\"`, `save --topic X --title X --content X` (correction: `--kind preference`; always banned: `--never-run <cmd>|--never-edit <glob>|--never-write \"<glob>: <code>\"`)\n",
+        "`sai memory get <id>`, `search \"<text>\"`, `save --topic X --title X --content X` (correction: `--kind preference`; always ban: `--never-run <cmd>[ on main]|--never-edit <glob>|--never-write \"<glob>:<code>\"`)\n",
     );
     let preferences = context.preferences.iter().map(|m| {
         format!(
@@ -296,12 +296,7 @@ pub fn render_context_within(
         )
     });
     let preferences_cap = budget.max * PREFERENCES_SHARE_PERCENT / 100;
-    budget.section_capped(
-        &mut out,
-        "\n## User preferences\n",
-        preferences,
-        preferences_cap,
-    );
+    budget.section_capped(&mut out, "\n## Preferences\n", preferences, preferences_cap);
     render_environment(&mut out, &mut budget, context);
     render_recurring(&mut out, &mut budget, context);
     render_temporary(&mut out, &mut budget, context);

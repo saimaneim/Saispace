@@ -708,15 +708,15 @@ async fn save(db: &Db, request: SaveRequest) -> CliResult<Uuid> {
         let set = db.renew_triggers(saved.id, &triggers).await?;
         crate::out!("triggers: {}", set.join(" · "));
     }
-    if let Some(told) = db.add_guards(&saved, &guards).await? {
-        crate::out!("guard: {told}");
-    } else if action == ActionKind::Create
+    let has_new_guard = add_guards(db, &saved, &guards, &forbidden).await?;
+    if !has_new_guard
+        && action == ActionKind::Create
         && guards.is_empty()
         && triggers.iter().all(|trigger| !is_guard(trigger))
         && matches!(kind, MemoryKind::Preference | MemoryKind::Bugfix)
     {
         crate::out!(
-            "guard: none. Does it always forbid a command, a file or some code? Then run `sai memory edit {} --never-run '<command>'` (or `--never-edit '<glob>'`, `--never-write '<glob>: <code>'`).",
+            "guard: none. Does it always forbid a command, a file or some code? Then run `sai memory edit {} --never-run '<command>'` (`'git commit on main'` for one branch, `--never-edit '<glob>'`, `--never-write '<glob>: <code>'`).",
             short_id(saved.id)
         );
     }
@@ -1202,11 +1202,21 @@ async fn edit(
     Ok(())
 }
 
-async fn add_guards(db: &Db, lesson: &Memory, guards: &[String]) -> CliResult<()> {
-    if let Some(told) = db.add_guards(lesson, guards).await? {
+/// Whether the lesson got a guard that it had not.
+async fn add_guards(
+    db: &Db,
+    lesson: &Memory,
+    guards: &[String],
+    forbidden: &Forbidden,
+) -> CliResult<bool> {
+    let told = db.add_guards(lesson, guards).await?;
+    if let Some(told) = &told {
         crate::out!("guard: {told}");
+        if let Some(note) = forbidden.as_core().literal_note() {
+            crate::out!("note: {note}");
+        }
     }
-    Ok(())
+    Ok(told.is_some())
 }
 
 async fn list_orphans(db: &Db) -> CliResult<()> {
@@ -1856,7 +1866,8 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
             if expiry_only
                 && (until.is_some() || no_until || personal || shared || !guards.is_empty())
             {
-                return add_guards(&db, &lesson, &guards).await;
+                add_guards(&db, &lesson, &guards, &forbidden).await?;
+                return Ok(());
             }
             // --no-triggers conflicts with --trigger, so it means an empty list.
             let triggers = (no_triggers || !triggers.is_empty()).then_some(triggers);
@@ -1870,7 +1881,7 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
                 triggers.as_deref(),
             )
             .await?;
-            add_guards(&db, &lesson, &guards).await?;
+            add_guards(&db, &lesson, &guards, &forbidden).await?;
         }
         MemoryCommand::Search {
             query,

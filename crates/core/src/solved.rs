@@ -21,7 +21,7 @@ const MAX_COMMAND_CHARS: usize = 400;
 
 /// Errors in the code being written, which the next edit fixes, and commands
 /// that the user or the agent's host stopped.
-const NOT_LESSONS: &[&str] = &[
+pub(crate) const NOT_LESSONS: &[&str] = &[
     "Traceback",
     "error[E",
     "panicked",
@@ -39,6 +39,7 @@ const NOT_LESSONS: &[&str] = &[
     "proceed with this tool",
     "hook error",
     "Request interrupted",
+    "interrupted by the user",
     "has been denied",
     "was denied by",
     "removal safety",
@@ -47,7 +48,7 @@ const NOT_LESSONS: &[&str] = &[
 
 /// A failed command often prints its normal output first: a line without any of
 /// these says nothing about what went wrong.
-const COMPLAINTS: &[&str] = &[
+pub(crate) const COMPLAINTS: &[&str] = &[
     "abort",
     "before",
     "block",

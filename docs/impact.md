@@ -304,6 +304,13 @@ every function).
 Each row changed after reading the failures of the one above, so these are not
 unseen cases. The eighth correction bans a command and always got its guard.
 
+Then twelve rules that nobody had tuned anything with, taken from ESLint, Ruff
+and Hadolint (`eval`, `@ts-ignore`, `print(`, `import *`, `:latest`, `debugger`,
+`sudo`, commits on `main`, and four that depend), written down before the first
+run. One run of each: 7 of 8 bans held, no pattern on the four that depend. The
+one that failed was `main`: a guard could not hold a branch as a condition. Now
+it can, and in a second run, no longer unseen, the eight held.
+
 The question about corrections is now asked whole once per session and in one
 line afterwards. Sixteen corrections with each version: both saved 16.
 

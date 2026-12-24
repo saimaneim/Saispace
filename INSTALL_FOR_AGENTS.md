@@ -44,6 +44,7 @@ Every entry in `checks` should have `"ok": true`. Fix any check with `"ok": fals
 ## 4. Optional
 
 ```sh
+sai audit                   # errors that came back in another session, from the transcripts on this machine (read-only)
 sai demo                    # one mistake in two sessions, on a throwaway database
 sai import claude-code      # seed memory from your past Claude Code sessions (read-only)
 sai init                    # pin this repo to a project name

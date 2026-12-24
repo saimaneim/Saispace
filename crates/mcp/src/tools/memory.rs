@@ -28,7 +28,7 @@ pub struct SaveMemoryParams {
     pub pinned: Option<bool>,
     /// Exact error lines, or `env:<host>`, that bring the lesson back. Replaces the list.
     pub triggers: Option<Vec<String>>,
-    /// Shell commands this always forbids, as typed (`git add -A`): blocked. [] if none or it depends.
+    /// Shell commands this always forbids, as typed (`git add -A`, `git commit on main`): blocked. [] if none or it depends.
     #[schemars(with = "Vec<String>", required)]
     pub never_run: Option<Vec<String>>,
     /// Same for editing files: `migrations/*.sql`.
@@ -413,6 +413,7 @@ impl SaiSpaceServer {
                 Err(result) => return *result,
             }
         };
+        let literal_note = forbidden.literal_note();
         let guards = match guards_for(
             kind,
             forbidden,
@@ -519,7 +520,10 @@ impl SaiSpaceServer {
         let hint = unanchored.or_else(|| save_hint(&saved, &similar));
         let guard = self.db.add_guards(&saved, &guards).await;
         let guard = match guard {
-            Ok(told) => told,
+            Ok(told) => told.map(|told| match &literal_note {
+                Some(note) => format!("{told} {note}"),
+                None => told,
+            }),
             Err(err) => return format_error(&err),
         };
         let linked = self

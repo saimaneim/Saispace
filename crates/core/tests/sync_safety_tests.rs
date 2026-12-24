@@ -522,7 +522,10 @@ async fn a_shared_guard_warns_until_somebody_here_makes_it_stop_commands() {
     assert_eq!(report.guards, 1);
     let scope = MemoryScope::Project(project.id);
     let hits = db
-        .guarded_memories(scope, GuardedCall::Command(COMMAND))
+        .guarded_memories(
+            scope,
+            GuardedCall::Command(COMMAND, std::path::Path::new(".")),
+        )
         .await
         .expect("guards");
     assert_eq!((hits.stop.len(), hits.warn.len()), (0, 1));
@@ -538,7 +541,10 @@ async fn a_shared_guard_warns_until_somebody_here_makes_it_stop_commands() {
         .await
         .expect("confirm");
     let hits = db
-        .guarded_memories(scope, GuardedCall::Command(COMMAND))
+        .guarded_memories(
+            scope,
+            GuardedCall::Command(COMMAND, std::path::Path::new(".")),
+        )
         .await
         .expect("guards");
     assert_eq!((hits.stop.len(), hits.warn.len()), (1, 0));
@@ -546,7 +552,10 @@ async fn a_shared_guard_warns_until_somebody_here_makes_it_stop_commands() {
         .await
         .expect("again");
     let hits = db
-        .guarded_memories(scope, GuardedCall::Command(COMMAND))
+        .guarded_memories(
+            scope,
+            GuardedCall::Command(COMMAND, std::path::Path::new(".")),
+        )
         .await
         .expect("guards");
     assert_eq!((hits.stop.len(), hits.warn.len()), (1, 0));

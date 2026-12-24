@@ -11,6 +11,7 @@ use crate::recall::{
 use crate::short_id;
 use chrono::Utc;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use uuid::Uuid;
 
 /// Lessons whose guard matches a command.
@@ -23,7 +24,8 @@ pub struct GuardHits {
 /// What a tool call is about to do.
 #[derive(Debug, Clone, Copy)]
 pub enum GuardedCall<'a> {
-    Command(&'a str),
+    /// Runs this command in this folder.
+    Command(&'a str, &'a Path),
     /// Changes this file, relative to the project.
     File(&'a str),
 }
@@ -31,7 +33,7 @@ pub enum GuardedCall<'a> {
 impl GuardedCall<'_> {
     fn fires(self, pattern: &str) -> Option<GuardAction> {
         match self {
-            Self::Command(command) => guard_fires(pattern, command),
+            Self::Command(command, dir) => guard_fires(pattern, command, dir),
             Self::File(path) => file_guard_fires(pattern, path),
         }
     }
