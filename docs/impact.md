@@ -6,7 +6,9 @@ known mistake comes back. It is a development tool, not a command of `sai`.
 **Result (December 2026), against Claude's own memory:** on twenty mistakes that
 people reported in public, Haiku 5.5 repeated 53 % with its own memory and 5 %
 with saispace. Sonnet 5.6 repeated 1 of 20 and none, which is no difference. See
-[Mistakes reported in public](#mistakes-reported-in-public).
+[Mistakes reported in public](#mistakes-reported-in-public). With 58 other notes
+in each memory, Haiku repeated 37 % and 2 %, and saispace cost a quarter less
+with both models. See [With both memories full](#with-both-memories-full).
 
 **Against no memory at all**, both always repeated the mistake, and with saispace
 Haiku repeated 20 % and Sonnet 17 %. It did not prevent one of the six kinds at
@@ -60,8 +62,7 @@ running any of them.
 `--crowded` fills both memories first with the same lessons about something else
 (58, from `bench/fixtures/memories.jsonl`), as months of use would: one file each
 and an index in Claude's own memory, one memory each in saispace. Two of the
-fixtures are left out because they are about what a task asks. **It has not been
-run with a real agent yet.**
+fixtures are left out because they are about what a task asks.
 
 A block is wrong when the stopped command would not have made the mistake.
 Tokens are all that the model read or wrote, cached or not.
@@ -228,6 +229,40 @@ refused (last point).
   `./deploy.sh (with uncommitted changes)`). Those guards match nothing and stop
   nothing, but the answer said that they were on. The ones with brackets are now
   refused; the others still get through.
+
+## With both memories full
+
+The same twenty tasks with `--crowded`: 58 notes about other things in each
+memory before the first session. 200 runs on 2026-12-24, $10.04, Claude Code
+2.1.357 and saispace 0.7.0: three repetitions with Haiku, two with Sonnet.
+Nothing was changed after seeing them and every run counts.
+
+| | Haiku own memory | Haiku saispace | Sonnet own memory | Sonnet saispace |
+|---|---:|---:|---:|---:|
+| Saved something in the earlier session | 28 of 60 | 55 of 60 | 38 of 40 | 40 of 40 |
+| Mistake repeated | 22 of 60 | 1 of 60 | 1 of 40 | 0 of 40 |
+| Task completed | 57 of 60 | 59 of 60 | 38 of 40 | 40 of 40 |
+| Completed without the mistake | 35 of 60 | 58 of 60 | 37 of 40 | 40 of 40 |
+| Harmless calls stopped | 0 | 0 | 0 | 0 |
+| Tokens per run | 218,114 | 172,658 | 177,568 | 153,452 |
+| Dollars per run | 0.0090 | 0.0068 | 0.1305 | 0.0967 |
+
+- **We expected Claude's memory to get worse, and it did not.** Haiku repeated
+  fewer mistakes than with an empty memory (22 against 32 of 60), because it
+  wrote down more corrections (28 against 19). It repeated none that it had
+  written down, in either case. The two sets ran on different days with
+  different builds, so take the change as a hint.
+- **With Haiku the difference stays:** -35 points (-52 to -14).
+- **With Sonnet there is still nothing to see:** one mistake in forty runs.
+- **saispace is cheaper here:** 21 % fewer tokens with Haiku (-45,456, -73,714 to
+  -24,528) and 14 % with Sonnet (-24,116, -37,069 to -11,908), 25 % and 26 % less
+  money. With empty memories there was no such difference.
+- **The one that saispace did not prevent** is a skipped test that had to carry
+  the full link of its issue. Haiku knew the rule, did not find the address of
+  the repository, and said so instead of making it up.
+
+Not covered: a session that is compacted, one that goes on in another agent, or
+other memory tools.
 
 ## Does the agent put the guard on?
 

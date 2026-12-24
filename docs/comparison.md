@@ -30,8 +30,8 @@ see it, not that it cannot be done.
   agentmemory have a richer viewer.
 - **You only use Claude Code and your notes fit in a page:** its own memory is
   already there, costs nothing to set up and works next to saispace. In our test
-  it was enough for Sonnet 5.6 whenever the user corrected it. It was not for
-  Haiku 5.5, nor for an error that nobody mentioned
+  it was enough for Sonnet 5.6 whenever the user corrected it, also with 58 other
+  notes in it. It was not for Haiku 5.5, nor for an error that nobody mentioned
   ([numbers](impact.md#against-claudes-own-memory)).
 - **You want the most used one:** claude-mem has over 120,000 stars on GitHub
   and agentmemory over 30,000. saispace is young and has few users.

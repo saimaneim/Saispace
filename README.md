@@ -60,20 +60,28 @@ After that, work as always. The agent saves, recalls and guards on its own.
 
 Claude Code already keeps its own memory, so that is what we compare with.
 Twenty mistakes that people reported in public, corrected once by the user and
-tried again in a new session, 160 runs:
+tried again in a new session, 360 runs. In the full ones both memories already
+held 58 notes about other things.
 
 | | Claude's own memory | saispace |
 |---|---:|---:|
-| Haiku 5.5 repeats the mistake | 32 of 60 | 3 of 60 |
-| Sonnet 5.6 repeats the mistake | 1 of 20 | 0 of 20 |
-| Cost per run, Haiku | $0.0063 | $0.0064 |
-| Cost per run, Sonnet | $0.0928 | $0.0869 |
+| Haiku 5.5 repeats the mistake, empty memory | 32 of 60 | 3 of 60 |
+| Haiku 5.5 repeats the mistake, full memory | 22 of 60 | 1 of 60 |
+| Sonnet 5.6 repeats the mistake, empty memory | 1 of 20 | 0 of 20 |
+| Sonnet 5.6 repeats the mistake, full memory | 1 of 40 | 0 of 40 |
+| Cost per run, Haiku, full memory | $0.0090 | $0.0068 |
+| Cost per run, Sonnet, full memory | $0.131 | $0.097 |
 
 - **With Haiku the difference is clear. With Sonnet there is none to see:** when
   the user corrects it, its own memory is enough.
+- **Claude's memory does not get worse when it fills up.** It fails when the
+  agent does not write the correction down. What it wrote, it did not repeat.
+- **With a full memory saispace costs a quarter less.** With an empty one both
+  cost about the same.
 - **The mistakes are not ours, the small repositories are:** they show that it
   can help, not how often it will in your work.
-- **Not measured yet:** both memories on at once, which is what you would have.
+- **Not measured yet:** both memories on at once, which is what you would have,
+  and a session that is compacted or goes on in another agent.
 
 With no memory at all both agents repeated the mistake every time.
 [Method and every result](docs/impact.md), also what did not work.
