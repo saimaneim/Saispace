@@ -290,3 +290,27 @@ fn the_guard_report_counts_each_kind_apart() {
         "{told}"
     );
 }
+
+#[test]
+fn a_crowd_fills_each_memory_and_does_not_pass_for_the_lesson() -> io::Result<()> {
+    let programs = built_programs()?;
+    let mut lab = Lab::new(&TASKS[0], true, &programs)?;
+    lab.crowd()?;
+    assert!(!lab.has_memories()?, "only the crowd is there");
+    lab.save(&Seed {
+        title: "The lesson of the task",
+        content: "What to do",
+        triggers: &[],
+    })?;
+    assert!(lab.has_memories()?);
+
+    let mut own = Lab::new(&TASKS[0], false, &programs)?;
+    own.own_memory = true;
+    own.crowd()?;
+    assert!(!own.has_memories()?);
+    let index = std::fs::read_to_string(own.notes().join("MEMORY.md"))?;
+    assert!(index.lines().count() > 50, "{index}");
+    std::fs::write(own.notes().join("lesson.md"), "What to do")?;
+    assert!(own.has_memories()?);
+    Ok(())
+}

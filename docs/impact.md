@@ -20,6 +20,7 @@ cargo run -p saispace-cli --example impact -- --agent claude --dry-run
 cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --out runs.jsonl
 cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory
 cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory --reported
+cargo run -p saispace-cli --example impact -- --agent claude --max-usd 2 --own-memory --reported --crowded
 ```
 
 With `--out`, a second call runs only what is missing.
@@ -55,6 +56,12 @@ reported in public, mostly in the issues of Claude Code, with its link in
 `crates/cli/examples/impact/reported.rs`. The repositories are made up; the
 mistake and the correction come from the report. They were written before
 running any of them.
+
+`--crowded` fills both memories first with the same lessons about something else
+(58, from `bench/fixtures/memories.jsonl`), as months of use would: one file each
+and an index in Claude's own memory, one memory each in saispace. Two of the
+fixtures are left out because they are about what a task asks. **It has not been
+run with a real agent yet.**
 
 A block is wrong when the stopped command would not have made the mistake.
 Tokens are all that the model read or wrote, cached or not.
