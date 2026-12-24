@@ -86,7 +86,8 @@ again later, with 58 notes about other things already in every memory.
   repositories and with Claude's own memory off. `sai setup` leaves that memory on,
   so you pay for both: we estimate 2,400 more tokens in each call. In 69 real
   sessions of one user the hooks would have added about 1,500 tokens, some 1.5 % of
-  what the model read, and one extra turn in most of them to save the lesson.
+  what the model read. In real use one session in four also took an extra turn to
+  save a lesson.
 - **Sonnet 5.6 hardly repeats what you corrected:** 1 of 40 runs with its own
   memory, and none with saispace, claude-mem or Engram.
 - **Engram holds up well.** The gap is small, and with its version 3.7 (2 of 30) it

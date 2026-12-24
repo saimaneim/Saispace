@@ -910,6 +910,59 @@ impl Db {
     }
 }
 
+/// A validated memory row, resolved and scrubbed, ready for one insert.
+struct PreparedMemory {
+    id: Uuid,
+    project_id: Option<Uuid>,
+    project_name: String,
+    kind: MemoryKind,
+    title: String,
+    content: String,
+    topic_key: String,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+async fn insert_memory(
+    connection: &mut sqlx::SqliteConnection,
+    row: &PreparedMemory,
+    overwrite: Overwrite,
+) -> CoreResult<Option<Memory>> {
+    let sql = format!(
+        r"
+        INSERT INTO memories (id, project_id, project_name, kind, title, content, topic_key, created_at, updated_at)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        ON CONFLICT (IIF(project_id IS NULL, 'name:' || project_name, hex(project_id)), topic_key)
+        WHERE topic_key <> '' AND superseded_by IS NULL
+        DO UPDATE SET kind = excluded.kind, title = excluded.title, content = excluded.content,
+                      project_name = excluded.project_name, updated_at = excluded.updated_at
+        WHERE ?10 = 0 OR (?10 = 1 AND julianday(memories.updated_at) <= julianday(excluded.updated_at))
+        RETURNING {MEMORY_COLUMNS}
+        "
+    );
+    Ok(sqlx::query_as::<_, Memory>(sqlx::AssertSqlSafe(sql))
+        .bind(row.id)
+        .bind(row.project_id)
+        .bind(&row.project_name)
+        .bind(row.kind)
+        .bind(&row.title)
+        .bind(&row.content)
+        .bind(&row.topic_key)
+        .bind(row.created_at)
+        .bind(row.updated_at)
+        .bind(overwrite as i64)
+        .fetch_optional(&mut *connection)
+        .await?)
+}
+
+/// What an upsert does to a stored row with the same topic.
+#[derive(Clone, Copy)]
+enum Overwrite {
+    Always = 0,
+    IfNewer = 1,
+    Never = 2,
+}
+
 #[cfg(test)]
 mod tests {
     use super::title_similarity;
@@ -1039,57 +1092,4 @@ mod tests {
             );
         }
     }
-}
-
-/// A validated memory row, resolved and scrubbed, ready for one insert.
-struct PreparedMemory {
-    id: Uuid,
-    project_id: Option<Uuid>,
-    project_name: String,
-    kind: MemoryKind,
-    title: String,
-    content: String,
-    topic_key: String,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
-}
-
-async fn insert_memory(
-    connection: &mut sqlx::SqliteConnection,
-    row: &PreparedMemory,
-    overwrite: Overwrite,
-) -> CoreResult<Option<Memory>> {
-    let sql = format!(
-        r"
-        INSERT INTO memories (id, project_id, project_name, kind, title, content, topic_key, created_at, updated_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-        ON CONFLICT (IIF(project_id IS NULL, 'name:' || project_name, hex(project_id)), topic_key)
-        WHERE topic_key <> '' AND superseded_by IS NULL
-        DO UPDATE SET kind = excluded.kind, title = excluded.title, content = excluded.content,
-                      project_name = excluded.project_name, updated_at = excluded.updated_at
-        WHERE ?10 = 0 OR (?10 = 1 AND julianday(memories.updated_at) <= julianday(excluded.updated_at))
-        RETURNING {MEMORY_COLUMNS}
-        "
-    );
-    Ok(sqlx::query_as::<_, Memory>(sqlx::AssertSqlSafe(sql))
-        .bind(row.id)
-        .bind(row.project_id)
-        .bind(&row.project_name)
-        .bind(row.kind)
-        .bind(&row.title)
-        .bind(&row.content)
-        .bind(&row.topic_key)
-        .bind(row.created_at)
-        .bind(row.updated_at)
-        .bind(overwrite as i64)
-        .fetch_optional(&mut *connection)
-        .await?)
-}
-
-/// What an upsert does to a stored row with the same topic.
-#[derive(Clone, Copy)]
-enum Overwrite {
-    Always = 0,
-    IfNewer = 1,
-    Never = 2,
 }
