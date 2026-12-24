@@ -4,7 +4,6 @@
 use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU16, Ordering};
 
 use serde::Deserialize;
 use serde_json::json;
@@ -12,8 +11,6 @@ use serde_json::json;
 use crate::lab::{Lab, other_memories};
 
 const BOX: &str = include_str!("rival.sh");
-/// Each run gets a port of its own: both tools leave a server in the box.
-static NEXT_PORT: AtomicU16 = AtomicU16::new(38_400);
 
 #[derive(Clone, Debug)]
 pub struct Rival {
@@ -34,6 +31,13 @@ pub struct Measure {
 struct Spent {
     usd: f64,
     tokens: u64,
+}
+
+/// Both tools leave a server in the box, and the boxes share the network: a
+/// port that nobody had when the session started.
+fn free_port() -> io::Result<u16> {
+    let taken = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    Ok(taken.local_addr()?.port())
 }
 
 impl Rival {
@@ -66,7 +70,7 @@ impl Rival {
     pub fn command(&self, lab: &Lab, action: &str) -> io::Result<Command> {
         let script = lab.root().join("rival.sh");
         std::fs::write(&script, BOX)?;
-        let port = NEXT_PORT.fetch_add(1, Ordering::Relaxed);
+        let port = free_port()?;
         let mut command = Command::new("sh");
         command
             .arg(script)
