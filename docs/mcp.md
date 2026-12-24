@@ -65,14 +65,17 @@ most agents only call what they see. For the same job:
 | `upsert_tech_rule` | A `preference`, or `sai rule add` for what a check can hold. `search_memory` still finds the saved ones |
 
 `save_memory` asks in every call what the memory forbids in every situation:
-`never_run`, shell commands as typed (`git add -A`), and `never_edit`, globs of
-files (`migrations/*.sql`). A `preference` blocks them and a `bugfix` warns, and
-the `guard` field of the answer says so. Both are `[]` when it forbids nothing,
-or when it depends.
+`never_run`, shell commands as typed (`git add -A`), `never_edit`, globs of
+files (`migrations/*.sql`), and `never_write`, code in some files
+(`src/**/*.ts: any`, or a `/regex/` after the glob). Without a `kind`, such a memory is a
+`preference`. A `preference` blocks
+the first two and a `bugfix` warns; forbidden code is told right after the
+change. The `guard` field of the answer says so. They are `[]` when it forbids
+nothing, or when it depends.
 
 It also takes `triggers`: the exact error line or `env:<host>` that brings the
 lesson back, or a guard with its own pattern: `cmd:<regex>`, `file:<glob>`
-(`cmd-warn:` and `file-warn:` only warn).
+(`cmd-warn:` and `file-warn:` only warn) or `forbid:<glob>:<regex>`.
 
 `save_memory` also takes `supersedes` (the id of the memory this one replaces:
 it stays for audit but leaves search, and its triggers move here when the new

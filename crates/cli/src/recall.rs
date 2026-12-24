@@ -12,15 +12,17 @@
 //! the same action works done another way, the agent is asked whether that is a
 //! lesson.
 
-use crate::edits::{changed_files, is_edit, new_findings};
-use crate::nudge::{Dialect, HookPayload, append_kpi_event, now_rfc3339, session_marker_path_in};
+use crate::edits::{changed_files, is_edit, new_findings, rules_of};
+use crate::nudge::{
+    ASKED_DIR, Dialect, HookPayload, append_kpi_event, now_rfc3339, session_marker_path_in,
+};
 use saispace_core::anchor::Lang;
 use saispace_core::db::memory_triggers::{GuardHits, GuardedCall};
 use saispace_core::models::Memory;
 use saispace_core::recall::{
     MAX_GUARD_DENIALS, MAX_RECALL_HITS, command_fingerprint, detect_hosts, is_guard,
-    normalize_text, render_file_guard, render_guard, render_promotion, render_recall,
-    render_warning, warning_guard,
+    normalize_text, render_about_file, render_file_guard, render_guard, render_promotion,
+    render_recall, render_warning, warning_guard,
 };
 use saispace_core::solved::{OpenFailures, render_solved};
 use saispace_core::{
@@ -263,7 +265,7 @@ fn log_lesson_event(
 /// Lets a session see its lessons again, and its guards stop commands again: a
 /// compaction dropped both from the agent's context.
 pub(crate) fn forget_shown(session: &str) {
-    for dir in [RECALLED_DIR, GUARDED_DIR, HINTED_DIR] {
+    for dir in [RECALLED_DIR, GUARDED_DIR, HINTED_DIR, ASKED_DIR] {
         if let Some(path) = session_marker_path_in(dir, session) {
             let _ = fs::remove_file(path);
         }
@@ -328,6 +330,8 @@ struct Guarded {
     warn: Vec<Memory>,
     /// The file that a lesson protects, when no command guard stops the call.
     file: Option<String>,
+    /// Lessons saved about a file that the call changes.
+    about: Vec<Memory>,
 }
 
 impl Guarded {
@@ -365,6 +369,11 @@ async fn guarded(payload: &HookPayload, db: &Db, scope: MemoryScope) -> Option<G
             .guarded_memories(scope, GuardedCall::File(&file.rel))
             .await;
         found.add(hits.ok()?, Some(&file.rel));
+        if let MemoryScope::Project(project) = scope {
+            found
+                .about
+                .extend(db.memories_about_file(project, &file.rel).await.ok()?);
+        }
     }
     Some(found)
 }
@@ -426,7 +435,7 @@ pub async fn guard(payload: HookPayload) {
             return;
         }
         if lowered.is_empty() {
-            warn(&payload, session, &db, found.warn).await;
+            warn(&payload, session, &db, found).await;
         } else {
             print_context(&payload, &render_lowered(&lowered));
         }
@@ -527,22 +536,30 @@ async fn late_warning(payload: &HookPayload) -> bool {
     let Some(found) = guarded(payload, &db, scope).await else {
         return false;
     };
-    warn(payload, session, &db, found.warn).await
+    warn(payload, session, &db, found).await
 }
 
 /// Whether the call left something that a check of the project forbids. Only
 /// what `HEAD` had not, and once per session.
-fn broken_checks(payload: &HookPayload) -> bool {
-    if payload.event() != "PostToolUse" || !default_db_path().is_ok_and(|path| path.exists()) {
+async fn broken_checks(payload: &HookPayload) -> bool {
+    if payload.event() != "PostToolUse" {
         return false;
     }
+    let files = changed_files(payload);
+    if files.is_empty() {
+        return false;
+    }
+    let Some((db, scope)) = open_project_scope(payload).await else {
+        return false;
+    };
     let Some(marker) = payload
         .reader()
         .and_then(|reader| session_marker_path_in(CHECKED_DIR, &reader))
     else {
         return false;
     };
-    let mut found = new_findings(&changed_files(payload));
+    let lessons = db.code_guards(scope).await.unwrap_or_default();
+    let mut found = new_findings(&files, &rules_of(&lessons));
     if found.is_empty() {
         return false;
     }
@@ -557,8 +574,9 @@ fn broken_checks(payload: &HookPayload) -> bool {
     true
 }
 
-/// Hands over the lessons whose guard only warns and the session has not seen.
-async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Vec<Memory>) -> bool {
+/// Hands over the lessons that the session has not seen: those whose guard
+/// only warns or, without one, those about the file.
+async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Guarded) -> bool {
     let Some(marker) = payload
         .reader()
         .and_then(|reader| session_marker_path_in(RECALLED_DIR, &reader))
@@ -566,25 +584,36 @@ async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Vec<Memory>)
         return false;
     };
     let already = shown_ids(&marker);
-    let hits: Vec<_> = found
-        .into_iter()
-        .filter(|m| !already.contains(&m.id))
-        .take(MAX_RECALL_HITS)
-        .collect();
+    let unseen = |lessons: Vec<Memory>| -> Vec<Memory> {
+        let unseen = lessons.into_iter().filter(|m| !already.contains(&m.id));
+        unseen.take(MAX_RECALL_HITS).collect()
+    };
+    let warned = unseen(found.warn);
+    let is_warning = !warned.is_empty();
+    let hits = if is_warning {
+        warned
+    } else {
+        unseen(found.about)
+    };
     let ids: Vec<Uuid> = hits.iter().map(|m| m.id).collect();
     if ids.is_empty() || append_marker_lines(&marker, ids.iter().map(Uuid::to_string)).is_err() {
         return false;
     }
-    print_context(payload, &render_warning(&hits));
-    let _ = db.touch_memories(&ids).await;
-    log_lesson_event("recall", session, payload, ids);
+    if is_warning {
+        print_context(payload, &render_warning(&hits));
+        let _ = db.touch_memories(&ids).await;
+        log_lesson_event("recall", session, payload, ids);
+    } else {
+        // Not a mistake that came back: it does not count as one.
+        print_context(payload, &render_about_file(&hits));
+    }
     true
 }
 
 pub async fn run(payload: HookPayload) {
     if !recall(&payload).await
+        && !broken_checks(&payload).await
         && !late_warning(&payload).await
-        && !broken_checks(&payload)
         && !solved(&payload).await
     {
         code_hint(&payload);
@@ -675,7 +704,7 @@ fn reads_code(command: &str) -> bool {
 
 /// Creates the marker; `false` when it exists or cannot be written, so a hint
 /// that would repeat is not shown at all.
-fn claim(marker: &Path) -> bool {
+pub(crate) fn claim(marker: &Path) -> bool {
     let Some(dir) = marker.parent() else {
         return false;
     };

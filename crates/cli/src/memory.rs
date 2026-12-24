@@ -23,21 +23,36 @@ use uuid::Uuid;
 pub struct Forbidden {
     #[arg(
         help = "Shell command that this forbids in every situation, as typed (\"git add -A\"): it gets blocked. Repeatable",
-        long,
+        long = "never-run",
         value_name = "COMMAND"
     )]
-    never_run: Vec<String>,
+    run: Vec<String>,
     #[arg(
         help = "Files that this forbids editing, as a glob inside the project (\"migrations/*.sql\"). Repeatable",
-        long,
+        long = "never-edit",
         value_name = "GLOB"
     )]
-    never_edit: Vec<String>,
+    edit: Vec<String>,
+    #[arg(
+        help = "Code that this forbids writing, as \"<glob>: <code>\" or \"<glob>: /<regex>/\" (\"src/**/*.ts: any\"). Repeatable",
+        long = "never-write",
+        value_name = "GLOB: CODE"
+    )]
+    write: Vec<String>,
 }
 
 impl Forbidden {
+    fn as_core(&self) -> saispace_core::promote::Forbidden<'_> {
+        saispace_core::promote::Forbidden {
+            run: &self.run,
+            edit: &self.edit,
+            write: &self.write,
+        }
+    }
+
     fn guards(&self, kind: MemoryKind) -> CliResult<Vec<String>> {
-        saispace_core::promote::guards_for(kind, &self.never_run, &self.never_edit)
+        let root = saispace_rules::find_root(&std::env::current_dir()?);
+        saispace_core::promote::guards_for(kind, self.as_core(), Some(&root))
             .map_err(CliError::Usage)
     }
 }
@@ -51,17 +66,16 @@ pub enum MemoryCommand {
         #[arg(help = "Content; use \"-\" to read it from stdin", long)]
         content: String,
         #[arg(
-            help = "Kind: decision, architecture, bugfix, pattern, config, discovery, preference, session_summary, note",
-            long,
-            default_value = "note"
+            help = "Kind: decision, architecture, bugfix, pattern, config, discovery, preference, session_summary, note (default: note, or preference when it forbids something)",
+            long
         )]
-        kind: String,
+        kind: Option<String>,
         #[arg(help = "Topic that groups or updates the memory", long)]
         topic: Option<String>,
         #[arg(help = "Global memory, not tied to the project", long)]
         global: bool,
         #[arg(
-            help = "Trigger that recalls it on its own: the error text (\"exit code 144\"), env:t3code / env:opencode, cmd:<regex> to stop a matching shell command, or file:<glob> to stop changes to files that exist (cmd-warn: and file-warn: only warn). Repeatable",
+            help = "Trigger that recalls it on its own: the error text (\"exit code 144\"), env:t3code / env:opencode, cmd:<regex> to stop a matching shell command, file:<glob> to stop changes to files that exist (cmd-warn: and file-warn: only warn), or forbid:<glob>:<regex> to hear about code right after it is written. Repeatable",
             long = "trigger"
         )]
         triggers: Vec<String>,
@@ -128,7 +142,7 @@ pub enum MemoryCommand {
         #[arg(long)]
         topic: Option<String>,
         #[arg(
-            help = "Replace the triggers (error text, env:<host>, cmd:<regex> or file:<glob>, and cmd-warn: or file-warn:). Repeatable",
+            help = "Replace the triggers (error text, env:<host>, cmd:<regex>, file:<glob> or forbid:<glob>:<regex>, and cmd-warn: or file-warn:). Repeatable",
             long = "trigger"
         )]
         triggers: Vec<String>,
@@ -564,7 +578,7 @@ async fn anchor_saved(
 struct SaveRequest {
     title: String,
     content: String,
-    kind: String,
+    kind: Option<String>,
     topic: Option<String>,
     global: bool,
     personal: bool,
@@ -618,8 +632,11 @@ async fn save(db: &Db, request: SaveRequest) -> CliResult<Uuid> {
     } = request;
     // Validate before saving, so a bad trigger never leaves a half-saved memory.
     saispace_core::recall::normalize_triggers(&triggers).map_err(CliError::Usage)?;
-    let kind = MemoryKind::parse(&kind)
-        .ok_or_else(|| CliError::Usage(format!("unknown memory kind '{kind}'")))?;
+    let kind = match kind {
+        Some(raw) => MemoryKind::parse(&raw)
+            .ok_or_else(|| CliError::Usage(format!("unknown memory kind '{raw}'")))?,
+        None => forbidden.as_core().default_kind(),
+    };
     let guards = forbidden.guards(kind)?;
     let content = if content == "-" {
         std::io::read_to_string(std::io::stdin())?
@@ -699,7 +716,7 @@ async fn save(db: &Db, request: SaveRequest) -> CliResult<Uuid> {
         && matches!(kind, MemoryKind::Preference | MemoryKind::Bugfix)
     {
         crate::out!(
-            "guard: none. If this forbids a shell command or editing a file in every situation, block it: `sai memory edit {} --never-run '<command>'` or `--never-edit '<glob>'`.",
+            "guard: none. Does it always forbid a command, a file or some code? Then run `sai memory edit {} --never-run '<command>'` (or `--never-edit '<glob>'`, `--never-write '<glob>: <code>'`).",
             short_id(saved.id)
         );
     }

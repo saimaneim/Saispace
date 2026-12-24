@@ -7,11 +7,12 @@ error trigger.
 | When | What saispace does |
 |---|---|
 | Session starts | Injects the memory index (the project's own memories before global ones), lessons tagged for the active host (`env:<host>`) and lessons recalled three or more times. A resumed or forked session gets nothing: its transcript already holds the index. |
-| User may be correcting the agent | Asks the agent to judge, with the conversation in view, and to save the lasting rule as a `preference` or the cause of its mistake as a `bugfix`. A phrase rule or a [small local filter](bench.md#correction-detection) picks the prompts; quoted text does not count. |
+| User may be correcting the agent | Asks the agent to judge, with the conversation in view, and to save the lasting rule as a `preference` or the cause of its mistake as a `bugfix`. A phrase rule or a [small local filter](bench.md#correction-detection) picks the prompts; quoted text does not count. The session reads the whole question once, and a shorter one after that. |
 | User sets a rule for later work ("run X before every push") | Asks the agent to save it as a `preference` if it holds beyond this task, even without a complaint. |
 | Shell command matches a `cmd:` guard | Denies the command with the lesson as the reason, so the agent rewrites it before the mistake runs. Sending the same command again goes through; another command with the same mistake is stopped again, up to three times per session. A command that only quotes the mistake (a commit message, a heredoc written to a file) runs. A `cmd-warn:` guard, or one that came with a shared repository, lets the command run and adds the lesson once per session: before the command in Claude Code, Codex and Qwen Code, with its result in the others. |
 | A call changes a file with a `file:` guard | Denies the change with the lesson as the reason, by an edit tool or by the usual shell commands (`>`, `tee`, `sed -i`, `mv`, `cp`, `rm`). Only files that exist: a new migration is fine, an edit of an old one is not. The rest is as with `cmd:`, and `file-warn:` only warns. |
-| A call leaves something that `.agents/checks` forbids | Tells the agent the line and the fix right after the change, once per session. It reads the whole file and leaves out what the last commit already had. |
+| A change to a file that a lesson was saved about (`files`) | Hands over the lesson with the first change, once per session. Reading the file does not: in a month of real sessions it would have helped in 3 of 118, for one more process in every read. |
+| A call leaves something that `.agents/checks` or a lesson's `forbid:` rules out | Tells the agent the line and the fix right after the change, once per session. It reads the whole file and leaves out what the last commit already had, and says nothing when git cannot tell. |
 | Tool call matches a trigger | Injects the matching lesson before the retry (once per session, and again after a compaction). A call that succeeded is matched on its stderr only, so reading code or docs that quote an error recalls nothing. |
 | A failed command works done another way | Asks the agent whether a new session would hit the same error, and if so to save a `bugfix` with the way out as its title. It takes a short error message, no lesson that already covers it, and the same program on the same thing with something new in the command, within ten minutes. At most two questions per session. It needs an agent that reports failed and successful commands apart: Claude Code (checked), Qwen Code, Cursor, Antigravity and OpenCode. |
 | Session ends | Nudges to persist lessons when corrections or repeated errors went unsaved. |
@@ -63,9 +64,11 @@ those fixes.
 ### From a lesson to a measure
 
 The agent decides it when it saves the lesson: `save_memory` asks it in every
-call which commands (`never_run`) and files (`never_edit`) the lesson forbids in
-every situation. In a `preference` they are blocked from then on. In a `bugfix`,
-which is the agent's own conclusion, they only give a warning. saispace does not
+call which commands (`never_run`), files (`never_edit`) and code (`never_write`) the
+lesson forbids in every situation. In a `preference` they are blocked from then on. In a `bugfix`,
+which is the agent's own conclusion, they only give a warning. Code is told
+right after the change and stops nothing. A glob that covers more than half of
+the project is refused: it says so, and the agent names the files. saispace does not
 look for orders in the words of the lesson: it only turns `git add -A` into a
 pattern that also stops `cd app && git add -A`. So it works in any language, and
 a rule with a condition ("never on the server") stays as text.

@@ -151,17 +151,16 @@ fn the_interval_covers_what_it_says() {
     let mut found = |wrong_with: f64| {
         (0..60)
             .filter(|round| {
-                let by_task: Vec<Vec<f64>> = (0..6)
+                let by_source: Vec<Vec<Vec<f64>>> = (0..6)
                     .map(|_| {
-                        (0..5)
-                            .map(|_| {
-                                f64::from(u8::from(random.chance(wrong_with)))
-                                    - f64::from(u8::from(random.chance(0.8)))
-                            })
-                            .collect()
+                        let runs = (0..5).map(|_| {
+                            f64::from(u8::from(random.chance(wrong_with)))
+                                - f64::from(u8::from(random.chance(0.8)))
+                        });
+                        vec![runs.collect()]
                     })
                     .collect();
-                bootstrap(&by_task, *round).excludes_zero()
+                bootstrap(&by_source, *round).excludes_zero()
             })
             .count()
     };
@@ -169,6 +168,19 @@ fn the_interval_covers_what_it_says() {
     assert!(by_chance <= 7, "{by_chance} of 60 without a difference");
     let real = found(0.2);
     assert!(real >= 57, "{real} of 60 with a difference");
+}
+
+/// Three tasks of one report say as much as one of them.
+#[test]
+fn tasks_from_the_same_report_count_once() {
+    let apart: Vec<Vec<Vec<f64>>> = (0..12).map(|i| vec![vec![f64::from(i % 2)]]).collect();
+    let together: Vec<Vec<Vec<f64>>> = (0..4).map(|i| vec![vec![f64::from(i % 2)]; 3]).collect();
+    let width = |by_source: &[Vec<Vec<f64>>]| {
+        let found = bootstrap(by_source, SEED);
+        assert!((found.mean - 0.5).abs() < 1e-9);
+        found.high - found.low
+    };
+    assert!(width(&together) > width(&apart) * 1.3);
 }
 
 #[test]

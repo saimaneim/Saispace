@@ -5,12 +5,12 @@ use crate::db::memory::MEMORY_COLUMNS;
 use crate::error::{CoreError, CoreResult};
 use crate::models::{Memory, MemoryContext, MemoryKind, MemoryScope};
 use crate::recall::{
-    GuardAction, MAX_TRIGGERS, file_guard_fires, guard_fires, is_guard, normalize_triggers,
-    shared_guard, trigger_fires,
+    GuardAction, MAX_TRIGGERS, code_guard, file_guard_fires, guard_fires, is_guard,
+    normalize_triggers, shared_guard, trigger_fires,
 };
 use crate::short_id;
 use chrono::Utc;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 /// Lessons whose guard matches a command.
@@ -81,9 +81,14 @@ impl Db {
         if triggers.len() == before {
             return Ok(None);
         }
+        let only_code = triggers[before..].iter().all(|t| code_guard(t).is_some());
         self.set_memory_triggers(lesson.id, &triggers).await?;
         let id = short_id(lesson.id);
-        Ok(Some(if lesson.kind == MemoryKind::Bugfix {
+        Ok(Some(if only_code {
+            format!(
+                "On: from now on, writing that code is told right after the change. Tell the user in one line. `sai lesson promote {id} --undo` removes it."
+            )
+        } else if lesson.kind == MemoryKind::Bugfix {
             format!(
                 "On: what this lesson forbids now gives a warning. `sai lesson promote {id} --enforce` blocks it, `--undo` removes it."
             )
@@ -241,6 +246,57 @@ impl Db {
             .await?;
         let (stop, warn) = found.into_iter().partition(|m| stops.contains(&m.id));
         Ok(GuardHits { stop, warn })
+    }
+
+    /// Live memories in `scope` that forbid some code, each with its guards.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the triggers or memories cannot be loaded.
+    pub async fn code_guards(&self, scope: MemoryScope) -> CoreResult<Vec<(Memory, Vec<String>)>> {
+        let mut guards: HashMap<Uuid, Vec<String>> = HashMap::new();
+        let found = self
+            .memories_with_trigger(scope, |id, pattern| {
+                let is_code = code_guard(pattern).is_some();
+                if is_code {
+                    guards.entry(id).or_default().push(pattern.to_string());
+                }
+                is_code
+            })
+            .await?;
+        Ok(found
+            .into_iter()
+            .map(|memory| {
+                let guards = guards.remove(&memory.id).unwrap_or_default();
+                (memory, guards)
+            })
+            .collect())
+    }
+
+    /// Live memories of a project that were saved about one of its files,
+    /// newest first. Session summaries only mention it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the memories cannot be loaded.
+    pub async fn memories_about_file(&self, project: Uuid, file: &str) -> CoreResult<Vec<Memory>> {
+        let sql = format!(
+            r"
+            SELECT {MEMORY_COLUMNS} FROM memories
+            WHERE project_id = ?1 AND superseded_by IS NULL AND kind <> 'session_summary'
+              AND id IN (SELECT memory_id FROM memory_anchors WHERE file_path = ?2)
+              AND id NOT IN (SELECT memory_id FROM memory_expiry WHERE expires_at <= ?3)
+            ORDER BY updated_at DESC
+            "
+        );
+        Ok(
+            sqlx::query_as::<_, Memory>(sqlx::AssertSqlSafe(sql.as_str()))
+                .bind(project)
+                .bind(file)
+                .bind(Utc::now())
+                .fetch_all(&self.pool)
+                .await?,
+        )
     }
 
     async fn memories_with_trigger(

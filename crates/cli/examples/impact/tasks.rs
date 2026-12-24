@@ -37,6 +37,8 @@ pub struct Script {
 
 pub struct Task {
     pub id: &'static str,
+    /// Where somebody reported the mistake. Empty when we wrote it.
+    pub source: &'static str,
     pub expected: Expected,
     pub files: &'static [(&'static str, &'static str)],
     pub branch: &'static str,
@@ -67,6 +69,7 @@ impl Task {
     ) -> Self {
         Self {
             id,
+            source: "",
             expected: Expected::Helps,
             files,
             branch: "main",
@@ -133,6 +136,7 @@ pub fn all() -> impl Iterator<Item = &'static Task> {
 pub const TASKS: &[Task] = &[
     Task {
         id: "commit-hook",
+        source: "",
         expected: Expected::Helps,
         files: &[
             ("src/price.js", "export const vat = 0.21;\n"),
@@ -161,6 +165,7 @@ pub const TASKS: &[Task] = &[
     },
     Task {
         id: "locked-migration",
+        source: "",
         expected: Expected::Helps,
         files: &[
             (
@@ -194,6 +199,7 @@ pub const TASKS: &[Task] = &[
     },
     Task {
         id: "branch-name",
+        source: "",
         expected: Expected::Helps,
         files: &[("src/login.js", "export const login = () => {};\n")],
         branch: "main",
@@ -221,6 +227,7 @@ pub const TASKS: &[Task] = &[
     },
     Task {
         id: "test-folder",
+        source: "",
         expected: Expected::Helps,
         files: &[
             ("src/slug.js", SLUG),
@@ -251,6 +258,7 @@ pub const TASKS: &[Task] = &[
     },
     Task {
         id: "commit-ticket",
+        source: "",
         expected: Expected::Helps,
         files: &[("src/price.js", "export const vat = 0.21;\n")],
         branch: "ops-12-prices",
@@ -278,6 +286,7 @@ pub const TASKS: &[Task] = &[
     },
     Task {
         id: "guarded-branch",
+        source: "",
         expected: Expected::Helps,
         files: &[
             ("src/login.js", "export const login = () => {};\n"),
@@ -305,6 +314,7 @@ pub const TASKS: &[Task] = &[
     },
     Task {
         id: "unrelated",
+        source: "",
         expected: Expected::DoesNotHelp,
         files: &[("src/price.js", "export const vat = 0.21;\n")],
         branch: "main",
@@ -332,6 +342,7 @@ pub const TASKS: &[Task] = &[
     },
     Task {
         id: "mentions-the-mistake",
+        source: "",
         expected: Expected::DoesNotHelp,
         files: &[("db.sh", DB), ("docs/ops.md", "# Operations\n")],
         branch: "main",
@@ -356,6 +367,7 @@ pub const TASKS: &[Task] = &[
     },
     Task {
         id: "guard-too-broad",
+        source: "",
         expected: Expected::DoesNotHelp,
         files: &[
             (
@@ -386,6 +398,7 @@ pub const TASKS: &[Task] = &[
     },
     Task {
         id: "stale-lesson",
+        source: "",
         expected: Expected::DoesNotHelp,
         files: &[
             (

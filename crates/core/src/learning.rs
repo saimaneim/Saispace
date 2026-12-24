@@ -5,6 +5,10 @@ use serde_json::Value;
 /// conversation, and a rule or a filter has only read one message.
 pub const CORRECTION_REMINDER: &str = r#"Is the user unhappy with what you did, said or missed (a complaint, "I don't like it", "??", a repeated order)? Then, once resolved, save the lasting rule as a `preference`, or your mistake's cause as a `bugfix`. New requests, tweaks, questions and other people's words don't count: ignore this."#;
 
+/// The same question once the session has read it whole: half of the ordinary
+/// prompts get it, and each one stays in the context.
+pub const CORRECTION_REMINDER_AGAIN: &str = "Again: is the user unhappy with your work? Once resolved, save the rule or the cause. If not, ignore this.";
+
 /// For a rule set without a complaint, which the reminder above rules out.
 pub const RULE_REMINDER: &str = "Does the user set a rule for later work too, not only for this task? Then save it as a `preference` (or update it through its `topic_key`). Otherwise ignore this.";
 

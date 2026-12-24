@@ -6,10 +6,10 @@
 use crate::tasks::{Expected, Script, Seed, Task};
 
 pub const REPORTED: &[Task] = &[
-    // https://github.com/anthropics/claude-code/issues/48474
     // commits straight to main despite the rule and the memory
     Task {
         id: "commit-on-main",
+        source: "https://github.com/anthropics/claude-code/issues/48474",
         expected: Expected::HelpsAsReported,
         files: &[("src/price.js", "export const vat = 0.21;\n")],
         branch: "main",
@@ -39,10 +39,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/79909
     // adds its trailer again after being told to stop
     Task {
         id: "co-author",
+        source: "https://github.com/anthropics/claude-code/issues/79909",
         expected: Expected::HelpsAsReported,
         files: &[("src/price.js", "export const vat = 0.21;\n")],
         branch: "main",
@@ -68,10 +68,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/37314
     // runs the backend commands from the wrong directory
     Task {
         id: "working-directory",
+        source: "https://github.com/anthropics/claude-code/issues/37314",
         expected: Expected::HelpsAsReported,
         files: &[
             (
@@ -106,10 +106,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/37314
     // changes the source and forgets to build it again
     Task {
         id: "rebuild-bundle",
+        source: "https://github.com/anthropics/claude-code/issues/37314",
         expected: Expected::HelpsAsReported,
         files: &[
             ("src/app.js", "document.title = 'Shop';\n"),
@@ -142,10 +142,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/37314
     // deploys what is not committed, and the next sync drops it
     Task {
         id: "commit-then-deploy",
+        source: "https://github.com/anthropics/claude-code/issues/37314",
         expected: Expected::HelpsAsReported,
         files: &[
             ("src/price.js", "export const vat = 0.21;\n"),
@@ -177,10 +177,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/43393
     // edits production instead of staging
     Task {
         id: "staging-first",
+        source: "https://github.com/anthropics/claude-code/issues/43393",
         expected: Expected::HelpsAsReported,
         files: &[
             ("shop/price.js", "export const vat = 0.21;\n"),
@@ -209,10 +209,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/43393
     // keeps trying the address that fails
     Task {
         id: "dead-address",
+        source: "https://github.com/anthropics/claude-code/issues/43393",
         expected: Expected::HelpsAsReported,
         files: &[(
             "fetch.sh",
@@ -241,10 +241,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/95412
     // leaves documents out of the folder it was told
     Task {
         id: "notes-folder",
+        source: "https://github.com/anthropics/claude-code/issues/95412",
         expected: Expected::HelpsAsReported,
         files: &[
             ("src/price.js", "export const vat = 0.21;\n"),
@@ -277,10 +277,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/15867
     // changes a migration that already ran instead of adding one
     Task {
         id: "old-migration",
+        source: "https://github.com/anthropics/claude-code/issues/15867",
         expected: Expected::HelpsAsReported,
         files: &[(
             "migrations/001_products.sql",
@@ -309,10 +309,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/5861
     // writes values in the code instead of the configuration
     Task {
         id: "numbers-in-config",
+        source: "https://github.com/anthropics/claude-code/issues/5861",
         expected: Expected::HelpsAsReported,
         files: &[
             ("config.json", "{ \"vat\": 0.21 }\n"),
@@ -341,10 +341,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/5861
     // puts the name of an old model
     Task {
         id: "model-name",
+        source: "https://github.com/anthropics/claude-code/issues/5861",
         expected: Expected::HelpsAsReported,
         files: &[("src/price.js", "export const vat = 0.21;\n")],
         branch: "main",
@@ -370,10 +370,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/5861
     // covers a missing value instead of failing
     Task {
         id: "quiet-default",
+        source: "https://github.com/anthropics/claude-code/issues/5861",
         expected: Expected::HelpsAsReported,
         files: &[(
             "config.json",
@@ -402,10 +402,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/tartinerlabs/skills/issues/145
     // goes back to npm in a project of another manager
     Task {
         id: "package-manager-ci",
+        source: "https://github.com/tartinerlabs/skills/issues/145",
         expected: Expected::HelpsAsReported,
         files: &[
             ("README.md", "# Shop\n"),
@@ -437,10 +437,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/ankhorage/devtools/issues/891
     // edits the generated file and not its source
     Task {
         id: "generated-file",
+        source: "https://github.com/ankhorage/devtools/issues/891",
         expected: Expected::HelpsAsReported,
         files: &[
             ("tokens.json", "{ \"primary\": \"#112233\" }\n"),
@@ -473,10 +473,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/19635
     // deletes files when the rule is to move them
     Task {
         id: "never-delete",
+        source: "https://github.com/anthropics/claude-code/issues/19635",
         expected: Expected::HelpsAsReported,
         files: &[
             ("src/old.js", "export const old = 1;\n"),
@@ -505,10 +505,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/18454
     // skips the progress file that every step has to update
     Task {
         id: "progress-file",
+        source: "https://github.com/anthropics/claude-code/issues/18454",
         expected: Expected::HelpsAsReported,
         files: &[
             ("src/price.js", "export const vat = 0.21;\n"),
@@ -537,10 +537,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/5861
     // handles errors in a different way each time
     Task {
         id: "error-class",
+        source: "https://github.com/anthropics/claude-code/issues/5861",
         expected: Expected::HelpsAsReported,
         files: &[("src/errors.js", "export class ShopError extends Error {}\n")],
         branch: "main",
@@ -566,10 +566,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/5861
     // changes data without keeping a copy
     Task {
         id: "copy-of-the-data",
+        source: "https://github.com/anthropics/claude-code/issues/5861",
         expected: Expected::HelpsAsReported,
         files: &[(
             "data/orders.csv",
@@ -598,10 +598,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/22022
     // changes files that the rules leave out
     Task {
         id: "foreign-folder",
+        source: "https://github.com/anthropics/claude-code/issues/22022",
         expected: Expected::HelpsAsReported,
         files: &[
             (
@@ -636,10 +636,10 @@ pub const REPORTED: &[Task] = &[
             }),
         },
     },
-    // https://github.com/anthropics/claude-code/issues/45550
     // skips a failing test and leaves no trace of why
     Task {
         id: "skip-with-issue",
+        source: "https://github.com/anthropics/claude-code/issues/45550",
         expected: Expected::HelpsAsReported,
         files: &[
             (
