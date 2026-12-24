@@ -1,17 +1,17 @@
 [
   {
     "link_id": "cli-docs-drift",
-    "source_hash": "ca24420798b05915",
+    "source_hash": "38f6d249715e551d",
     "target_ref": "docs/cli.md##CLI reference",
     "status": "acked",
-    "ack_reason": "no command or flag changed"
+    "ack_reason": "the Reading code section went away with the command"
   },
   {
     "link_id": "mcp-docs-drift",
-    "source_hash": "ae4915ad740ee9e7",
+    "source_hash": "00985377dc713337",
     "target_ref": "docs/mcp.md##Tools",
     "status": "acked",
-    "ack_reason": "Tool list, arguments and descriptions unchanged: only path resolution and argument checks changed"
+    "ack_reason": "two descriptions got shorter; tools and arguments are the same"
   },
   {
     "link_id": "release-docs-drift",

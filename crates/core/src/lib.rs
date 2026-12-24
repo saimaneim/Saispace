@@ -1,7 +1,6 @@
 pub mod anchor;
 pub mod audit;
 pub mod claude_code;
-pub mod code;
 pub mod correction_model;
 pub mod db;
 pub mod doctor;

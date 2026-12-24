@@ -490,67 +490,6 @@
     ]
   },
   {
-    "command": "sai code",
-    "aliases": [],
-    "hidden": false,
-    "args": [
-      {
-        "id": "queries",
-        "long": null,
-        "short": null,
-        "aliases": [],
-        "positional": true,
-        "required": false,
-        "takes_value": true,
-        "multiple": true,
-        "possible_values": [],
-        "hidden": false
-      },
-      {
-        "id": "changed",
-        "long": "changed",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      },
-      {
-        "id": "lines",
-        "long": "lines",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": true,
-        "multiple": false,
-        "possible_values": [],
-        "hidden": false
-      },
-      {
-        "id": "json",
-        "long": "json",
-        "short": null,
-        "aliases": [],
-        "positional": false,
-        "required": false,
-        "takes_value": false,
-        "multiple": false,
-        "possible_values": [
-          "true",
-          "false"
-        ],
-        "hidden": false
-      }
-    ]
-  },
-  {
     "command": "sai context",
     "aliases": [],
     "hidden": false,

@@ -667,7 +667,7 @@ impl SaiSpaceServer {
 
     #[tool(
         name = "get_memory",
-        description = "Full memory by id (8-digit short ids ok) with its links and triggers"
+        description = "Full memory by id with its links and triggers"
     )]
     async fn get_memory(&self, Parameters(params): Parameters<MemoryIdParams>) -> CallToolResult {
         let id = match self.db.resolve_memory_id(&params.id).await {

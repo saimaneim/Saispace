@@ -108,32 +108,6 @@ sai anchor backfill                   # resolve legacy file anchors
 changes. See [symbol-anchoring.md](symbol-anchoring.md) for the exact policy
 and the qualified-name convention per language.
 
-### Reading code
-
-```sh
-sai code save_memory             # source, callers, tests, dependencies and lessons
-sai code Db::open                # a member of a type
-sai code src/db/mod.rs           # outline of a file
-sai code src/db/mod.rs:137       # the symbol at that line, as compilers print it
-sai code --changed               # what the uncommitted edits reach
-sai code save_memory --lines 40  # fewer source lines per definition (default 150)
-sai code save_memory --json
-```
-
-`sai code` reads the working tree each time: there is no index to build and
-nothing is stored. It covers Rust, Python, TypeScript, JavaScript and Go, and
-searches `.astro`, `.vue`, `.svelte` and `.mdx` templates as text. Uses are
-matched by name and by what stands before it (`value.`, `Type::`), not by type,
-so two unrelated symbols with one name can share a use. It exits with 1 when a
-symbol does not exist, and prints close names.
-
-`--changed` compares the working tree with `HEAD`: callers of a changed
-signature that were not edited, removed symbols that something still uses, new
-symbols that nothing uses, and the tests that name what changed.
-
-The first time an agent reads a source file from the shell in a session, the
-`PostToolUse` hook mentions the command.
-
 ### Capturing commits
 
 ```sh

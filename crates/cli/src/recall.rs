@@ -16,7 +16,6 @@ use crate::edits::{changed_files, is_edit, is_read, new_findings, read_files, ru
 use crate::nudge::{
     ASKED_DIR, Dialect, HookPayload, append_kpi_event, now_rfc3339, session_marker_path_in,
 };
-use saispace_core::anchor::Lang;
 use saispace_core::db::memory_triggers::{GuardHits, GuardedCall};
 use saispace_core::models::Memory;
 use saispace_core::recall::{
@@ -42,7 +41,6 @@ use uuid::Uuid;
 const HAYSTACK_EDGE_BYTES: usize = 16 * 1024;
 /// A call on more files is not about any of them.
 const MAX_FILES_ABOUT: usize = 10;
-const HINTED_DIR: &str = "hinted";
 const RECALLED_DIR: &str = "recalled";
 const GUARDED_DIR: &str = "guarded";
 const SUGGESTED_DIR: &str = "suggested";
@@ -56,14 +54,6 @@ const MAX_OVERRULING_SESSIONS: usize = 3;
 /// Calls sent together fail together: this soon after a lesson was shown, the
 /// agent could not have read it.
 const SAME_BATCH: Duration = Duration::from_secs(10);
-
-/// Shown once per session, when a shell command reads code that `sai code`
-/// answers in one call.
-const CODE_HINT: &str = "saispace: `sai code <name>` prints a symbol's source, callers, tests and lessons in one call, \
-     `sai code <file>` its outline and `sai code <file>:<line>` the symbol there. Shorter than grep plus sed.";
-const READERS: &[&str] = &[
-    "awk", "bat", "cat", "egrep", "grep", "head", "nl", "rg", "sed", "tail",
-];
 
 const MARKER_RETENTION: Duration = Duration::from_hours(7 * 24);
 
@@ -273,7 +263,7 @@ fn log_lesson_event(
 /// Lets a session see its lessons again, and its guards stop commands again: a
 /// compaction dropped both from the agent's context.
 pub(crate) fn forget_shown(session: &str) {
-    for dir in [RECALLED_DIR, GUARDED_DIR, HINTED_DIR, ASKED_DIR] {
+    for dir in [RECALLED_DIR, GUARDED_DIR, ASKED_DIR] {
         if let Some(path) = session_marker_path_in(dir, session) {
             let _ = fs::remove_file(path);
         }
@@ -653,9 +643,8 @@ pub async fn run(payload: HookPayload) {
     if !recall(&payload, opened).await
         && !broken_checks(&payload, opened).await
         && !late_warning(&payload, opened).await
-        && !solved(&payload, opened).await
     {
-        code_hint(&payload);
+        solved(&payload, opened).await;
     }
 }
 
@@ -726,21 +715,6 @@ fn write_marker(marker: &Path, open: &OpenFailures) -> std::io::Result<()> {
     fs::write(marker, serde_json::to_vec(open)?)
 }
 
-/// A command that prints or searches a source file `sai code` can parse.
-fn reads_code(command: &str) -> bool {
-    let command = command.replace("2>/dev/null", "").replace("2>&1", "");
-    command.split(['|', ';', '&', '\n']).any(|part| {
-        let mut words = part.split_whitespace();
-        let program = words.next().unwrap_or_default();
-        let program = program.rsplit('/').next().unwrap_or(program);
-        let writes = part.contains('>') || (program == "sed" && part.contains(" -i"));
-        READERS.contains(&program)
-            && !writes
-            && words
-                .any(|word| Lang::from_path(Path::new(word.trim_matches(['"', '\'']))).is_some())
-    })
-}
-
 /// Creates the marker; `false` when it exists or cannot be written, so a hint
 /// that would repeat is not shown at all.
 pub(crate) fn claim(marker: &Path) -> bool {
@@ -756,23 +730,6 @@ pub(crate) fn claim(marker: &Path) -> bool {
         .create_new(true)
         .open(marker)
         .is_ok()
-}
-
-fn code_hint(payload: &HookPayload) {
-    // Antigravity replaces the tool's output with what the hook returns.
-    if payload.event() != "PostToolUse" || payload.dialect() == Dialect::Antigravity {
-        return;
-    }
-    let (Some(command), Some(reader)) = (payload.shell_command(), payload.reader()) else {
-        return;
-    };
-    let has_database = default_db_path().is_ok_and(|path| path.exists());
-    let Some(marker) = session_marker_path_in(HINTED_DIR, &reader) else {
-        return;
-    };
-    if has_database && !marker.exists() && reads_code(command) && claim(&marker) {
-        print_context(payload, CODE_HINT);
-    }
 }
 
 /// Hands `context` to the agent in the shape its hook reads.
@@ -874,31 +831,4 @@ async fn suggest_promotion(db: &Db, session: &str, lesson: &Memory) -> Option<St
         return None;
     }
     Some(render_promotion(lesson))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::reads_code;
-
-    #[test]
-    fn only_commands_that_read_source_files_get_the_code_hint() {
-        for command in [
-            "cat src/main.rs",
-            "cd app && sed -n '10,40p' src/api.ts 2>/dev/null",
-            "grep -rn save --include='*.py' .",
-            "rg -i 'fn open' \"crates/core/src/db.rs\" 2>&1 | head -5",
-        ] {
-            assert!(reads_code(command), "{command}");
-        }
-        for command in [
-            "cat README.md",
-            "sed -i 's/a/b/' src/main.rs",
-            "cat > src/new.rs",
-            "rustfmt src/main.rs",
-            "cargo test 2>&1 | tail -20",
-            "",
-        ] {
-            assert!(!reads_code(command), "{command}");
-        }
-    }
 }

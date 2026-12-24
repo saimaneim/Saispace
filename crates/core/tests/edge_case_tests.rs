@@ -240,21 +240,6 @@ async fn expired_memories_leave_the_timeline_and_the_most_used() {
 }
 
 #[tokio::test]
-async fn another_folders_memory_does_not_name_a_symbol_here() {
-    let db = db().await;
-    let dir = tempfile::tempdir().expect("dir");
-    project(&db, dir.path()).await;
-    let mut orphan = input(None, MemoryKind::Bugfix, "parse_config breaks", "x");
-    orphan.project_name = Some("elsewhere".to_string());
-    db.save_memory(orphan).await.expect("orphan");
-    let found = db
-        .memories_about_symbol(dir.path(), "src/a.rs", "parse_config")
-        .await
-        .expect("lookup");
-    assert!(found.is_empty(), "{found:?}");
-}
-
-#[tokio::test]
 async fn merging_a_preference_keeps_it_a_preference() {
     let db = db().await;
     let rule = db
