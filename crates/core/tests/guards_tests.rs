@@ -111,7 +111,8 @@ fn a_guard_on_a_branch_looks_at_the_folder_of_the_commit() {
     let (here, there) = (repository(), repository());
     git(there.path(), &["switch", "-q", "main"]);
     let guard = guard_of("git commit on main", Some(here.path())).expect("guard");
-    let there = there.path().display();
+    // As a shell on Windows needs it.
+    let there = there.path().display().to_string().replace('\\', "/");
     let stops = |command: &str| guard_fires(&guard, command, here.path()).is_some();
     assert!(stops(&format!("git -C {there} commit -m x")));
     assert!(stops(&format!("cd {there} && git commit -m x")));
