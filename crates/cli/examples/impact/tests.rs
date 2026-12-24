@@ -190,6 +190,7 @@ fn a_run_without_its_twin_is_left_out() {
         task: "commit-hook".to_string(),
         repetition,
         with_saispace,
+        setting: String::new(),
         mistake: !with_saispace,
         done: true,
         remembered: with_saispace,

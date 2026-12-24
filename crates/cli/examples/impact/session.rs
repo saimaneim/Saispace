@@ -20,6 +20,10 @@ pub struct Record {
     pub task: String,
     pub repetition: usize,
     pub with_saispace: bool,
+    /// What is compared, when it is not a new session of the same agent
+    /// against its own memory or none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub setting: String,
     /// Whether the last session made the known mistake.
     pub mistake: bool,
     pub done: bool,

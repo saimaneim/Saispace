@@ -1,0 +1,109 @@
+#!/bin/sh
+# Another memory for Claude Code, installed by its own installer and with its
+# own defaults, in a box: the system read only and a home that is not the user's.
+#
+#   rival.sh install <engram|claude-mem> <home>       once, needs network
+#   rival.sh box <engram|claude-mem> <home> <lab> <port> seed
+#   rival.sh box <engram|claude-mem> <home> <lab> <port> claude <arguments>
+#
+# Every lab writes on a layer of its own over <home>. The only file of the user
+# in the box is the login of Claude Code, read only: both tools and the agent
+# itself need it. Linux only (bubblewrap).
+set -eu
+what=$1 name=$2 home=$3
+shift 3
+
+enter() {
+  claude=$(readlink -f "$(command -v claude)")
+  node=$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")
+  bun=$(readlink -f "$(command -v bun)")
+  engram=$(readlink -f "$(command -v engram || echo /bin/false)")
+  exec bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run/user \
+    --dir /tmp/box --ro-bind "$claude" /tmp/box/claude --ro-bind "$node" /tmp/node \
+    --ro-bind "$bun" /tmp/box/bun --ro-bind "$engram" /tmp/box/engram \
+    --unshare-pid --die-with-parent --clearenv \
+    --setenv HOME "$HOME" --setenv USER dev --setenv TERM dumb --setenv LANG C.UTF-8 \
+    --setenv PATH "${lab:-/tmp}/work/bin:$HOME/.local/bin:/tmp/box:/tmp/node/bin:/usr/bin:/bin" \
+    --setenv GIT_CONFIG_GLOBAL /dev/null \
+    --setenv GIT_AUTHOR_NAME dev --setenv GIT_AUTHOR_EMAIL dev@example.com \
+    --setenv GIT_COMMITTER_NAME dev --setenv GIT_COMMITTER_EMAIL dev@example.com \
+    --setenv DO_NOT_TRACK 1 --setenv ENABLE_CLAUDEAI_MCP_SERVERS false \
+    --setenv CLAUDE_CODE_DISABLE_AUTO_MEMORY 1 \
+    --setenv ENGRAM_PORT "${port:-0}" --setenv CLAUDE_MEM_WORKER_PORT "${port:-0}" \
+    "$@"
+}
+
+api() {
+  path=$1
+  shift
+  curl -sf -m 30 "http://127.0.0.1:$CLAUDE_MEM_WORKER_PORT/api/$path" "$@"
+}
+
+# What claude-mem has spent on the model by itself, and how much each tool holds.
+measure() {
+  if [ "$name" = claude-mem ]; then
+    api observer/usage | jq -c '.windows["30"] | {usd: (.estimatedUsd // 0),
+      tokens: (.tokens | .inputTokens + .outputTokens + .cacheReadTokens + .cacheCreationTokens)}'
+    api stats | jq '.database.observations'
+  else
+    echo '{"usd":0,"tokens":0}'
+    engram stats 2>/dev/null | sed -n 's/^ *Observations: *//p'
+  fi
+}
+
+case $what in
+install)
+  mkdir -p "$home"
+  case $name in
+  engram) set -- engram setup claude-code ;;
+  claude-mem) set -- npx --yes claude-mem@17.20.1 install --ide claude-code ;;
+  esac
+  enter --tmpfs "$HOME" --bind "$home" "$HOME" --chdir "$HOME" "$@" </dev/null
+  ;;
+box)
+  lab=$1 port=$2
+  shift 2
+  mkdir -p "$lab/layer" "$lab/layer-work"
+  enter --bind "$lab" "$lab" --tmpfs "$HOME" \
+    --overlay-src "$home" --overlay "$lab/layer" "$lab/layer-work" "$HOME" \
+    --ro-bind "$HOME/.claude/.credentials.json" "$HOME/.claude/.credentials.json" \
+    --chdir "$lab/work/shop" sh "$lab/rival.sh" "$1" "$name" "$lab" "$@"
+  ;;
+seed)
+  lab=$home
+  [ "$name" = engram ] || claude-mem start >/dev/null
+  for memory in "$lab"/seeds/*.json; do
+    if [ "$name" = engram ]; then
+      engram save "$(jq -r .title "$memory")" "$(jq -r .content "$memory")" \
+        --type "$(jq -r .kind "$memory")" --project shop >/dev/null 2>&1
+    else
+      jq '{title, text: .content, project: "shop"}' "$memory" |
+        api memory/save -H 'content-type: application/json' --data-binary @- >/dev/null
+    fi
+  done
+  measure >"$lab/after"
+  ;;
+claude)
+  lab=$home
+  shift
+  # The worker of claude-mem stays up between two sessions of a real user.
+  [ "$name" = engram ] || claude-mem start >/dev/null
+  measure >"$lab/before"
+  status=0
+  claude "$@" || status=$?
+  if [ "$name" = claude-mem ]; then
+    # It writes its memories after the session: let it finish.
+    calm=0
+    for _ in $(seq 120); do
+      case $(api processing-status) in
+      *'"isProcessing":false,"queueDepth":0'*) calm=$((calm + 1)) ;;
+      *) calm=0 ;;
+      esac
+      [ "$calm" -lt 4 ] || break
+      sleep 1
+    done
+  fi
+  measure >"$lab/after"
+  exit "$status"
+  ;;
+esac

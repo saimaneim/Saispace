@@ -17,9 +17,13 @@ mod guards;
 #[cfg(unix)]
 mod lab;
 #[cfg(unix)]
+mod opencode;
+#[cfg(unix)]
 mod report;
 #[cfg(unix)]
 mod reported;
+#[cfg(unix)]
+mod rival;
 #[cfg(unix)]
 mod session;
 #[cfg(unix)]
