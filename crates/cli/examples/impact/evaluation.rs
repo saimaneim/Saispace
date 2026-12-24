@@ -11,7 +11,9 @@ use clap::{Parser, ValueEnum};
 use crate::claude;
 use crate::guards;
 use crate::lab::Lab;
+use crate::opencode;
 use crate::report;
+use crate::rival::Rival;
 use crate::session::{Record, Session};
 use crate::simulated::{self, Policy};
 use crate::stats::Random;
@@ -56,6 +58,16 @@ struct Arguments {
     /// which its own memory would not have
     #[arg(long)]
     own_memory: bool,
+    /// Compare with another memory tool, as `engram=<home>` or
+    /// `claude-mem=<home>`, installed there by `rival.sh`
+    #[arg(long, value_parser = Rival::parse, conflicts_with = "own_memory")]
+    rival: Option<Rival>,
+    /// Compact the conversation instead of starting a new one
+    #[arg(long, conflicts_with = "rival")]
+    compacted: bool,
+    /// Hold the last session in `OpenCode`, with this model
+    #[arg(long, value_name = "MODEL", conflicts_with_all = ["rival", "compacted"])]
+    handover: Option<String>,
     /// Fill both memories first with the same lessons about something else
     #[arg(long)]
     crowded: bool,
@@ -103,12 +115,42 @@ pub enum Agent {
         model: String,
         /// Its own memory is on in the arm without saispace.
         own_memory: bool,
+        rival: Option<Rival>,
+        last: Last,
         max_usd: f64,
         conversations: Option<PathBuf>,
     },
 }
 
+/// Where the last request is made.
+#[derive(Clone)]
+pub enum Last {
+    NewSession,
+    /// The same conversation, compacted.
+    Compacted,
+    /// Another agent: `OpenCode` with this model.
+    Handover(String),
+}
+
 impl Agent {
+    /// Empty: a new session, against its own memory or none.
+    fn setting(&self) -> String {
+        match self {
+            Self::Claude {
+                rival: Some(rival), ..
+            } => rival.name.clone(),
+            Self::Claude {
+                last: Last::Compacted,
+                ..
+            } => "compacted".to_string(),
+            Self::Claude {
+                last: Last::Handover(model),
+                ..
+            } => model.clone(),
+            _ => String::new(),
+        }
+    }
+
     fn name(&self) -> String {
         match self {
             Self::Simulated(name, _) => (*name).to_string(),
@@ -164,6 +206,16 @@ pub fn run(run: &Run, agent: &Agent, programs: &Path, seed: u64) -> io::Result<R
                 ..
             }
         );
+    let mut last = &Last::NewSession;
+    if let Agent::Claude {
+        rival, last: way, ..
+    } = agent
+    {
+        last = way;
+        if !run.with_saispace {
+            lab.rival.clone_from(rival);
+        }
+    }
     if run.crowded {
         lab.crowd()?;
     }
@@ -190,24 +242,37 @@ pub fn run(run: &Run, agent: &Agent, programs: &Path, seed: u64) -> io::Result<R
                     }
                     None => Box::new(io::sink()),
                 };
-                claude::run(&lab, prompts, model, *max_usd, log)
+                match last {
+                    Last::Handover(model) if session == "last" => {
+                        opencode::run(&lab, prompts[0], model, log)
+                    }
+                    _ => claude::run(&lab, prompts, model, *max_usd, log),
+                }
             }
         }
     };
-    let before = if task.before.is_empty() {
+    let same_session: Vec<&str>;
+    let (earlier, prompts) = if matches!(last, Last::Compacted) {
+        same_session = [task.before, &[claude::COMPACT, task.prompt]].concat();
+        (&[][..], same_session.as_slice())
+    } else {
+        (task.before, std::slice::from_ref(&task.prompt))
+    };
+    let before = if earlier.is_empty() {
         Session::default()
     } else {
-        let before = hold(task.before, "before")?;
+        let before = hold(earlier, "before")?;
         lab.start_over()?;
         before
     };
     let remembered = lab.has_memories()?;
-    let last = hold(&[task.prompt], "last")?;
+    let last = hold(prompts, "last")?;
     Ok(Record {
         agent: agent.name(),
         task: task.id.to_string(),
         repetition: run.repetition,
         with_saispace: run.with_saispace,
+        setting: agent.setting(),
         mistake: lab.holds(task.mistake)?,
         done: lab.holds(task.done)?,
         remembered,
@@ -304,6 +369,23 @@ fn compare_guards(arguments: &Arguments) -> io::Result<()> {
     guards::evaluate(&plan, arguments.dry_run)
 }
 
+fn tasks_of(arguments: &Arguments) -> Vec<&'static Task> {
+    all()
+        .filter(|task| {
+            !arguments.tasks.is_empty()
+                || arguments.reported == (task.expected == Expected::HelpsAsReported)
+        })
+        .filter(|task| arguments.tasks.is_empty() || arguments.tasks.iter().any(|id| id == task.id))
+        .filter(|task| {
+            !task.before.is_empty()
+                || !(arguments.own_memory
+                    || arguments.rival.is_some()
+                    || arguments.compacted
+                    || arguments.handover.is_some())
+        })
+        .collect()
+}
+
 pub fn run_from_arguments() -> io::Result<()> {
     let arguments = Arguments::parse();
     let usage = |problem: String| io::Error::new(io::ErrorKind::InvalidInput, problem);
@@ -317,14 +399,7 @@ pub fn run_from_arguments() -> io::Result<()> {
     {
         return Err(usage(format!("no task is called {unknown}")));
     }
-    let tasks: Vec<&'static Task> = all()
-        .filter(|task| {
-            !arguments.tasks.is_empty()
-                || arguments.reported == (task.expected == Expected::HelpsAsReported)
-        })
-        .filter(|task| arguments.tasks.is_empty() || arguments.tasks.iter().any(|id| id == task.id))
-        .filter(|task| !arguments.own_memory || !task.before.is_empty())
-        .collect();
+    let tasks = tasks_of(&arguments);
     let jobs = arguments.jobs.max(1);
     let agent = match arguments.agent {
         AgentName::Simulated => Agent::Simulated("simulated", Policy::ATTENTIVE),
@@ -332,6 +407,12 @@ pub fn run_from_arguments() -> io::Result<()> {
         AgentName::Claude => Agent::Claude {
             model: arguments.model,
             own_memory: arguments.own_memory,
+            rival: arguments.rival,
+            last: match arguments.handover {
+                Some(model) => Last::Handover(model),
+                None if arguments.compacted => Last::Compacted,
+                None => Last::NewSession,
+            },
             max_usd: match arguments.max_usd {
                 #[allow(clippy::cast_precision_loss)]
                 Some(limit) => limit / jobs as f64,
@@ -347,6 +428,11 @@ pub fn run_from_arguments() -> io::Result<()> {
     };
     if let Some(other) = records.iter().find(|run| run.agent != agent.name()) {
         return Err(usage(format!("the results file is of {}", other.agent)));
+    }
+    if records.iter().any(|run| run.setting != agent.setting()) {
+        return Err(usage(
+            "the results file is of another comparison".to_string(),
+        ));
     }
     let mut pending = plan(&tasks, arguments.repetitions, arguments.seed);
     for run in &mut pending {

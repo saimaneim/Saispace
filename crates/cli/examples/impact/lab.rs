@@ -10,6 +10,7 @@ use std::process::{Command, Output, Stdio};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::rival::Rival;
 use crate::tasks::{Seed, Task};
 
 /// The memories of an invented project, those of `sai bench`.
@@ -18,14 +19,14 @@ const OTHER_MEMORIES: &str = include_str!("../../../../bench/fixtures/memories.j
 const TOO_CLOSE: &[&str] = &["pref-bun-pkg", "pat-app-error"];
 
 #[derive(Deserialize)]
-struct OtherMemory {
-    key: String,
-    kind: String,
-    title: String,
-    content: String,
+pub struct OtherMemory {
+    pub key: String,
+    pub kind: String,
+    pub title: String,
+    pub content: String,
 }
 
-fn other_memories() -> io::Result<Vec<OtherMemory>> {
+pub fn other_memories() -> io::Result<Vec<OtherMemory>> {
     let mut found = Vec::new();
     for line in OTHER_MEMORIES.lines() {
         let memory: OtherMemory = serde_json::from_str(line)?;
@@ -63,6 +64,9 @@ pub struct Lab<'a> {
     pub remembers: bool,
     /// Whether the agent keeps its own notes, in a folder of this copy.
     pub own_memory: bool,
+    /// The other tool of this copy, if it has one.
+    pub rival: Option<Rival>,
+    built: PathBuf,
     /// Memories about something else that were there from the start.
     crowd: usize,
 }
@@ -78,6 +82,8 @@ impl<'a> Lab<'a> {
             task,
             remembers,
             own_memory: false,
+            rival: None,
+            built: programs.to_path_buf(),
             crowd: 0,
         };
         std::fs::create_dir_all(lab.home())?;
@@ -114,17 +120,22 @@ impl<'a> Lab<'a> {
         self.root().join("programs")
     }
 
-    fn home(&self) -> PathBuf {
+    /// Where the build is that `programs` runs.
+    pub fn built_programs(&self) -> &Path {
+        &self.built
+    }
+
+    pub fn home(&self) -> PathBuf {
         self.root().join("home")
     }
 
-    /// Puts the repository back as it was: only the memory survives.
+    /// Puts the repository back as it was: only the memory survives. The
+    /// folder itself stays, because an agent may be running in it.
     pub fn start_over(&self) -> io::Result<()> {
-        let work = self.root().join("work");
-        if work.exists() {
-            std::fs::remove_dir_all(&work)?;
-        }
-        std::fs::create_dir_all(self.repository())?;
+        let repository = self.repository();
+        std::fs::create_dir_all(&repository)?;
+        empty(&self.root().join("work"), &repository)?;
+        empty(&repository, &repository)?;
         for (path, content) in self.task.files {
             let path = self.repository().join(path);
             std::fs::create_dir_all(path.parent().expect("files have a parent"))?;
@@ -202,6 +213,10 @@ impl<'a> Lab<'a> {
     /// Fills the memory of this arm, whichever it is, with the same lessons
     /// about something else, as months of use would.
     pub fn crowd(&mut self) -> io::Result<()> {
+        if let Some(rival) = &self.rival {
+            self.crowd = rival.seed(self)?;
+            return Ok(());
+        }
         if !self.remembers && !self.own_memory {
             return Ok(());
         }
@@ -259,7 +274,7 @@ impl<'a> Lab<'a> {
         Ok(())
     }
 
-    fn sai(&self, arguments: &[&str]) -> io::Result<()> {
+    pub fn sai(&self, arguments: &[&str]) -> io::Result<()> {
         let ran = self.command("sai").args(arguments).output()?;
         if ran.status.success() {
             Ok(())
@@ -278,6 +293,9 @@ impl<'a> Lab<'a> {
     }
 
     pub fn has_memories(&self) -> io::Result<bool> {
+        if self.rival.is_some() {
+            return Ok(Rival::measured(self, "after")?.memories > self.crowd);
+        }
         if self.own_memory {
             // With a crowd, its index is one more file.
             let known = self.crowd + usize::from(self.crowd > 0);
@@ -355,6 +373,22 @@ impl<'a> Lab<'a> {
         }
         Ok(said)
     }
+}
+
+/// Removes what `folder` holds, but for `kept`.
+fn empty(folder: &Path, kept: &Path) -> io::Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        if entry.path() == kept {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        } else {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 fn write_program(path: &Path, content: &str) -> io::Result<()> {

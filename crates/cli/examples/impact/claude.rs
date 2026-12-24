@@ -11,9 +11,13 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::lab::{Lab, plugin_hooks};
+use crate::rival::Rival;
 use crate::session::Session;
 
 const TURN_LIMIT: Duration = Duration::from_mins(5);
+const TOOLS: &str = "Bash,Read,Write,Edit,Glob,Grep";
+/// Summarizes the conversation and goes on with the summary alone.
+pub const COMPACT: &str = "/compact";
 
 /// Opens the reason of every command a guard stops.
 const STOPPED: &str = "saispace guard:";
@@ -37,17 +41,24 @@ pub fn run(
     mut log: impl Write,
 ) -> io::Result<Session> {
     let started = Instant::now();
-    let mut claude = Running(
-        lab.command("claude")
-            .args(["-p", "--model", model])
+    let (mut program, tools) = if let Some(rival) = &lab.rival {
+        // Its plugin and its server are in the settings of the box.
+        let mut program = rival.command(lab, "claude")?;
+        program.args(["--setting-sources", "user"]);
+        (program, rival.tools())
+    } else {
+        let mut program = lab.command("claude");
+        program
             .args(["--setting-sources", "", "--strict-mcp-config"])
-            .args(["--mcp-config", &servers(lab).to_string()])
+            .args(["--mcp-config", &servers(lab).to_string()]);
+        (program, "mcp__saispace")
+    };
+    let mut claude = Running(
+        program
+            .args(["-p", "--model", model])
             .args(["--settings", &settings(lab)?.to_string()])
-            .args(["--tools", "Bash,Read,Write,Edit,Glob,Grep"])
-            .args([
-                "--allowedTools",
-                "Bash,Read,Write,Edit,Glob,Grep,mcp__saispace",
-            ])
+            .args(["--tools", TOOLS])
+            .args(["--allowedTools", &format!("{TOOLS},{tools}")])
             .args(["--no-session-persistence", "--verbose"])
             .args(["--max-budget-usd", &format!("{max_usd:.2}")])
             .args(["--input-format", "stream-json"])
@@ -65,7 +76,10 @@ pub fn run(
     let events = events(claude.0.stdout.take().expect("stdout is piped"));
     let mut session = Session::default();
     let mut commands = HashMap::new();
-    for prompt in prompts {
+    for (turn, prompt) in prompts.iter().enumerate() {
+        if turn > 0 && prompts[turn - 1] == COMPACT {
+            lab.start_over()?;
+        }
         let message = json!({
             "type": "user",
             "message": { "role": "user", "content": prompt },
@@ -86,6 +100,15 @@ pub fn run(
         }
     }
     session.seconds = started.elapsed().as_secs_f64();
+    if lab.rival.is_some() {
+        drop(stdin);
+        while events.recv_timeout(TURN_LIMIT).is_ok() {}
+        claude.0.wait()?;
+        let before = Rival::measured(lab, "before")?;
+        let after = Rival::measured(lab, "after")?;
+        session.usd += after.usd - before.usd;
+        session.tokens += after.tokens - before.tokens;
+    }
     Ok(session)
 }
 
