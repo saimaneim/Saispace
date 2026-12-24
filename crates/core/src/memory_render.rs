@@ -102,11 +102,21 @@ pub fn render_compact_notice() -> &'static str {
     COMPACT_NOTICE
 }
 
+/// `## Goal` is a heading; `#123` and `#[derive]` are text.
+fn without_heading_marks(line: &str) -> &str {
+    let rest = line.trim_start_matches('#');
+    if rest.is_empty() || rest.starts_with(char::is_whitespace) {
+        rest.trim()
+    } else {
+        line
+    }
+}
+
 #[must_use]
 pub fn excerpt(text: &str, max: usize) -> String {
     let flat = text
         .lines()
-        .map(|l| l.trim().trim_start_matches('#').trim())
+        .map(|l| without_heading_marks(l.trim()))
         .filter(|l| !l.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");

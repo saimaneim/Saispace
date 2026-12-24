@@ -106,6 +106,8 @@ impl Db {
             FROM memories m
             LEFT JOIN projects p ON p.id = m.project_id
             WHERE m.use_count > 0 AND m.superseded_by IS NULL
+              AND m.id NOT IN (SELECT memory_id FROM memory_expiry
+                               WHERE julianday(expires_at) <= julianday('now'))
             ORDER BY m.use_count DESC, m.last_used_at DESC, m.updated_at DESC
             LIMIT 5
             ",

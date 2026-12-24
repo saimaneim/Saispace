@@ -161,21 +161,8 @@ impl<'a> Scanner<'a> {
 
     /// Reads the end word of a heredoc, from the byte after its `<<`.
     fn heredoc_mark(&self, at: usize) -> (usize, Option<&'a str>) {
-        let rest = self.src[at..]
-            .trim_start_matches('-')
-            .trim_start_matches(' ');
-        let quoted = rest.starts_with(['\'', '"']);
-        let name = rest.trim_start_matches(['\'', '"', '\\']);
-        let from = self.src.len() - name.len();
-        let len = name
-            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-            .unwrap_or(name.len());
-        if len == 0 || name.starts_with(|c: char| c.is_ascii_digit()) {
-            return (at, None);
-        }
-        let end = from + len;
-        let closing = quoted && self.src[end..].starts_with(['\'', '"']);
-        (end + usize::from(closing), Some(&name[..len]))
+        let (len, mark) = heredoc_end(&self.src[at..]);
+        (at + len, mark)
     }
 
     fn heredoc_body(&mut self, start: usize, end: &str, runs: bool) -> usize {
@@ -197,6 +184,31 @@ impl<'a> Scanner<'a> {
         }
         len
     }
+}
+
+/// The word that ends a heredoc, from what comes after its `<<`, and how much
+/// of it was read. In quotes it may be any text; without them, a number after
+/// `<<` is arithmetic.
+pub(crate) fn heredoc_end(rest: &str) -> (usize, Option<&str>) {
+    let word = rest.strip_prefix('-').unwrap_or(rest);
+    let word = word.trim_start_matches([' ', '\t']);
+    let from = rest.len() - word.len();
+    let quote = word.chars().next().filter(|c| matches!(c, '\'' | '"'));
+    if let Some(quote) = quote {
+        let word = &word[1..];
+        let len = word.find([quote, '\n']).unwrap_or(word.len());
+        let closing = usize::from(word[len..].starts_with(quote));
+        return (from + 1 + len + closing, (len > 0).then(|| &word[..len]));
+    }
+    let escaped = usize::from(word.starts_with('\\'));
+    let word = &word[escaped..];
+    let len = word
+        .find(|c: char| c.is_whitespace() || ";&|()<>'\"`".contains(c))
+        .unwrap_or(word.len());
+    if len == 0 || word.starts_with(|c: char| c.is_ascii_digit()) {
+        return (0, None);
+    }
+    (from + escaped + len, Some(&word[..len]))
 }
 
 fn is_runner(word: &str) -> bool {

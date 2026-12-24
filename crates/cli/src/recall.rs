@@ -40,6 +40,8 @@ use uuid::Uuid;
 /// Bytes of tool input and output scanned: the head and the tail, where
 /// commands print their errors.
 const HAYSTACK_EDGE_BYTES: usize = 16 * 1024;
+/// A call on more files is not about any of them.
+const MAX_FILES_ABOUT: usize = 10;
 const HINTED_DIR: &str = "hinted";
 const RECALLED_DIR: &str = "recalled";
 const GUARDED_DIR: &str = "guarded";
@@ -66,36 +68,40 @@ const READERS: &[&str] = &[
 const MARKER_RETENTION: Duration = Duration::from_hours(7 * 24);
 
 /// Tools whose successful output is file or search content: matching it would
-/// recall lessons whenever the agent reads code that mentions an error.
+/// recall lessons whenever the agent reads code that mentions an error. In lower
+/// case, by the names of every agent.
 const CONTENT_TOOLS: &[&str] = &[
-    "Read",
-    "Edit",
-    "Write",
-    "MultiEdit",
-    "NotebookEdit",
-    "NotebookRead",
-    "Grep",
-    "Glob",
-    "LS",
-    "TodoWrite",
-    "Task",
-    "Agent",
-    "WebFetch",
-    "WebSearch",
-    "read",
+    "agent",
+    "apply_patch",
     "edit",
-    "write",
-    "grep",
+    "edit_file",
     "glob",
+    "google_web_search",
+    "grep",
+    "grep_search",
     "list",
-    "todowrite",
+    "list_directory",
+    "ls",
+    "multiedit",
+    "notebookedit",
+    "notebookread",
+    "patch",
+    "read",
+    "read_file",
+    "read_many_files",
+    "replace",
+    "search_file_content",
+    "search_files",
+    "task",
     "todoread",
+    "todowrite",
+    "view_file",
+    "web_fetch",
+    "web_search",
     "webfetch",
     "websearch",
-    "task",
-    "patch",
-    "apply_patch",
-    "multiedit",
+    "write",
+    "write_file",
 ];
 
 /// Memory tools of any MCP alias: their input and output quote lessons.
@@ -118,6 +124,12 @@ fn collect_strings(value: &Value, out: &mut String) {
         Value::Object(map) => map.values().for_each(|v| collect_strings(v, out)),
         _ => {}
     }
+}
+
+fn runs_sai(command: &str) -> bool {
+    command
+        .split(|c: char| c.is_whitespace() || ";&|()'\"`".contains(c))
+        .any(|word| word == "sai" || word.ends_with("/sai"))
 }
 
 fn edges(text: &str) -> String {
@@ -153,13 +165,9 @@ pub(crate) fn haystack(payload: &HookPayload) -> Option<String> {
     if tool.contains("saispace") || MEMORY_TOOL_SUFFIXES.iter().any(|s| tool.ends_with(s)) {
         return None;
     }
-    let mut input = String::new();
-    if let Some(v) = &payload.tool_input {
-        collect_strings(v, &mut input);
-    }
-    let content_tool = CONTENT_TOOLS.contains(&tool);
-    // Saving or editing a lesson repeats its trigger text: never self-recall.
-    if !content_tool && input.contains("sai memory") {
+    let content_tool = CONTENT_TOOLS.contains(&tool.to_ascii_lowercase().as_str());
+    // `sai` prints the lessons and the errors they are about.
+    if payload.shell_command().is_some_and(runs_sai) {
         return None;
     }
     // Only what the tool answered counts: the input is text the agent wrote
@@ -304,11 +312,11 @@ fn quotes_title(haystack: &str, title: &str) -> bool {
     title.chars().count() >= MIN_QUOTED_TITLE_CHARS && haystack.contains(&title)
 }
 
-/// Opened once: a hook answers one call, and several of its questions read it.
-async fn open_project_scope(payload: &HookPayload) -> Option<(Db, MemoryScope)> {
-    static OPENED: tokio::sync::OnceCell<Option<(Db, MemoryScope)>> =
-        tokio::sync::OnceCell::const_new();
-    OPENED
+/// The database, opened once per call: several of its questions read it.
+type Opened = tokio::sync::OnceCell<Option<(Db, MemoryScope)>>;
+
+async fn open_project_scope(payload: &HookPayload, opened: &Opened) -> Option<(Db, MemoryScope)> {
+    opened
         .get_or_init(|| find_project_scope(payload))
         .await
         .clone()
@@ -380,14 +388,18 @@ async fn guarded(payload: &HookPayload, db: &Db, scope: MemoryScope) -> Option<G
     let mut files = changed_files(payload);
     for file in &files {
         let hits = db
-            .guarded_memories(scope, GuardedCall::File(&file.rel))
+            .guarded_memories(scope, GuardedCall::File(&file.in_project))
             .await;
-        found.add(hits.ok()?, Some(&file.rel));
+        found.add(hits.ok()?, Some(&file.in_project));
     }
     files.extend(read_files(payload));
     if let MemoryScope::Project(project) = scope {
-        for file in files {
-            for memory in db.memories_about_file(project, &file.rel).await.ok()? {
+        for file in files.iter().take(MAX_FILES_ABOUT) {
+            for memory in db
+                .memories_about_file(project, &file.in_project)
+                .await
+                .ok()?
+            {
                 if found.about.iter().all(|m| m.id != memory.id) {
                     found.about.push(memory);
                 }
@@ -420,7 +432,7 @@ pub async fn guard(payload: HookPayload) {
     let (Some(session), Some(reader)) = (payload.session(), payload.reader()) else {
         return;
     };
-    let Some((db, scope)) = open_project_scope(&payload).await else {
+    let Some((db, scope)) = open_project_scope(&payload, &Opened::new()).await else {
         return;
     };
     let Some(mut found) = guarded(&payload, &db, scope).await else {
@@ -542,14 +554,14 @@ fn warns_before(dialect: Dialect) -> bool {
 }
 
 /// Whether a warning was printed for a call that already ran.
-async fn late_warning(payload: &HookPayload) -> bool {
+async fn late_warning(payload: &HookPayload, opened: &Opened) -> bool {
     if warns_before(payload.dialect()) {
         return false;
     }
     let Some(session) = payload.session() else {
         return false;
     };
-    let Some((db, scope)) = open_project_scope(payload).await else {
+    let Some((db, scope)) = open_project_scope(payload, opened).await else {
         return false;
     };
     let Some(found) = guarded(payload, &db, scope).await else {
@@ -560,7 +572,7 @@ async fn late_warning(payload: &HookPayload) -> bool {
 
 /// Whether the call left something that a check of the project forbids. Only
 /// what `HEAD` had not, and once per session.
-async fn broken_checks(payload: &HookPayload) -> bool {
+async fn broken_checks(payload: &HookPayload, opened: &Opened) -> bool {
     if payload.event() != "PostToolUse" {
         return false;
     }
@@ -568,7 +580,7 @@ async fn broken_checks(payload: &HookPayload) -> bool {
     if files.is_empty() {
         return false;
     }
-    let Some((db, scope)) = open_project_scope(payload).await else {
+    let Some((db, scope)) = open_project_scope(payload, opened).await else {
         return false;
     };
     let Some(marker) = payload
@@ -613,7 +625,8 @@ async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Guarded) -> 
     let about: Vec<_> = about
         .into_iter()
         .filter(|m| !already.contains(&m.id) && !ids.contains(&m.id))
-        .take(MAX_RECALL_HITS - warned.len())
+        // Another call will warn again, but this may be the only one on the file.
+        .take((MAX_RECALL_HITS - warned.len()).max(1))
         .collect();
     let shown = warned.iter().chain(&about).map(|m| m.id.to_string());
     if warned.is_empty() && about.is_empty() || append_marker_lines(&marker, shown).is_err() {
@@ -636,10 +649,11 @@ async fn warn(payload: &HookPayload, session: &str, db: &Db, found: Guarded) -> 
 }
 
 pub async fn run(payload: HookPayload) {
-    if !recall(&payload).await
-        && !broken_checks(&payload).await
-        && !late_warning(&payload).await
-        && !solved(&payload).await
+    let opened = &Opened::new();
+    if !recall(&payload, opened).await
+        && !broken_checks(&payload, opened).await
+        && !late_warning(&payload, opened).await
+        && !solved(&payload, opened).await
     {
         code_hint(&payload);
     }
@@ -658,7 +672,7 @@ fn error_text(payload: &HookPayload) -> String {
 }
 
 /// Whether the question about an error that was just solved was printed.
-async fn solved(payload: &HookPayload) -> bool {
+async fn solved(payload: &HookPayload, opened: &Opened) -> bool {
     if is_edit(payload) {
         return false;
     }
@@ -683,7 +697,7 @@ async fn solved(payload: &HookPayload) -> bool {
     let Some(signature) = open.solved_by(command, now) else {
         return false;
     };
-    let is_new = has_no_lesson(payload, &signature).await;
+    let is_new = has_no_lesson(payload, opened, &signature).await;
     if is_new {
         open.ask(&signature);
     }
@@ -695,8 +709,8 @@ async fn solved(payload: &HookPayload) -> bool {
     true
 }
 
-async fn has_no_lesson(payload: &HookPayload, signature: &str) -> bool {
-    let Some((db, scope)) = open_project_scope(payload).await else {
+async fn has_no_lesson(payload: &HookPayload, opened: &Opened, signature: &str) -> bool {
+    let Some((db, scope)) = open_project_scope(payload, opened).await else {
         return false;
     };
     let hosts = detect_hosts(|key| std::env::var(key).ok());
@@ -781,7 +795,7 @@ fn print_context(payload: &HookPayload, context: &str) {
 }
 
 /// Whether a lesson was printed.
-async fn recall(payload: &HookPayload) -> bool {
+async fn recall(payload: &HookPayload, opened: &Opened) -> bool {
     // Antigravity sends one text for output and error: a call that worked
     // printed it on purpose, so only a failed call recalls a lesson.
     if payload.dialect() == Dialect::Antigravity && payload.event() == "PostToolUse" {
@@ -794,7 +808,7 @@ async fn recall(payload: &HookPayload) -> bool {
     let (Some(session), Some(reader)) = (payload.session(), payload.reader()) else {
         return false;
     };
-    let Some((db, scope)) = open_project_scope(payload).await else {
+    let Some((db, scope)) = open_project_scope(payload, opened).await else {
         return false;
     };
     let hosts = detect_hosts(|key| std::env::var(key).ok());

@@ -39,9 +39,11 @@ const CLAUDE_HOOKS: &[(&str, &str)] = &[
     ("PostToolUseFailure", "sai memory nudge 2>/dev/null || true"),
 ];
 
-/// The calls a guard reads: shell commands, and files changed or, where a hook
-/// can speak before the call, opened. The hook does
-/// not start for any other tool. After it, what earlier versions installed.
+/// The calls a guard reads: shell commands, and files changed. Files opened too
+/// in the agents that take a lesson before the call: Codex has no tool to read
+/// them, and the others get it with the result, where the hook has no matcher.
+/// The hook does not start for any other tool. After it, what earlier versions
+/// installed.
 type Matcher = (&'static str, &'static [&'static str]);
 const CLAUDE_GUARDED: Matcher = (
     "Bash|Read|Edit|Write|MultiEdit|NotebookEdit",
@@ -52,7 +54,10 @@ const GEMINI_GUARDED: Matcher = (
     "run_shell_command|replace|write_file",
     &["run_shell_command"],
 );
-const QWEN_GUARDED: Matcher = ("run_shell_command|edit|write_file", &["run_shell_command"]);
+const QWEN_GUARDED: Matcher = (
+    "run_shell_command|read_file|edit|write_file",
+    &["run_shell_command", "run_shell_command|edit|write_file"],
+);
 const ANTIGRAVITY_GUARDED: Matcher = ("run_command|edit_file|write_file", &["run_command"]);
 /// `beforeShellExecution` already reads the shell.
 const CURSOR_GUARDED: &str = "Write|Delete";

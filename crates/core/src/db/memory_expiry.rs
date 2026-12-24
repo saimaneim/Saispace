@@ -62,6 +62,15 @@ impl Db {
         expires_at: Option<DateTime<Utc>>,
     ) -> CoreResult<()> {
         self.get_memory(memory_id).await?;
+        if self.memory_expiry(memory_id).await? == expires_at {
+            return Ok(());
+        }
+        // A newer date is what carries the change to other machines.
+        sqlx::query("UPDATE memories SET updated_at = ?2 WHERE id = ?1")
+            .bind(memory_id)
+            .bind(Utc::now())
+            .execute(&self.pool)
+            .await?;
         match expires_at {
             Some(at) => {
                 sqlx::query(

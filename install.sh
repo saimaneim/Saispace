@@ -20,6 +20,8 @@ if [ -z "$version" ]; then
   version=$(curl -fsSL --connect-timeout 10 --max-time 30 "https://api.github.com/repos/$repo/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)
 fi
 [ -n "$version" ] || { echo "Cannot find the latest version" >&2; exit 1; }
+# Release tags are vX.Y.Z; accept the bare number too.
+case "$version" in [0-9]*) version="v$version" ;; esac
 
 archive="saispace-$version-$target.tar.gz"
 base="https://github.com/$repo/releases/download/$version"
@@ -45,6 +47,11 @@ tar -xzf "$tmp/$archive" -C "$tmp"
 for bin in sai saispace-mcp; do
   install -m 755 "$tmp/$bin" "$bin_dir/.$bin.new.$$"
 done
+# An older glibc or musl cannot load them: find out before replacing anything.
+"$bin_dir/.sai.new.$$" --version >/dev/null || {
+  echo "The $target build does not run on this system. Build with cargo install --path crates/cli" >&2
+  exit 1
+}
 for bin in sai saispace-mcp; do
   mv -f "$bin_dir/.$bin.new.$$" "$bin_dir/$bin"
 done

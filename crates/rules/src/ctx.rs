@@ -15,6 +15,8 @@ pub(crate) const SNIPPET_CHARS: usize = 160;
 pub(crate) enum Cache {
     Symbols(HashSet<String>),
     Colors(Tokens),
+    /// `None` when none of the listing files can be read.
+    Covered(Option<HashSet<String>>),
 }
 
 /// The repository a run checks: its root, the list of its files (walked on
@@ -55,8 +57,11 @@ impl<'a> Repo<'a> {
 /// Every file under `root` (honouring `.gitignore`, skipping `.git`) as
 /// absolute path and `/`-separated path relative to `root`.
 pub(crate) fn walk(root: &Path) -> Vec<(PathBuf, String)> {
+    let in_git = root.ancestors().any(|dir| dir.join(".git").exists());
     ignore::WalkBuilder::new(root)
         .hidden(false)
+        .require_git(in_git)
+        .parents(in_git)
         .filter_entry(|e| e.file_name() != ".git")
         .build()
         .filter_map(Result::ok)
@@ -174,9 +179,10 @@ pub(crate) fn scope<'h>(re: &Regex, caps: &Captures<'h>) -> Option<regex::Match<
 
 pub(crate) fn is_suppressed(lines: &[&str], index: usize, rule: &str) -> bool {
     let marker = |line: &str| {
-        line.split("sai-ignore:")
-            .nth(1)
-            .is_some_and(|rest| rest.split([',', ' ']).any(|id| id.trim() == rule))
+        line.split("sai-ignore:").nth(1).is_some_and(|rest| {
+            rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+                .any(|id| id == rule || id.strip_suffix("--") == Some(rule))
+        })
     };
     lines.get(index).is_some_and(|line| marker(line))
         || (index > 0 && lines.get(index - 1).is_some_and(|line| marker(line)))

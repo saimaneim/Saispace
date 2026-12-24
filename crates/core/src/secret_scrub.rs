@@ -46,7 +46,7 @@ struct Patterns {
     /// `KEY=value`, `KEY: value` or `"KEY": "value"`, for keys that end like a
     /// credential: group 1 is the key and 2 the separator.
     assignment: Regex,
-    /// `Authorization: Bearer <token>`; group 1 is what stays.
+    /// `Authorization: Bearer <token>` or `Basic <base64>`; group 1 stays.
     bearer: Regex,
     /// `--password value`; group 1 is the name and 2 the separator.
     flag: Regex,
@@ -59,7 +59,7 @@ const VALUE: &str = r#"(?:"([^"\n]+)"|'([^'\n]+)'|["']?([^\s"'`,;]+))"#;
 impl Patterns {
     fn compile() -> Option<Self> {
         let assignment = concat!(
-            r"(?i)\b([A-Z0-9_]*(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|API_?KEY|PRIVATE_KEY",
+            r"(?i)\b([A-Z0-9_]*(?:PASSWORD|PASSWD|PASSPHRASE|SECRET_?KEY|SECRET|TOKEN|API[_\-]?KEY|PRIVATE_KEY",
             r"|ACCESS_KEY|(?:DB|SQL|USER|ROOT|ADMIN|SMTP|MAIL|FTP|SSH|SUDO|REDIS|MONGO|AUTH)_?PASS))",
             r#"["']?\s*([:=])\s*"#
         );
@@ -67,7 +67,10 @@ impl Patterns {
         Some(Self {
             tokens: Regex::new(TOKEN_SHAPES).ok()?,
             assignment: Regex::new(&format!("{assignment}{VALUE}")).ok()?,
-            bearer: Regex::new(r"(?i)\b(bearer\s+)([A-Za-z0-9._~+/\-]{16,}=*)").ok()?,
+            bearer: Regex::new(
+                r#"(?i)\b(bearer\s+|authorization["']?\s*[:=]\s*["']?basic\s+)([A-Za-z0-9._~+/\-]{16,}=*)"#,
+            )
+            .ok()?,
             flag: Regex::new(&format!("{flag}{VALUE}")).ok()?,
             password_name: Regex::new(r"(?i)(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|_?PASS)$").ok()?,
         })
@@ -91,7 +94,7 @@ const TOKEN_SHAPES: &str = concat!(
     r"|\bdo[opr]_v1_[a-f0-9]{64}",
     r"|\b[MNO][A-Za-z0-9_\-]{23,27}\.[A-Za-z0-9_\-]{6}\.[A-Za-z0-9_\-]{27,}",
     r"|\bdiscord(?:app)?\.com/api/webhooks/[0-9]{17,20}/[A-Za-z0-9_\-]{60,}",
-    r"|\b[a-z][a-z0-9+.\-]*://[^\s:/@]*:[^\s@/]{3,}@",
+    r"|\b[a-z][a-z0-9+.\-]*://[^\s:/@]*:[^\s@/]{3,}(?:@[^\s@/?#]*)*@",
 );
 
 static PATTERNS: LazyLock<Option<Patterns>> = LazyLock::new(Patterns::compile);
@@ -285,7 +288,7 @@ fn scrub_with(patterns: Option<&Patterns>, text: &str) -> (String, usize) {
         REDACTED.to_string()
     });
     let shaped = patterns.bearer.replace_all(&shaped, |caps: &Captures| {
-        if is_placeholder(&caps[2]) || !has_digit(&caps[2]) {
+        if is_placeholder(&caps[2]) || !(has_digit(&caps[2]) || caps[2].ends_with('=')) {
             return caps[0].to_string();
         }
         count += 1;

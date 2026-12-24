@@ -247,7 +247,8 @@ impl LinkDef {
         if spec.starts_with("glob:") || spec.starts_with("command:") {
             return None;
         }
-        Some(spec.split("::").next().unwrap_or(spec))
+        let path = spec.split("::").next().unwrap_or(spec);
+        Some(path.split('#').next().unwrap_or(path))
     }
 
     /// The Markdown file a link points at, if it points at one.
@@ -358,6 +359,9 @@ fn set_scalar(text: &str, file: &str, selector: &str, value: &Json) -> Result<St
     };
     let mut out = String::with_capacity(text.len() + 8);
     out.push_str(&text[..start]);
+    if start == end && text[..start].ends_with(':') {
+        out.push(' ');
+    }
     out.push_str(&render_scalar(value, &extension));
     out.push_str(&text[end..]);
     Ok(out)
@@ -590,6 +594,21 @@ fn toml_comment(tail: &str) -> usize {
     tail.len()
 }
 
+/// Where the comment of a YAML value starts: a `#` inside quotes is text.
+fn yaml_comment(tail: &str) -> usize {
+    let value = tail.trim_start();
+    let indent = tail.len() - value.len();
+    let quoted = value
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '"' | '\''))
+        .and_then(|quote| value[1..].find(quote))
+        .map_or(0, |close| indent + close + 2);
+    tail[quoted..]
+        .find(" #")
+        .map_or(tail.len(), |at| quoted + at)
+}
+
 fn yaml_span(text: &str, selector: &str) -> Result<Option<(usize, usize)>, String> {
     let path: Vec<&str> = selector.split('.').filter(|s| !s.is_empty()).collect();
     let Some((key, parents)) = path.split_last() else {
@@ -648,7 +667,7 @@ fn yaml_span(text: &str, selector: &str) -> Result<Option<(usize, usize)>, Strin
             };
             let tail = &line[colon + 1..];
             let tail_end = tail.find('\n').unwrap_or(tail.len());
-            let comment = tail[..tail_end].find(" #").unwrap_or(tail_end);
+            let comment = yaml_comment(&tail[..tail_end]);
             let raw = &tail[..comment];
             let leading = raw.len() - raw.trim_start().len();
             let value = raw.trim();
@@ -684,6 +703,7 @@ pub fn watchers<'a>(links: &'a [LinkDef], rel: &str) -> Vec<&'a LinkDef> {
             "drift" => link.watch.iter().any(|glob| glob_matches(glob, rel)),
             "value" | "set" => {
                 link.source_path()
+                    .or_else(|| link.source.strip_prefix("glob:"))
                     .is_some_and(|path| glob_matches(path, rel))
                     || link.watch.iter().any(|glob| glob_matches(glob, rel))
             }
@@ -764,9 +784,9 @@ fn eval_value(root: &Path, link: &LinkDef) -> Result<Vec<LinkFinding>, String> {
             false,
         )]);
     };
-    let current = text[start..end].trim();
+    let current = text[start..end].replace("\r\n", "\n");
     let rendered = render_block(link, &source);
-    Ok(if current == rendered.trim() {
+    Ok(if current.trim() == rendered.trim() {
         Vec::new()
     } else {
         vec![finding(
@@ -798,7 +818,7 @@ fn eval_set(root: &Path, link: &LinkDef) -> Result<Vec<LinkFinding>, String> {
         .collect();
     let missing: Vec<String> = expected
         .iter()
-        .filter(|item| !actual.contains(&normalize(item)))
+        .filter(|item| !actual.contains(&name_key(item)))
         .cloned()
         .collect();
     let extra: Vec<String> = if link.subset {
@@ -806,7 +826,7 @@ fn eval_set(root: &Path, link: &LinkDef) -> Result<Vec<LinkFinding>, String> {
     } else {
         actual
             .iter()
-            .filter(|item| !expected.iter().any(|e| normalize(e) == **item))
+            .filter(|item| !expected.iter().any(|e| name_key(e) == **item))
             .cloned()
             .collect()
     };
@@ -1025,7 +1045,10 @@ fn parse_yaml_block(lines: &[(usize, &str)], cursor: &mut usize, indent: usize) 
         *cursor += 1;
         let value = if rest.is_empty() {
             match lines.get(*cursor) {
-                Some((child_indent, _)) if *child_indent > indent => {
+                Some((child_indent, child))
+                    if *child_indent > indent
+                        || (*child_indent == indent && child.trim_start().starts_with("- ")) =>
+                {
                     parse_yaml_block(lines, cursor, *child_indent)
                 }
                 _ => Json::Null,
@@ -1039,17 +1062,22 @@ fn parse_yaml_block(lines: &[(usize, &str)], cursor: &mut usize, indent: usize) 
 }
 
 fn yaml_value(text: &str) -> Json {
-    let text = text.split(" #").next().unwrap_or(text).trim();
+    let text = text[..yaml_comment(text)].trim();
     if text.len() > 1
         && ((text.starts_with('"') && text.ends_with('"'))
             || (text.starts_with('\'') && text.ends_with('\'')))
     {
         return Json::String(text[1..text.len() - 1].to_string());
     }
-    if let Ok(number) = text.parse::<i64>() {
+    // `1.10` and `007` are versions and codes: a number only when nothing is lost.
+    if let Ok(number) = text.parse::<i64>()
+        && number.to_string() == text
+    {
         return Json::from(number);
     }
-    if let Ok(number) = text.parse::<f64>() {
+    if let Ok(number) = text.parse::<f64>()
+        && serde_json::to_string(&Json::from(number)).is_ok_and(|written| written == text)
+    {
         return Json::from(number);
     }
     match text {
@@ -1129,9 +1157,10 @@ fn replace_block(text: &str, id: &str, rendered: &str) -> Option<String> {
     let (start, end) = block_range(text, id)?;
     let mut out = String::with_capacity(text.len() + rendered.len());
     out.push_str(&text[..start]);
-    out.push('\n');
-    out.push_str(rendered);
-    out.push('\n');
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    out.push_str(eol);
+    out.push_str(&rendered.replace('\n', eol));
+    out.push_str(eol);
     out.push_str(&text[end..]);
     Some(out)
 }
@@ -1177,36 +1206,40 @@ fn section_range(text: &str, heading: &str) -> Option<(usize, usize)> {
 
 fn markdown_items(text: &str) -> Vec<String> {
     let mut items = Vec::new();
-    let mut table_header_seen = false;
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if let Some(rest) = trimmed
-            .strip_prefix("- ")
-            .or_else(|| trimmed.strip_prefix("* "))
-            .or_else(|| trimmed.strip_prefix("+ "))
-        {
-            items.push(rest.to_string());
+    let mut in_code = false;
+    let mut lines = text.lines().map(str::trim).peekable();
+    while let Some(line) = lines.next() {
+        if line.starts_with("```") {
+            in_code = !in_code;
+        }
+        if in_code {
             continue;
         }
-        if trimmed.starts_with('|') && trimmed.ends_with('|') {
-            let cell = trimmed
-                .trim_matches('|')
-                .split('|')
-                .next()
-                .unwrap_or("")
-                .trim();
-            let separator = cell.chars().all(|c| c == '-' || c == ':' || c == ' ');
-            if separator || cell.is_empty() || cell.eq_ignore_ascii_case("name") {
-                continue;
+        if let Some(rest) = line
+            .strip_prefix("- ")
+            .or_else(|| line.strip_prefix("* "))
+            .or_else(|| line.strip_prefix("+ "))
+        {
+            items.push(rest.to_string());
+        } else if let Some(cell) = first_cell(line) {
+            let header = lines.peek().is_some_and(|next| is_table_rule(next));
+            if !header && !is_table_rule(line) && !cell.is_empty() {
+                items.push(cell.to_string());
             }
-            if !table_header_seen {
-                table_header_seen = true;
-                continue;
-            }
-            items.push(cell.to_string());
         }
     }
     items
+}
+
+fn first_cell(row: &str) -> Option<&str> {
+    let row = row.strip_prefix('|')?.strip_suffix('|')?;
+    Some(row.split('|').next().unwrap_or_default().trim())
+}
+
+fn is_table_rule(line: &str) -> bool {
+    first_cell(line).is_some_and(|cell| {
+        cell.contains('-') && cell.chars().all(|c| matches!(c, '-' | ':' | ' '))
+    })
 }
 
 fn normalize(item: &str) -> String {
@@ -1218,7 +1251,12 @@ fn normalize(item: &str) -> String {
     } else {
         text.split(['—', '–', ':', '(']).next().unwrap_or(text)
     };
-    key.trim()
+    name_key(key)
+}
+
+/// A name as written by the source, which may hold `:` or `(`.
+fn name_key(name: &str) -> String {
+    name.trim()
         .trim_matches(['*', '_', '.', ','])
         .to_ascii_lowercase()
 }

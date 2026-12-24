@@ -225,7 +225,7 @@ impl Resolver<'_> {
     fn apply(&self, tokens: &[String], ctx: &mut Ctx) {
         for raw in tokens {
             let mut parts: Vec<&str> = raw.split(':').collect();
-            let class = parts.pop().unwrap_or_default();
+            let class = parts.pop().unwrap_or_default().trim_matches('!');
             let prefixes = parts;
             if prefixes.iter().any(|p| {
                 self.spec
@@ -421,9 +421,6 @@ impl Resolver<'_> {
                 }
             }
             variants = next;
-            if variants.len() >= self.spec.max_variants {
-                break;
-            }
         }
         variants
     }
@@ -465,9 +462,10 @@ impl Resolver<'_> {
             }
             let paren = start + call.len() - 1;
             let end = skip_group(ctx.text, paren);
-            let inner = &ctx.text[paren + 1..end.saturating_sub(1).max(paren + 1)];
+            let inner =
+                expr::blank_comments(&ctx.text[paren + 1..end.saturating_sub(1).max(paren + 1)]);
             let name = declared_name(before).unwrap_or_else(|| self.spec.call.clone());
-            for (variant, tokens) in self.call_variants(inner, &name) {
+            for (variant, tokens) in self.call_variants(&inner, &name) {
                 for found in self.evaluate_variant(&tokens, &variant) {
                     hits.push(report(ctx, start, &found));
                 }

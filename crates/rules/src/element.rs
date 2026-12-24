@@ -177,10 +177,10 @@ impl ElementSpec {
         index: usize,
         open: &'a str,
     ) -> Cow<'a, str> {
+        let mut text = expr::blank_comments(open);
         if !self.resolve_consts {
-            return Cow::Borrowed(open);
+            return Cow::Owned(text);
         }
-        let mut text = open.to_string();
         for attr in markup.attrs(ctx.text, index) {
             let Some(range) = attr.value else { continue };
             let raw = ctx.text[range].trim();
@@ -338,7 +338,8 @@ impl ElementSpec {
         let own_values: BTreeSet<String> = spec
             .own
             .captures_iter(haystack)
-            .filter_map(|c| c.get(1).map(|m| m.as_str().to_string()))
+            .filter_map(|c| c.get(1).or_else(|| c.get(0)))
+            .map(|m| m.as_str().to_string())
             .collect();
         if spec.single && own_values.len() > 1 {
             return false;
@@ -398,7 +399,7 @@ impl ElementSpec {
 fn first_capture(text: &str, pattern: &Regex) -> Option<String> {
     pattern
         .captures(text)
-        .and_then(|c| c.get(1))
+        .and_then(|c| c.get(1).or_else(|| c.get(0)))
         .map(|m| m.as_str().to_string())
 }
 
@@ -423,7 +424,8 @@ fn const_initializer<'a>(before: &'a str, name: &str) -> Option<&'a str> {
         let eq = rest.find('=')?;
         let init = &rest[eq + 1..];
         let end = init.find(';').unwrap_or(init.len()).min(CONST_WINDOW);
-        return init.get(..end).or(Some(init));
+        let end = (0..=end).rev().find(|&i| init.is_char_boundary(i))?;
+        return init.get(..end);
     }
     None
 }

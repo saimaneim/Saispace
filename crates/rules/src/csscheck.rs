@@ -165,12 +165,12 @@ fn scale_hits(
         let ((prev, _, prev_px), (curr, line, curr_px)) = (pair[0], pair[1]);
         if (curr_px - prev_px).abs() < f64::EPSILON {
             hits.push((line, format!("--{prev} and --{curr} are both {curr_px}px")));
-        } else if curr_px - prev_px < min_step_px {
+        } else if curr_px - prev_px < min_step_px - 1e-9 {
             hits.push((
                 line,
                 format!(
                     "--{prev} to --{curr} differ by {}px (min {min_step_px}px)",
-                    curr_px - prev_px
+                    ((curr_px - prev_px) * 1000.0).round() / 1000.0
                 ),
             ));
         }

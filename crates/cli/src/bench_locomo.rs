@@ -132,8 +132,7 @@ pub fn category_name(category: u8) -> &'static str {
 /// `"D1:3; D2:7"` and `"D1:3, D2:7"` both give `["D1:3", "D2:7"]`.
 #[must_use]
 pub fn parse_evidence(text: &str) -> Vec<String> {
-    text.split([';', ','])
-        .map(str::trim)
+    text.split(|c: char| c == ';' || c == ',' || c.is_whitespace())
         .filter(|id| !id.is_empty())
         .map(ToString::to_string)
         .collect()
@@ -642,6 +641,7 @@ mod tests {
     fn evidence_lists_split_on_semicolons_and_commas() {
         assert_eq!(parse_evidence("D1:3; D2:7"), ["D1:3", "D2:7"]);
         assert_eq!(parse_evidence(" D1:3 ,D2:7 , "), ["D1:3", "D2:7"]);
+        assert_eq!(parse_evidence("D9:1 D4:4"), ["D9:1", "D4:4"]);
         assert_eq!(parse_evidence(" ").len(), 0);
     }
 

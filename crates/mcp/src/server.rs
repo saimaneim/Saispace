@@ -159,7 +159,10 @@ impl SaiSpaceServer {
         }
         if let Some(p) = path {
             let canonical = crate::tools::canonicalize_path(p);
-            return self.db.get_project_by_path(&canonical).await;
+            return self
+                .db
+                .find_project_for_path(std::path::Path::new(&canonical))
+                .await;
         }
         Err(CoreError::Validation(
             "Either project_id or path must be provided".to_string(),

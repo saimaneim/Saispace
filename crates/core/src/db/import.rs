@@ -3,8 +3,10 @@
 
 use crate::db::Db;
 use crate::db::memory::{MAX_MEMORY_CONTENT_CHARS, MAX_MEMORY_TITLE_CHARS};
+use crate::db::validation::one_line;
 use crate::error::{CoreError, CoreResult};
 use crate::models::{MemoryKind, SaveMemoryInput};
+use crate::paths::project_key;
 use crate::secret_scrub::{has_credential_assignment, scrub};
 use crate::topic_key::normalize_topic_key;
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -81,8 +83,9 @@ pub(crate) fn parse_time(raw: &str) -> Option<DateTime<Utc>> {
         .ok()
         .or_else(|| {
             // engram writes "2026-11-19 20:53:03" and "2026-11-19 20:53:03.723582085"
-            NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S%.f")
-                .ok()
+            ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S%.f"]
+                .into_iter()
+                .find_map(|format| NaiveDateTime::parse_from_str(raw, format).ok())
                 .map(|t| t.and_utc())
         })
 }
@@ -318,7 +321,7 @@ impl Target {
                 project_name: String::new(),
             };
         };
-        if let Some((id, name)) = projects.get(&lowered) {
+        if let Some((id, name)) = projects.get(&project_key(&lowered)) {
             return Self {
                 project_id: Some(*id),
                 project_name: name.clone(),
@@ -386,7 +389,7 @@ impl Db {
             .list_projects()
             .await?
             .into_iter()
-            .map(|p| (p.name.to_lowercase(), (p.id, p.name)))
+            .map(|p| (project_key(&p.name), (p.id, p.name)))
             .collect();
         let orphan_names = self.orphan_spellings(&candidates).await?;
 
@@ -471,7 +474,8 @@ impl Db {
                 .push(format!("{}: empty topic", candidate.source));
             return Ok(());
         }
-        let (title, title_redactions) = clean_text(&candidate.title, MAX_MEMORY_TITLE_CHARS);
+        let (title, title_redactions) =
+            clean_text(&one_line(&candidate.title), MAX_MEMORY_TITLE_CHARS);
         let (content, content_redactions) =
             clean_text(&candidate.content, MAX_MEMORY_CONTENT_CHARS);
         if title.is_empty() || content.is_empty() {

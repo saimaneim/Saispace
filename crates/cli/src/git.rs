@@ -2,7 +2,7 @@ use crate::CliResult;
 use std::path::Path;
 use std::process::Command;
 
-fn listed(root: &Path, args: &[&str]) -> CliResult<Option<Vec<String>>> {
+pub(crate) fn listed(root: &Path, args: &[&str]) -> CliResult<Option<Vec<String>>> {
     let output = Command::new("git").args(args).current_dir(root).output()?;
     if !output.status.success() {
         return Ok(None);

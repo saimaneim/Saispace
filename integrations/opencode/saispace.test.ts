@@ -286,6 +286,22 @@ describe("spawnRunner", () => {
       expect(res.exitCode).not.toBe(0);
     }
   });
+
+  it("keeps the answer of a process that ended before reading its input", async () => {
+    const { spawnRunner } = await import("./core");
+    const spawn = Bun.spawn;
+    const late = ((_command: string[], options: object) => {
+      const child = spawn(["echo", "answer"], options);
+      Bun.sleepSync(50);
+      return child;
+    }) as typeof Bun.spawn;
+    Bun.spawn = late;
+    try {
+      expect(await spawnRunner(["hook"], "/", 3000, "{}")).toEqual({ exitCode: 0, stdout: "answer\n" });
+    } finally {
+      Bun.spawn = spawn;
+    }
+  });
 });
 
 describe("tool recall", () => {

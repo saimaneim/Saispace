@@ -1,28 +1,30 @@
 [
   {
     "link_id": "cli-docs-drift",
-    "source_hash": "3bf87dc68ce0c169",
+    "source_hash": "ca24420798b05915",
     "target_ref": "docs/cli.md##CLI reference",
-    "status": "updated"
+    "status": "acked",
+    "ack_reason": "no command or flag changed"
   },
   {
     "link_id": "mcp-docs-drift",
-    "source_hash": "f345e7b83d714f1e",
+    "source_hash": "ae4915ad740ee9e7",
     "target_ref": "docs/mcp.md##Tools",
-    "status": "updated"
+    "status": "acked",
+    "ack_reason": "Tool list, arguments and descriptions unchanged: only path resolution and argument checks changed"
   },
   {
     "link_id": "release-docs-drift",
-    "source_hash": "7b5a5cd2603aafdc",
+    "source_hash": "440e534318d220d8",
     "target_ref": "docs/build.md##Releases",
     "status": "acked",
-    "ack_reason": "the upgrade section says that hooks are updated with sai setup, as doctor now reports"
+    "ack_reason": "install.sh accepts a version without v and tries the program before replacing the old one"
   },
   {
     "link_id": "rules-docs-drift",
-    "source_hash": "bdb415451cb1b48a",
+    "source_hash": "4a4e020a4c86c55b",
     "target_ref": "docs/checks.md##Static checks",
     "status": "acked",
-    "ack_reason": "the engine only gained for_file, which compiles the rules of one file; check kinds are the same"
+    "ack_reason": "fixes in how each kind reads its input; kinds and options are the same"
   }
 ]

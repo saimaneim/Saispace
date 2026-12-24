@@ -409,7 +409,10 @@ impl Engine {
             .enumerate()
             .filter(|(_, r)| r.applies(rel) && r.passes_file_guards(text))
             .flat_map(|(index, rule)| {
-                rule.hits(&ctx, index).into_iter().map(|hit| Finding {
+                let unsuppressed = rule.hits(&ctx, index).into_iter().filter(|hit| {
+                    !is_suppressed(&ctx.lines, hit.line.saturating_sub(1), &rule.def.id)
+                });
+                unsuppressed.map(|hit| Finding {
                     rule: rule.def.id.clone(),
                     severity: rule.def.severity,
                     path: rel.to_string(),

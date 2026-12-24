@@ -391,14 +391,11 @@ impl CoveredSpec {
         let Some(cell) = repo.cache(rule_index) else {
             return Vec::new();
         };
-        let Cache::Symbols(targets) =
-            cell.get_or_init(|| Cache::Symbols(self.targets(repo.root()).unwrap_or_default()))
+        let Cache::Covered(Some(targets)) =
+            cell.get_or_init(|| Cache::Covered(self.targets(repo.root())))
         else {
             return Vec::new();
         };
-        if targets.is_empty() {
-            return Vec::new();
-        }
         let mut seen = HashSet::new();
         self.pattern
             .captures_iter(ctx.text)

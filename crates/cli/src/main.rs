@@ -7,11 +7,9 @@
 macro_rules! out {
     ($($arg:tt)*) => {{
         use std::io::Write as _;
-        if let Err(err) = writeln!(std::io::stdout().lock(), $($arg)*)
-            && err.kind() == std::io::ErrorKind::BrokenPipe
-        {
-            std::process::exit(0);
-        }
+        // A reader that left (`| head`) must not turn a failing command into a
+        // successful one: finish it and keep its exit code.
+        let _ = writeln!(std::io::stdout().lock(), $($arg)*);
     }};
 }
 

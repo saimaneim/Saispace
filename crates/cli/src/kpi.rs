@@ -281,6 +281,11 @@ async fn run_lessons(json: bool) -> CliResult<()> {
 async fn run_async(args: &KpiArgs) -> CliResult<()> {
     match args.command {
         Some(KpiCommand::Snapshot { existing_only }) => return run_snapshot(existing_only).await,
+        Some(KpiCommand::Lessons) if args.global || args.project.is_some() => {
+            return Err(CliError::Usage(
+                "kpi lessons covers every project: drop --project and --global".to_string(),
+            ));
+        }
         Some(KpiCommand::Lessons) => return run_lessons(args.json).await,
         None => {}
     }

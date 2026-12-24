@@ -265,13 +265,15 @@ pub enum MemoryCommand {
         #[arg(
             help = "Days without use or edit before a memory is flagged",
             long,
-            default_value_t = 60
+            default_value_t = 60,
+            value_parser = clap::value_parser!(i64).range(0..)
         )]
         days: i64,
         #[arg(
             help = "Session summaries to keep per project",
             long,
-            default_value_t = 3
+            default_value_t = 3,
+            value_parser = clap::value_parser!(i64).range(0..)
         )]
         keep_sessions: i64,
         #[arg(help = "Review every project", long)]
@@ -293,7 +295,8 @@ pub enum MemoryCommand {
         #[arg(
             help = "Days without use before a memory is listed",
             long,
-            default_value_t = 60
+            default_value_t = 60,
+            value_parser = clap::value_parser!(i64).range(0..)
         )]
         days: i64,
         #[arg(help = "Review every project", long)]
@@ -513,7 +516,11 @@ fn print_memory_line(m: &Memory) {
     crate::out!(
         "{}  {}  {} {}  {}",
         crate::style::cyan(short_id(m.id)),
-        crate::style::dim(m.updated_at.format("%Y-%m-%d")),
+        crate::style::dim(
+            m.updated_at
+                .with_timezone(&chrono::Local)
+                .format("%Y-%m-%d")
+        ),
         crate::style::dim(format!("[{:?}]", m.kind)),
         crate::style::bold(&m.title),
         crate::style::dim(format!("({scope})"))
@@ -1243,6 +1250,12 @@ async fn link_orphans(db: &Db, project_name: &str, path: Option<PathBuf>) -> Cli
         None => std::env::current_dir()?,
     };
     let target = target.canonicalize().unwrap_or(target);
+    if !target.is_dir() {
+        return Err(CliError::Usage(format!(
+            "{} is not a folder",
+            target.display()
+        )));
+    }
     let project = db.project_for_path(&target, true).await?.ok_or_else(|| {
         CliError::Usage(
             "this directory is not a project: it could not be resolved or registered".to_string(),
@@ -1844,6 +1857,16 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
             shared,
         } => {
             let id = db.resolve_memory_id(&id).await?;
+            // Refuse a bad value before the first write: the edit is one change.
+            if let Some(raw) = kind.as_deref()
+                && MemoryKind::parse(raw).is_none()
+            {
+                return Err(CliError::Usage(format!("unknown memory kind '{raw}'")));
+            }
+            saispace_core::recall::normalize_triggers(&triggers).map_err(CliError::Usage)?;
+            if let Some(raw) = &until {
+                saispace_core::db::memory_expiry::parse_until(raw, chrono::Utc::now())?;
+            }
             if personal || shared {
                 let scope = if personal {
                     Visibility::Personal

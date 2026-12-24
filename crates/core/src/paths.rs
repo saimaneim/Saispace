@@ -139,7 +139,12 @@ fn main_checkout_of(worktree: &Path) -> Option<PathBuf> {
 pub fn canonical_project_path(path: &Path) -> PathBuf {
     let root = detect_project_root(path);
     match main_checkout_of(&root) {
-        Some(main) => main.join(path.strip_prefix(&root).unwrap_or(Path::new(""))),
+        // Joining an empty rest would leave a trailing separator, and project
+        // paths are matched as text.
+        Some(main) => match path.strip_prefix(&root) {
+            Ok(rest) if !rest.as_os_str().is_empty() => main.join(rest),
+            _ => main,
+        },
         None => path.to_path_buf(),
     }
 }

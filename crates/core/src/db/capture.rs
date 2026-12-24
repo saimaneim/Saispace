@@ -3,10 +3,10 @@
 
 use crate::db::Db;
 use crate::error::CoreResult;
+use crate::git_history::git;
 use crate::models::{MemoryKind, SaveMemoryInput};
 use chrono::{DateTime, TimeZone, Utc};
 use std::path::Path;
-use std::process::Command;
 
 /// One commit, read with separators that cannot appear in a subject.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,20 +70,6 @@ impl Commit {
     }
 }
 
-fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let mut command = Command::new("git");
-    command.arg("-C").arg(root).args(args);
-    // A Git hook exports these; without clearing them `-C` is ignored and the
-    // wrong repository is read. GIT_COMMON_DIR and friends count too.
-    for var in crate::git_history::REPO_ENV_VARS {
-        command.env_remove(var);
-    }
-    let out = command.output().ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
 /// Recent commits with their files, newest first. `None` when `root` is not a
 /// repository; an empty list when it has no commits yet.
 #[must_use]
@@ -91,7 +77,6 @@ pub fn recent_commits(root: &Path, limit: usize) -> Option<Vec<Commit>> {
     let log = git(
         root,
         &[
-            "--no-pager",
             "log",
             &format!("-{limit}"),
             "--name-only",
