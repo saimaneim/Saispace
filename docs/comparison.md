@@ -47,8 +47,14 @@ Ten mistakes corrected once and tried again in a new session, with Haiku 5.5 and
 | Engram 3.9.0 | 4 of 30 | 0 of 30 | 0.0087 | 0.0073 |
 | claude-mem 17.20.1 | 18 of 30 | 1 of 30 | 0.0139 | 0.0073 |
 
-Sonnet 5.6 repeated nothing with any of the three, on the ten tasks, and saispace
-cost 19 % less than claude-mem and 27 % less than Engram 3.9.0.
+Sonnet 5.6 repeated nothing with any of the three, on the ten tasks run once each.
+saispace cost 19 % less than claude-mem and 27 % less than Engram 3.9.0.
+
+The dollars are those of tiny repositories with Claude's own memory off. In a real
+session the difference is a much smaller share of the bill
+([why](impact.md#what-it-costs-in-real-sessions)). The ten tasks are those where
+Claude's own memory had failed most: short rules, the strong point of saispace. None
+is about picking up unfinished work, the strong point of claude-mem.
 
 Engram comes close, and with 3.7.2 there is no real difference: it keeps what the
 user says word for word, and shows the last ten messages.
