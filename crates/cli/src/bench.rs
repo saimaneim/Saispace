@@ -20,10 +20,14 @@ use std::process::ExitCode;
 use std::time::Instant;
 use uuid::Uuid;
 
+#[path = "bench_dataset.rs"]
+mod bench_dataset;
 #[path = "bench_external.rs"]
 mod bench_external;
 #[path = "bench_locomo.rs"]
 mod bench_locomo;
+
+use bench_dataset::{count_to_f64, median_ms};
 
 const BENCH_VERSION: u32 = 1;
 const CONTEXT_LIMIT: i64 = 12;
@@ -220,12 +224,6 @@ const METRIC_LABELS: &[(&str, &str)] = &[
     ("latency_search_ms_p50", "Search latency p50 (info)"),
     ("latency_save_ms_p50", "Save latency p50 (info)"),
 ];
-
-fn count_to_f64(count: usize) -> f64 {
-    #[allow(clippy::cast_precision_loss)]
-    let value = count as f64;
-    value
-}
 
 fn ratio_metric(value: f64) -> Metric {
     Metric {
@@ -434,19 +432,6 @@ fn score_secret_scrub() -> (f64, f64) {
         count_to_f64(true_positives) / count_to_f64(expected)
     };
     (precision, recall)
-}
-
-fn median_ms(samples: &mut [f64]) -> f64 {
-    if samples.is_empty() {
-        return 0.0;
-    }
-    samples.sort_by(f64::total_cmp);
-    let mid = samples.len() / 2;
-    if samples.len() % 2 == 1 {
-        samples[mid]
-    } else {
-        f64::midpoint(samples[mid - 1], samples[mid])
-    }
 }
 
 fn canonical_pair(a: &str, b: &str) -> (String, String) {

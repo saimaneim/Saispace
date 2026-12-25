@@ -7,23 +7,22 @@
 
 use crate::{CliError, CliResult};
 use saispace_core::models::{MemoryKind, SaveMemoryInput, SearchKind};
-use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use serde::Serialize;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use super::{count_to_f64, median_ms, setup_bench_db};
+use super::bench_dataset::{
+    LongMemEvalItem, SEARCH_LIMIT, chunks, count_to_f64, median_ms, percentile_ms, score_top,
+    unique_top,
+};
+use super::setup_bench_db;
 
 const TOP_K: usize = 5;
 const PROJECT_NAME: &str = "longmemeval";
 const PROJECT_PATH: &str = "/bench/longmemeval";
-/// Below the memory content cap: longer sessions are stored in pieces.
-const CHUNK_CHARS: usize = 15_000;
-/// Enough hits that a session split in pieces still fills the top 5.
-const SEARCH_LIMIT: i64 = 50;
-
 /// The datasets `--dataset` accepts.
 pub const DATASET_NAMES: &str = "longmemeval-s, longmemeval-m, locomo";
 
@@ -79,108 +78,6 @@ pub fn run(dataset: Dataset, path: &Path, json: bool, limit: Option<usize>) -> C
         Dataset::LongMemEvalM => run_longmemeval(Dataset::LongMemEvalM, path, json, limit),
         Dataset::Locomo => super::bench_locomo::run(path, json, limit),
     }
-}
-
-/// Missing and `null` both fall back to the type default, so partial items
-/// from hand-trimmed datasets still load.
-fn null_or_missing_is_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Default + Deserialize<'de>,
-{
-    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
-}
-
-#[derive(Debug, Deserialize)]
-struct Turn {
-    #[serde(default, deserialize_with = "null_or_missing_is_default")]
-    role: String,
-    #[serde(default, deserialize_with = "null_or_missing_is_default")]
-    content: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct LongMemEvalItem {
-    question: String,
-    #[serde(default, deserialize_with = "null_or_missing_is_default")]
-    answer_session_ids: Vec<String>,
-    #[serde(default, deserialize_with = "null_or_missing_is_default")]
-    haystack_session_ids: Vec<String>,
-    #[serde(default, deserialize_with = "null_or_missing_is_default")]
-    haystack_sessions: Vec<Vec<Turn>>,
-}
-
-impl LongMemEvalItem {
-    /// One `(session id, text)` pair per haystack session, with a synthetic id
-    /// when the parallel id list is missing or shorter than the sessions.
-    fn haystack(&self) -> impl Iterator<Item = (String, String)> + '_ {
-        self.haystack_sessions
-            .iter()
-            .enumerate()
-            .map(|(idx, turns)| {
-                let id = self
-                    .haystack_session_ids
-                    .get(idx)
-                    .map(|id| id.trim().to_string())
-                    .filter(|id| !id.is_empty())
-                    .unwrap_or_else(|| format!("session_{idx}"));
-                (id, render_session(turns))
-            })
-    }
-
-    /// Answer ids, ignoring blank entries.
-    fn answers(&self) -> HashSet<&str> {
-        self.answer_session_ids
-            .iter()
-            .map(|id| id.trim())
-            .filter(|id| !id.is_empty())
-            .collect()
-    }
-}
-
-/// `text` in pieces of at most [`CHUNK_CHARS`] characters, split at line ends
-/// when possible. Blank text gives no pieces.
-fn chunks(text: &str) -> Vec<String> {
-    let mut pieces = Vec::new();
-    let mut current = String::new();
-    for line in text.lines() {
-        let mut line = line;
-        while line.chars().count() > CHUNK_CHARS {
-            let cut = line
-                .char_indices()
-                .nth(CHUNK_CHARS)
-                .map_or(line.len(), |(i, _)| i);
-            if !current.is_empty() {
-                pieces.push(std::mem::take(&mut current));
-            }
-            pieces.push(line[..cut].to_string());
-            line = &line[cut..];
-        }
-        if current.chars().count() + line.chars().count() + 1 > CHUNK_CHARS {
-            pieces.push(std::mem::take(&mut current));
-        }
-        if !current.is_empty() {
-            current.push('\n');
-        }
-        current.push_str(line);
-    }
-    pieces.push(current);
-    pieces.retain(|piece| !piece.trim().is_empty());
-    pieces
-}
-
-fn render_session(turns: &[Turn]) -> String {
-    turns
-        .iter()
-        .map(|turn| {
-            if turn.role.is_empty() {
-                turn.content.clone()
-            } else {
-                format!("{}: {}", turn.role, turn.content)
-            }
-        })
-        .collect::<Vec<String>>()
-        .join("\n")
 }
 
 #[derive(Debug, Serialize)]
@@ -259,25 +156,13 @@ async fn score_question(
     };
     let latency_ms = start.elapsed().as_secs_f64() * 1000.0;
 
-    let mut top: Vec<String> = Vec::new();
-    for session in hits
+    let found = hits
         .into_iter()
         .filter(|hit| hit.kind == SearchKind::Memory)
-        .filter_map(|hit| id_to_session.get(&hit.id).cloned())
-    {
-        if !top.contains(&session) {
-            top.push(session);
-        }
-        if top.len() == TOP_K {
-            break;
-        }
-    }
+        .filter_map(|hit| id_to_session.get(&hit.id).cloned());
+    let top = unique_top(found, TOP_K);
 
-    let answers = item.answers();
-    let any_hit = top.iter().any(|session| answers.contains(session.as_str()));
-    let recall_all = answers
-        .iter()
-        .all(|answer| top.iter().any(|session| session == answer));
+    let (any_hit, recall_all) = score_top(&item.answers(), &top, TOP_K);
     Ok((any_hit, recall_all, latency_ms))
 }
 
@@ -289,19 +174,6 @@ async fn clear_haystack(db: &saispace_core::Db) -> CliResult<()> {
         .await
         .map_err(saispace_core::CoreError::from)?;
     Ok(())
-}
-
-/// Nearest-rank percentile over already sorted samples.
-pub(crate) fn percentile_ms(sorted: &[f64], ratio: f64) -> f64 {
-    if sorted.is_empty() {
-        return 0.0;
-    }
-    let rank = (ratio.clamp(0.0, 1.0) * count_to_f64(sorted.len())).ceil();
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let index = (rank as usize)
-        .saturating_sub(1)
-        .min(sorted.len().saturating_sub(1));
-    sorted[index]
 }
 
 fn mean_ms(samples: &[f64]) -> f64 {
@@ -501,16 +373,7 @@ async fn database_bytes(db: &saispace_core::Db, path: &Path) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{CHUNK_CHARS, Dataset, chunks};
-
-    #[test]
-    fn long_sessions_are_split_and_blank_ones_dropped() {
-        let pieces = chunks(&"word ".repeat(10_000));
-        assert!(pieces.len() >= 3, "{}", pieces.len());
-        assert!(pieces.iter().all(|p| p.chars().count() <= CHUNK_CHARS));
-        assert_eq!(chunks("  \n ").len(), 0);
-        assert_eq!(chunks("a\nb"), ["a\nb"]);
-    }
+    use super::Dataset;
 
     #[test]
     fn datasets_parse_their_names_and_reject_others() {
