@@ -1,4 +1,7 @@
 /target
+
+# Publish one on purpose, with `git add -f`.
+/bench/runs/
 *.db*
 **/node_modules/
 

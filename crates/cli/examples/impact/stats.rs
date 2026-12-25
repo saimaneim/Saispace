@@ -59,6 +59,12 @@ impl Interval {
 
 const RESAMPLES: usize = 10_000;
 
+/// Counts of runs and tokens stay far below where this loses digits.
+#[allow(clippy::cast_precision_loss)]
+pub fn count(value: u64) -> f64 {
+    value as f64
+}
+
 #[allow(clippy::cast_precision_loss)]
 pub fn mean(values: &[f64]) -> f64 {
     values.iter().sum::<f64>() / values.len().max(1) as f64

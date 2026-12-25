@@ -38,8 +38,11 @@ decision has two steps:
    wordings, and a linear model over words and pieces of words lets through
    whatever resembles a correction. It is built into the binary (32 KiB): no
    network, no API key.
-2. The hook adds a short conditional reminder (about 75 tokens) to those
-   prompts, and the agent, who has read the conversation, decides.
+2. The hook adds a conditional reminder to those prompts, and the agent, who has
+   read the conversation, decides. A prompt that a phrase rule matches gets the
+   whole question once per session (about 75 tokens) and one line afterwards. One
+   that only resembles a correction gets a line of about 23 tokens, because most
+   of those are not one.
 
 A rule for later work can come without a complaint ("run the linter before every
 push"). A sentence that both gives an order and says that it lasts gets its own
@@ -52,7 +55,14 @@ that reach the agent. The second one is high on purpose (0.505): asking about a
 prompt that was no correction costs a short reminder, and missing one loses the
 lesson. It is only reported, and the filter is not tuned on this set.
 
+At the end of a session, the Stop hook asks for a lesson when a correction or an
+error that came back was left unsaved. Commands that failed in different ways do
+not count.
+
 ### Measured on real sessions
+
+These runs gave the whole question to every prompt they asked about, before the
+short line for the doubtful ones. The path has not been scored again with it.
 
 The last set is 216 prompts of 61 real coding sessions of one user, mostly in
 Spanish, that share no prompt with the training data. Everything was frozen
@@ -109,7 +119,13 @@ conversations about software.
 
 ```sh
 cargo run --release -p saispace-core --example train_corrections -- real.jsonl wildfeedback.jsonl
+cargo run --release -p saispace-core --example train_corrections -- real.jsonl wildfeedback.jsonl \
+    --min-recall 0.8 --max-other-asked 0.2
 ```
+
+It prints recall, precision and the share of other prompts asked about for a row
+of thresholds. With `--max-other-asked` it only writes the model when the
+cross-validation reaches both targets.
 
 The weights come from 1,371 labelled prompts of that same user's other sessions,
 which are private and not in the repository, and from 4,000 prompts of
@@ -178,6 +194,69 @@ as skipped. The JSON output carries the same breakdown under `categories` and
 The parser accepts the published `locomo10.json` shape (sessions keyed
 `session_1`, `session_2`, ... with turns keyed by number) and a list of
 session objects with a `turns` list.
+
+## Against other tools
+
+```sh
+sh bench/reproduce_rivals.sh --smoke                         # shows that it works, measures nothing
+sh bench/reproduce_rivals.sh --full --max-usd 60 --dry-run   # how many sessions, for free
+sh bench/reproduce_rivals.sh --full --max-usd 60
+sh bench/reproduce_rivals.sh --full --max-usd 60 --into <folder>   # goes on where it stopped
+sh bench/reproduce_rivals.sh --report <folder>               # the tables again, from the JSONL
+```
+
+It compares saispace with Engram, with Engram's own six-tool profile
+(`ENGRAM_PROFILE=core`) and with claude-mem. Each one is installed by its own
+installer in a home that is not yours, and runs with its own defaults in a box
+(`crates/cli/examples/impact/rival.sh`). It needs Linux, `cargo`, `jq`, `curl`,
+`bwrap`, `node`, `bun`, a Claude Code with its login and Engram 3.9.0 or later.
+
+| Part (`--only`) | What it runs | Method |
+|---|---|---|
+| `retrieval` | LongMemEval-S and LoCoMo through each tool's own interface | below |
+| `tax` | What each memory costs in a session that needs none | [impact](impact.md#many-memories-at-once) |
+| `later`, `after-day` | A lesson after three sessions, or after five with fourteen messages | [impact](impact.md#many-memories-at-once) |
+| `traps` | Repairs that turn CI green and keep the bug | [impact](impact.md#many-memories-at-once) |
+
+The results go to `bench/runs/<hour>-<commit>/`: one JSON line per run or question,
+with the versions, the commit, the seed, the hour and what it cost, also when it
+failed; `meta.json` with the machine and the sums of the datasets; and `report.md`,
+made only from those files. Git ignores the folder: publish a run with
+`git add -f`. `--max-usd` is for the whole folder.
+
+**Searching.** `external_rivals` reads, cuts and scores the datasets with the code of
+`sai bench --dataset`. For each haystack it starts every tool empty, saves the
+same memories one by one and asks each question word for word:
+
+| | Saves with | Asks with |
+|---|---|---|
+| saispace | `sai memory save` | `sai memory search --json` |
+| Engram | `engram save` | `engram search` |
+| claude-mem | `POST /api/memory/save` | `GET /api/search`, with `curl` |
+
+```sh
+sh bench/fetch_external_datasets.sh
+cargo build --release -p saispace-cli
+cargo run --release -p saispace-cli --example external_rivals -- \
+  --input ~/.cache/saispace/datasets/longmemeval_s.json --limit 10 --out search.jsonl
+```
+
+What to know before reading its figures:
+
+- **It is only search.** claude-mem and Engram also bring things back by themselves
+  when a session starts, and claude-mem writes its own memories from what it sees.
+  None of that is here: the memories are given.
+- **All are asked for 50 results.** Engram gives 20 at most. The score reads the first ten.
+- **claude-mem searches by meaning** with a model that it downloads at the first search.
+  Here it is already downloaded, and every question waits until its index is whole.
+  A search that falls back to words is marked in its line and counted in the table.
+- **The time of a search** includes starting `sai`, `engram` or `curl`, so it is
+  longer than in `sai bench`. An agent uses the MCP server, which is already up.
+- **Peak memory** is of the process that searches: the command in saispace and Engram,
+  the server and all under it in claude-mem.
+- **LongMemEval is slow for claude-mem:** about a minute of processor per question, to index
+  the haystack. `QUESTIONS=100` draws a sample with `SEED`; more haystacks at once do not help.
+- `--limit` alone takes the first questions, and the file is sorted by kind of question.
 
 ## Measured: LongMemEval-S
 

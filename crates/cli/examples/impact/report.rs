@@ -6,10 +6,10 @@ use crate::session::Record;
 use crate::stats::{bootstrap, mean};
 use crate::tasks::{Expected, Task, all};
 
-type Metric = fn(&Record) -> f64;
+pub type Metric = fn(&Record) -> f64;
 
 /// The metrics, and whether they are shares of the runs.
-const METRICS: [(&str, Metric, bool); 6] = [
+pub const METRICS: [(&str, Metric, bool); 6] = [
     ("Mistake made", |run| f64::from(u8::from(run.mistake)), true),
     ("Task completed", |run| f64::from(u8::from(run.done)), true),
     ("Wrong blocks per run", |run| count(run.wrong_blocks), false),
@@ -71,7 +71,7 @@ fn tasks(expected: Expected) -> impl Iterator<Item = &'static Task> {
     all().filter(move |task| task.expected == expected)
 }
 
-fn show(value: f64, share: bool) -> String {
+pub fn show(value: f64, share: bool) -> String {
     if share {
         format!("{:.0} %", value * 100.0)
     } else if value.abs() >= 100.0 {
@@ -83,7 +83,7 @@ fn show(value: f64, share: bool) -> String {
     }
 }
 
-fn change(value: f64, share: bool) -> String {
+pub fn change(value: f64, share: bool) -> String {
     let sign = if value > 0.0 { "+" } else { "" };
     if share {
         format!("{sign}{:.0}", value * 100.0)

@@ -1,8 +1,8 @@
 use crate::recall::claim;
 use chrono::{SecondsFormat, Utc};
 use saispace_core::learning::{
-    CORRECTION_REMINDER, CORRECTION_REMINDER_AGAIN, PromptReading, RULE_REMINDER, STOP_REMINDER,
-    analyze_transcript, read_prompt, repeated_errors,
+    CORRECTION_REMINDER, CORRECTION_REMINDER_AGAIN, DOUBT_REMINDER, PromptReading, RULE_REMINDER,
+    STOP_REMINDER, analyze_transcript, owes_a_lesson, read_prompt, repeated_errors,
 };
 use saispace_core::standing_rule::sets_standing_rule;
 use saispace_core::{default_db_path, kpi_events_path_for};
@@ -515,6 +515,7 @@ fn handle_user_prompt(payload: &HookPayload) {
     };
     let reminder = match (reading, rule) {
         (PromptReading::Other, false) => return,
+        (PromptReading::Maybe, false) => DOUBT_REMINDER.to_string(),
         (PromptReading::Other, true) => RULE_REMINDER.to_string(),
         // The agent may see no complaint in it, and the rule would be lost.
         (PromptReading::Maybe, true) => format!("{}\n{RULE_REMINDER}", correction()),
@@ -579,11 +580,8 @@ fn unsaved_lessons(payload: &HookPayload, session: &str) -> Option<String> {
     let jsonl = read_tail(Path::new(payload.transcript()?), TRANSCRIPT_TAIL_BYTES)?;
     let signals = analyze_transcript(&jsonl);
     let errors = repeated_errors(&jsonl);
-    let needs_block = (!signals.saved_after_last_correction
-        && (signals.corrections > 0 || signals.failed_tools >= 3))
-        || !errors.unsaved.is_empty();
     let blocked = !payload.followed_up()
-        && needs_block
+        && owes_a_lesson(&signals, &errors)
         && marker
             .parent()
             .is_none_or(|parent| fs::create_dir_all(parent).is_ok())

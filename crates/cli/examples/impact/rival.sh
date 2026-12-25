@@ -2,9 +2,19 @@
 # Another memory for Claude Code, installed by its own installer and with its
 # own defaults, in a box: the system read only and a home that is not the user's.
 #
-#   rival.sh install <engram|claude-mem> <home>       once, needs network
-#   rival.sh box <engram|claude-mem> <home> <lab> <port> seed
-#   rival.sh box <engram|claude-mem> <home> <lab> <port> claude <arguments>
+#   rival.sh install <tool> <home>       once, needs network
+#   rival.sh warm <tool> <home>          once, only to compare searches
+#   rival.sh box <tool> <home> <lab> <port> seed
+#   rival.sh box <tool> <home> <lab> <port> claude <arguments>
+#   rival.sh box <tool> <home> <lab> <port> serve      until its input closes
+#
+# <tool> is engram, engram-core or claude-mem. engram-core is the same Engram
+# with its own six-tool profile, turned on as its documentation says:
+# ENGRAM_PROFILE=core in the host (docs/AGENT-SETUP.md, "Six-tool core profile").
+#
+# warm: the first search of claude-mem downloads the model that it searches by
+# meaning with, and until then it matches words. Whoever uses it has the model
+# after a minute, so the searches are compared with it already there.
 #
 # Every lab writes on a layer of its own over <home>. The only file of the user
 # in the box is the login of Claude Code, read only: both tools and the agent
@@ -12,12 +22,17 @@
 set -eu
 what=$1 name=$2 home=$3
 shift 3
+profile=
+if [ "$name" = engram-core ]; then
+  name=engram profile=core
+fi
 
 enter() {
   claude=$(readlink -f "$(command -v claude)")
   node=$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")
   bun=$(readlink -f "$(command -v bun)")
   engram=$(readlink -f "$(command -v engram || echo /bin/false)")
+  [ -z "$profile" ] || set -- --setenv ENGRAM_PROFILE "$profile" "$@"
   exec bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run/user \
     --dir /tmp/box --ro-bind "$claude" /tmp/box/claude --ro-bind "$node" /tmp/node \
     --ro-bind "$bun" /tmp/box/bun --ro-bind "$engram" /tmp/box/engram \
@@ -76,6 +91,27 @@ install)
   esac
   enter --tmpfs "$HOME" --bind "$home" "$HOME" --chdir "$HOME" "$@" </dev/null
   ;;
+warm)
+  [ "$name" = claude-mem ] || exit 0
+  port=${1:-45999}
+  script=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+  enter --tmpfs "$HOME" --bind "$home" "$HOME" --ro-bind "$script" /tmp/rival.sh \
+    --chdir "$HOME" sh /tmp/rival.sh warmed "$name" "$HOME" </dev/null
+  ;;
+warmed)
+  start
+  jq -n '{title: "warm", text: "The first search downloads the model", project: "warm"}' |
+    api memory/save -H 'content-type: application/json' --data-binary @- >/dev/null
+  api search/backfill -X POST >/dev/null
+  for _ in $(seq 300); do
+    state=$(api search/status | jq -r '.state')
+    echo "$state"
+    [ "$state" != ready ] || break
+    sleep 2
+  done
+  finish
+  [ "$state" = ready ]
+  ;;
 box)
   lab=$1 port=$2
   shift 2
@@ -108,6 +144,16 @@ seed)
         api memory/save -H 'content-type: application/json' --data-binary @- >/dev/null
     fi
   done
+  measure >"$lab/after"
+  finish
+  ;;
+serve)
+  lab=$home
+  : >"$lab/inside"
+  start
+  measure >"$lab/before"
+  : >"$lab/ready"
+  cat >/dev/null
   measure >"$lab/after"
   finish
   ;;

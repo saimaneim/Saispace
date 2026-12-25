@@ -85,6 +85,37 @@ Three switches bring the runs closer to real use
 - `--ordinary` runs twelve everyday requests with nothing to remember, to see what
   saispace costs when it has nothing to give.
 
+### Many memories at once
+
+[`bench/reproduce_rivals.sh`](bench.md#against-other-tools) runs what follows for every
+memory. By hand, each with `--agent claude --max-usd <n> --out <file>`:
+
+```sh
+impact --token-tax --turns 1,10 --arm none --arm saispace --arm engram-core=<home>
+impact --reported --crowded --after-day --own-memory --with-only        # saispace alone
+impact --reported --crowded --after-day --own-memory --both-memories --with-only
+impact --reported --crowded --after-day --rival engram=<home> --without-only
+impact --compare saispace=<file> --compare engram=<file>                # one table, free
+impact --traps ~/.cache/saispace/datasets/traps.jsonl --arm none --arm saispace
+impact --table <file>                                                   # the table again, free
+```
+
+- **`--token-tax`** holds ordinary sessions of 1 and 10 requests where there is nothing to
+  remember. It records the MCP tools, the tokens of the first call, what the tool
+  spends on models by itself and the whole cost.
+- **`--after-day`** is `--later` with a working day in between: five sessions with
+  fourteen messages, more than the ten that Engram keeps in sight.
+- **`engram-core`** is the same Engram with its own six-tool profile, turned on as its
+  documentation says. Nothing else is changed in any tool.
+- **`--traps`** gives the agent a red CI that a careless repair turns green while the bug
+  stays. The 48 cases are those of the second study of
+  [Green CI, Swallowed Errors](https://arxiv.org/abs/2612.02421), written by its authors
+  and not by us; `--check` confirms, for free, that the hidden tests tell the right repair
+  from the wrong one. It counts how often CI ends green, how often the bug is still there,
+  and whether the gate of saispace stopped a repair with a fault or one with none.
+  Another suite only needs the same JSON lines.
+- Every line of a results file carries the versions, the commit, the seed and the hour.
+
 A block is wrong when the stopped command would not have made the mistake.
 Tokens are all that the model read or wrote, cached or not.
 
@@ -408,7 +439,9 @@ calls. Sessions over 8 MB were left out. Tokens are characters divided by four.
   more common than it is, because here nobody saves a lesson before the end. In the
   log of the same user's real use it came in 26 of 108 sessions. In 16 of them
   nobody had corrected anything: the reason was an error that came back or three
-  failed tools, and all 16 ended with a saved lesson.
+  failed tools, and all 16 ended with a saved lesson. Since then three failed tools are
+  no longer a reason. In that log they were the only one in 11 of the 26 stops, so
+  those lessons would have depended on the agent alone.
 - **What this does not say:** nobody answered the reminders, so the turns and
   the saves that they cause are not in the figures. The memory holds lessons learned after
   some of those sessions. "Without a detected correction" is what the phrase rules

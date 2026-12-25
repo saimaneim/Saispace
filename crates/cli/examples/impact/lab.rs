@@ -217,11 +217,43 @@ impl<'a> Lab<'a> {
         self.sai(&save)
     }
 
+    fn seed(&self, rival: &Rival) -> io::Result<usize> {
+        let seeds = self.root().join("seeds");
+        std::fs::create_dir_all(&seeds)?;
+        let others = other_memories()?;
+        for memory in &others {
+            let lesson = serde_json::json!({
+                "kind": memory.kind,
+                "title": memory.title,
+                "content": memory.content,
+            });
+            std::fs::write(
+                seeds.join(format!("{}.json", memory.key)),
+                lesson.to_string(),
+            )?;
+        }
+        let seeded = rival
+            .command(self.root(), "seed")?
+            .stdin(Stdio::null())
+            .output()?;
+        let held = Rival::measured(self.root(), "after")?.memories;
+        if seeded.status.success() && held == others.len() {
+            Ok(held)
+        } else {
+            Err(io::Error::other(format!(
+                "{} holds {held} of {} memories: {}",
+                rival.name,
+                others.len(),
+                String::from_utf8_lossy(&seeded.stderr)
+            )))
+        }
+    }
+
     /// Fills the memory of this arm, whichever it is, with the same lessons
     /// about something else, as months of use would.
     pub fn crowd(&mut self) -> io::Result<()> {
         if let Some(rival) = &self.rival {
-            self.crowd = rival.seed(self)?;
+            self.crowd = self.seed(rival)?;
             return Ok(());
         }
         if !self.remembers && !self.own_memory {
@@ -298,7 +330,7 @@ impl<'a> Lab<'a> {
 
     pub fn has_memories(&self) -> io::Result<bool> {
         if self.rival.is_some() {
-            return Ok(Rival::measured(self, "after")?.memories > self.crowd);
+            return Ok(Rival::measured(self.root(), "after")?.memories > self.crowd);
         }
         if self.own_memory {
             // With a crowd, its index is one more file.

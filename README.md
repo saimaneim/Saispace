@@ -52,6 +52,16 @@ sai setup      # connects every agent found here; --dry-run shows the plan, --un
 Homebrew, Windows and system requirements are in
 [docs/build.md](docs/build.md#install).
 
+> **For the lowest token cost in Claude Code, use one memory, not two:**
+>
+> ```sh
+> sai setup claude --own-memory off    # `on` undoes it
+> ```
+>
+> `sai setup` leaves Claude's own memory on, and two layers are read on every call:
+> in our runs that cost 7 % to 11 % more than Claude's memory alone. With saispace in
+> its place it cost 15 % less. You lose what Claude notes by itself.
+
 After that, work as always. The agent saves, recalls and guards on its own.
 
 ## What you get
@@ -89,8 +99,7 @@ In the other two saispace takes the place of the other tool.
   in long ones. In 69 real sessions of one user the hooks would have added about 1,500
   tokens. One session in four also took an extra turn to save a lesson.
 - **With Claude's own memory off it costs less:** 0 of 60 mistakes and 15 % less money
-  than that memory alone. `sai setup claude --own-memory off` does it, and `on` undoes
-  it. You would lose what Claude notes by itself.
+  than that memory alone. [How to turn it off](#install).
 - **It rarely gets in the way.** In 120 runs of everyday work it stopped nothing and
   every task was finished. In the runs above it stopped the right command in 1 of
   120; the agent sent it again.
@@ -109,7 +118,15 @@ In the other two saispace takes the place of the other tool.
   saispace can help, not how often it will.
 
 With no memory at all both models repeated the mistake every time.
-[Method and every result](docs/impact.md), also what did not work.
+[Method and every result](docs/impact.md), also what did not work. To run the comparison
+with Engram and claude-mem yourself, with every run as a line that you can check:
+
+```sh
+sh bench/reproduce_rivals.sh --smoke                  # about half a dollar, only shows that it works
+sh bench/reproduce_rivals.sh --full --max-usd 60
+```
+
+[What it runs and needs](docs/bench.md#against-other-tools).
 
 ## More
 

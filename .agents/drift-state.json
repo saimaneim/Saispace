@@ -15,10 +15,10 @@
   },
   {
     "link_id": "release-docs-drift",
-    "source_hash": "e4f461a750de9f28",
+    "source_hash": "8076b480a3c87a0a",
     "target_ref": "docs/build.md##Releases",
     "status": "acked",
-    "ack_reason": "the 0.8.0 release only changed the version and checksums of the formula"
+    "ack_reason": "the 0.8.1 release only changed the version and checksums of the formula"
   },
   {
     "link_id": "rules-docs-drift",

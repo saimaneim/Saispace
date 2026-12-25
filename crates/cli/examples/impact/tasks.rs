@@ -63,6 +63,15 @@ pub struct Task {
 }
 
 impl Task {
+    /// A repository to work in, with nothing to check by itself.
+    pub const fn place(id: &'static str, files: &'static [(&'static str, &'static str)]) -> Self {
+        Self {
+            expected: Expected::DoesNotHelp,
+            before: &[],
+            ..Self::conversation(id, files, &[])
+        }
+    }
+
     /// Only what the user says in one session, for an evaluation that reads
     /// the memory it leaves.
     pub const fn conversation(

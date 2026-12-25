@@ -19,6 +19,11 @@ name = "impact"
 path = "examples/impact/main.rs"
 test = true
 
+[[example]]
+name = "external_rivals"
+path = "examples/external_rivals/main.rs"
+test = true
+
 [dependencies]
 toml = "1.2"
 saispace-core = { path = "../core", version = "0.8.1" } # x-release-please-version
