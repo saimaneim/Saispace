@@ -2,7 +2,7 @@
 //! Cursor hooks, and the MCP server in other clients through `setup_mcp`).
 
 use crate::hook_command;
-use crate::setup_agents::{Agent, EVERYTHING, Part, run_all, run_one};
+use crate::setup_agents::{Agent, EVERYTHING, OwnMemory, Part, run_all, run_one};
 use crate::setup_mcp::Client;
 use crate::setup_plan::Step;
 #[cfg(test)]
@@ -199,6 +199,13 @@ pub enum SetupCommand {
         dry_run: bool,
         #[arg(help = MCP_ONLY_HELP, long)]
         mcp_only: bool,
+        #[arg(
+            help = "Also turn the memory that Claude Code keeps by itself on or off; without it, it stays as it is",
+            long,
+            value_enum,
+            value_name = "ON|OFF"
+        )]
+        own_memory: Option<OwnMemory>,
     },
     #[command(about = "Only the memory hooks of Cursor (~/.cursor/hooks.json)")]
     CursorHooks {
@@ -635,6 +642,29 @@ pub fn install_claude(config: &Path) -> CliResult<bool> {
     let steps = plan_install_claude(config)?;
     execute(&steps)?;
     Ok(!steps.is_empty())
+}
+
+/// Turns the memory that Claude Code keeps by itself on or off. On is what it
+/// does without the setting, so then the setting goes.
+pub(crate) fn plan_own_memory(config: &Path, on: bool) -> CliResult<Vec<Step>> {
+    const KEY: &str = "autoMemoryEnabled";
+    let path = config.join("settings.json");
+    let mut root = read_settings_object(&path)?;
+    let is_on = root.get(KEY).and_then(Value::as_bool).unwrap_or(true);
+    if is_on == on {
+        return Ok(Vec::new());
+    }
+    let Some(settings) = root.as_object_mut() else {
+        return Ok(Vec::new());
+    };
+    let detail = if on {
+        settings.shift_remove(KEY);
+        format!("removes {KEY}: Claude's own memory is on")
+    } else {
+        settings.insert(KEY.to_string(), Value::Bool(false));
+        format!("sets {KEY} to false: Claude's own memory is off")
+    };
+    Ok(vec![json_step(&path, &root, detail)?])
 }
 
 pub(crate) fn plan_install_claude(config: &Path) -> CliResult<Vec<Step>> {
@@ -1363,7 +1393,12 @@ fn run_command(cmd: &SetupCommand) -> CliResult<ExitCode> {
             uninstall,
             dry_run,
             mcp_only,
-        } => return run_one(Agent::ClaudeCode, parts(mcp_only), uninstall, dry_run),
+            own_memory,
+        } => {
+            let mut parts = parts(mcp_only).to_vec();
+            parts.extend(own_memory.map(Part::OwnMemory));
+            return run_one(Agent::ClaudeCode, &parts, uninstall, dry_run);
+        }
         SetupCommand::Opencode {
             uninstall,
             force,

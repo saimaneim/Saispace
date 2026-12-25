@@ -1,6 +1,7 @@
-//! From a lesson to the guard that holds it. The words of a lesson are never
-//! read for it: the agent says what the lesson forbids, and here that becomes a
-//! pattern. Without the agent, a pattern comes from what the commands that hit
+//! From a lesson to the guard that holds it. The words of a lesson never make
+//! one: the agent says what the lesson forbids, and here that becomes a
+//! pattern. Only the commands that the lesson quotes are read, to ask the agent
+//! when a guard would stop one of them. Without the agent, a pattern comes from what the commands that hit
 //! the lesson's error share, tried on the commands that agents already ran.
 
 use crate::git_history::local_branch;
@@ -17,6 +18,10 @@ use std::path::Path;
 /// A quote opens a command for another shell: `bash -c "npm install"`.
 const PROGRAM_START: &str = r#"(^|[\s;&|("'`])"#;
 const WORD_END: &str = r#"([\s;&|)"'`]|$)"#;
+/// Nothing follows but another step or a redirection: `./fetch.sh 2>&1 | tail`.
+const NO_ARGUMENTS: &str = r#"\s*([;&|)"'`<>\n]|\d>|$)"#;
+/// How a banned command says that it is fine with arguments.
+const ALONE: &str = " with no arguments";
 /// Between a program and its subcommand: `git -C app push`.
 const OPTIONS: &str = r"(\s+(-[Cc]\s+\S+|-\S+))*";
 /// Between a program and one of its flags.
@@ -107,6 +112,8 @@ pub struct GuardProposal {
 /// the lesson, in any language, so the agent makes it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Forbidden<'a> {
+    /// The title and the content of the lesson.
+    pub lesson: &'a str,
     /// Shell commands as they are typed, `git commit on main` for a branch.
     pub run: &'a [String],
     /// Globs of files not to edit.
@@ -126,6 +133,36 @@ impl Forbidden<'_> {
         } else {
             MemoryKind::Preference
         }
+    }
+
+    /// A program banned whole, and a command of the lesson that runs it with
+    /// arguments: it may be the right way, and only the agent knows. What
+    /// another ban already covers is no doubt.
+    fn stops_what_it_quotes(&self) -> Option<(&str, &str)> {
+        let matches = |ban: &str, command: &str| {
+            command_regex(ban)
+                .and_then(|regex| Guard::parse(&GuardAction::Stop.guard(&regex)))
+                .is_some_and(|guard| guard.matched_line(command).is_some())
+        };
+        let quoted = || {
+            self.lesson
+                .lines()
+                .flat_map(|line| line.split('`').skip(1).step_by(2))
+        };
+        let bans = || self.run.iter().map(|ban| ban.trim());
+        bans()
+            .filter(|ban| !ban.contains(char::is_whitespace))
+            .find_map(|ban| {
+                let with_arguments = format!("{ban} ");
+                quoted()
+                    .map(str::trim)
+                    .find(|command| {
+                        command.contains(&with_arguments)
+                            && matches(ban, command)
+                            && !bans().any(|other| other != ban && matches(other, command))
+                    })
+                    .map(|command| (ban, command))
+            })
     }
 
     /// Code taken as it is typed that looks like a pattern: said, or it would
@@ -160,6 +197,11 @@ pub fn guards_for(
     forbidden: Forbidden<'_>,
     root: Option<&Path>,
 ) -> Result<Vec<String>, String> {
+    if let Some((ban, quoted)) = forbidden.stops_what_it_quotes() {
+        return Err(format!(
+            "'{ban}' would also stop `{quoted}`, which the lesson names. If only the bare command is forbidden, write '{ban}{ALONE}'. If both are, add '{quoted}' to the list"
+        ));
+    }
     // The agent's own conclusion may be wrong, so it only warns.
     let action = if kind == MemoryKind::Bugfix {
         GuardAction::Warn
@@ -167,13 +209,18 @@ pub fn guards_for(
         GuardAction::Stop
     };
     let commands = forbidden.run.iter().map(|item| {
-        let (command, branch) = split_on_branch(item, root)?;
+        let (command, alone) = split_alone(item);
+        let (command, branch) = split_on_branch(command, root)?;
         // "./deploy.sh (with changes)": a condition, which no command holds.
         let regex = command_regex(command)
             .filter(|_| !command.contains(" ("))
             .ok_or_else(|| {
                 format!("'{command}' is not a command as typed. Leave it out if it depends")
             })?;
+        let regex = match regex.strip_suffix(WORD_END) {
+            Some(start) if alone => format!("{start}{NO_ARGUMENTS}"),
+            _ => regex,
+        };
         let regex = branch.map_or_else(|| regex.clone(), |branch| format!("@{branch} {regex}"));
         normalize_trigger(&action.guard(&regex))
     });
@@ -186,6 +233,13 @@ pub fn guards_for(
     });
     let code = forbidden.write.iter().map(|item| code_guard_of(item));
     commands.chain(files).chain(code).collect()
+}
+
+/// Whether the command is only forbidden without arguments.
+fn split_alone(item: &str) -> (&str, bool) {
+    let item = item.trim();
+    item.strip_suffix(ALONE)
+        .map_or((item, false), |command| (command, true))
 }
 
 /// `git commit on main` as the command and the branch. Without a project no
@@ -487,6 +541,7 @@ mod tests {
 
     fn guards_on(kind: MemoryKind, run: &[String], edit: &[String]) -> Result<Vec<String>, String> {
         let forbidden = Forbidden {
+            lesson: "",
             run,
             edit,
             write: &[],

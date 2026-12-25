@@ -114,7 +114,9 @@ right after the change and stops nothing. A glob that covers more than half of
 the project is refused: it says so, and the agent names the files. saispace does not
 look for orders in the words of the lesson: it only turns `git add -A` into a
 pattern that also stops `cd app && git add -A`. So it works in any language, and
-a rule with a condition ("never on the server") stays as text.
+a rule with a condition ("never on the server") stays as text. The commands that the lesson
+quotes are only read to ask: when it forbids `./fetch.sh` and quotes `./fetch.sh lan`, the
+save is refused until the agent says whether the second one is forbidden too.
 
 A block is not a wall: the same command sent again goes through.
 When three sessions have done that with one guard, it only warns from then on,

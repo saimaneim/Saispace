@@ -299,3 +299,47 @@ fn files_are_looked_for_where_the_shell_is() {
         assert_eq!(removed(command), files, "{command}");
     }
 }
+
+#[test]
+fn a_ban_that_stops_the_right_command_is_asked_about() {
+    let guards = |run: &[&str], lesson: &str| {
+        let run: Vec<String> = run.iter().map(ToString::to_string).collect();
+        let forbidden = Forbidden {
+            lesson,
+            run: &run,
+            ..Forbidden::default()
+        };
+        guards_for(MemoryKind::Preference, forbidden, None)
+    };
+    let lesson = "Fetch orders with ./fetch.sh lan\nWhat: use `cd shop && ./fetch.sh lan`. Why: `./fetch.sh` alone goes to the vpn";
+    let asked = guards(&["./fetch.sh"], lesson).expect_err("it stops the right one");
+    assert!(asked.contains("'./fetch.sh with no arguments'"), "{asked}");
+
+    let alone = guards(&["./fetch.sh with no arguments"], lesson).expect("guard");
+    let stops = |command: &str| guard_fires(&alone[0], command, Path::new(".")).is_some();
+    for bare in [
+        "./fetch.sh",
+        "cd shop && ./fetch.sh; ls",
+        "./fetch.sh 2>&1 | tail -3",
+        "./fetch.sh > log.txt",
+        "(./fetch.sh)",
+        "./fetch.sh\nls",
+    ] {
+        assert!(stops(bare), "{bare}");
+    }
+    for right in [
+        "./fetch.sh lan",
+        "./fetch.sh lan && cat orders.csv",
+        "cat fetch.sh",
+    ] {
+        assert!(!stops(right), "{right}");
+    }
+
+    assert!(
+        guards(&["./fetch.sh", "./fetch.sh lan"], lesson).is_ok(),
+        "both are forbidden"
+    );
+    assert!(guards(&["npm"], "Use `pnpm install`, never npm here").is_ok());
+    assert!(guards(&["rm", "git rm"], "Never `rm` nor `git rm`: move it").is_ok());
+    assert!(guards(&["git push --force"], "Use `git push --force-with-lease`").is_ok());
+}

@@ -43,7 +43,9 @@ sai memory edit 90f0ad12 --trigger "would remove .env" --trigger 'cmd:\bgit\s+cl
 
 `--never-run` takes a command as you type it and `--never-edit` a glob of files,
 and both write the trigger for you. `--never-run "git commit on main"` holds only
-on that branch; any other condition is refused. `--never-write "src/**/*.ts: any"` does
+on that branch and `--never-run "./fetch.sh with no arguments"` only for the bare
+command; any other condition is refused. So is a bare `./fetch.sh` when the lesson quotes
+`./fetch.sh lan`, which it would stop too: the answer asks which one you mean. `--never-write "src/**/*.ts: any"` does
 it for code, as you type it or as a `/regex/`. A glob that covers more than half
 of the project is refused. Without `--kind`, a memory that forbids something is
 a preference.
@@ -220,6 +222,7 @@ sai skills sync              # link .agents/skills into .claude/skills (Claude C
 sai setup                    # every agent found here: MCP server and memory hooks
 sai setup --dry-run          # what it would change; --uninstall takes it out again
 sai setup claude             # one agent: any name in `sai setup --help`
+sai setup claude --own-memory off   # also turn off the memory that Claude Code keeps by itself; `on` undoes it
 sai setup codex --mcp-only   # only the MCP server; also with no agent, and with --uninstall
 sai setup cursor-hooks       # only the hooks of an agent, without the MCP server
 sai setup rules              # copy ~/.config/saispace/rules.md to every installed agent
@@ -237,6 +240,14 @@ Claude Code's MCP server is registered with `claude mcp add --scope user`; when
 `claude` is not on the PATH, `sai` prints the command instead. When the
 [saispace plugin](mcp.md#claude-code-plugin) is on, `sai setup claude` takes out
 its own hooks and server, because the plugin brings both.
+
+`sai setup` leaves the memory that Claude Code keeps by itself as it is, next to
+saispace, and says so. `--own-memory off` writes `"autoMemoryEnabled": false` in
+`~/.claude/settings.json`. You gain some 4,800 tokens less in each call with 58 notes; in
+[our runs](impact.md#closer-to-real-use) saispace alone repeated as few mistakes as both
+together. You lose what Claude wrote down by itself: the notes stay on disk, but it no longer
+reads them nor adds any. Uninstalling saispace does not turn it on again by itself:
+`sai setup claude --uninstall --own-memory on` does.
 
 `sai setup shell` adds a marked block to `~/.zshenv` that sets `NO_NOMATCH`
 when an agent opened the shell (`CLAUDECODE`, `OPENCODE`, `CODEX_SANDBOX` or

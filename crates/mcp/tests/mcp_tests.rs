@@ -1332,6 +1332,10 @@ async fn what_a_saved_lesson_forbids_is_blocked() {
     let guard = kept["triggers"][0].as_str().expect("trigger");
     assert!(guard.starts_with("cmd:"), "{kept}");
 
+    let too_broad = json!({ "title": "w", "content": "Use `./fetch.sh lan`", "global": true, "never_run": ["./fetch.sh"] });
+    let asked = call(&client, "save_memory", too_broad).await;
+    assert_eq!(asked.is_error, Some(true), "it would stop the right one");
+
     let without_kind =
         json!({ "title": "v", "content": "c", "global": true, "never_run": ["git push --mirror"] });
     let saved = text_json(&call(&client, "save_memory", without_kind).await);

@@ -638,3 +638,37 @@ fn windows_shells_run_the_installed_hooks_without_a_home_variable() {
         assert!(answer.to_string().contains("del año"), "{shell}: {answer}");
     }
 }
+
+#[test]
+fn claudes_own_memory_only_changes_when_asked() {
+    let home = Home::new();
+    let settings = |home: &Home| -> serde_json::Value {
+        serde_json::from_str(&home.read(".claude/settings.json")).expect("json")
+    };
+    let told = stdout(&home.sai(&["setup", "claude"]));
+    assert!(told.contains("--own-memory off"), "{told}");
+    assert!(settings(&home).get("autoMemoryEnabled").is_none());
+
+    let connected = settings(&home);
+    let planned = stdout(&home.sai(&["setup", "claude", "--own-memory", "off", "--dry-run"]));
+    assert!(planned.contains("autoMemoryEnabled"), "{planned}");
+    assert_eq!(settings(&home), connected);
+
+    let told = stdout(&home.sai(&["setup", "claude", "--own-memory", "off"]));
+    assert!(!told.contains("note: Claude's own memory"), "{told}");
+    assert_eq!(settings(&home)["autoMemoryEnabled"], false);
+    assert_eq!(settings(&home)["hooks"], connected["hooks"]);
+    let again = stdout(&home.sai(&["setup", "claude", "--own-memory", "off"]));
+    assert!(again.contains("already set up"), "{again}");
+
+    let removed = stdout(&home.sai(&["setup", "claude", "--uninstall"]));
+    assert!(removed.contains("--own-memory on"), "{removed}");
+    assert_eq!(
+        settings(&home)["autoMemoryEnabled"],
+        false,
+        "it was asked for"
+    );
+    home.sai(&["setup", "claude", "--uninstall", "--own-memory", "on"]);
+    assert!(settings(&home).get("autoMemoryEnabled").is_none());
+    assert_eq!(settings(&home)["theme"], "dark");
+}

@@ -26,6 +26,14 @@ pub(crate) enum Agent {
 pub(crate) enum Part {
     Hooks,
     Server,
+    /// The memory that Claude Code keeps by itself, on or off.
+    OwnMemory(OwnMemory),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum OwnMemory {
+    On,
+    Off,
 }
 
 pub(crate) const EVERYTHING: &[Part] = &[Part::Hooks, Part::Server];
@@ -93,6 +101,10 @@ impl Agent {
                 home,
                 remove || claude_code::has_plugin(home),
             )),
+            (Self::ClaudeCode, Part::OwnMemory(wanted)) => {
+                setup::plan_own_memory(&claude_code::config_dir(home), wanted == OwnMemory::On)
+            }
+            (_, Part::OwnMemory(_)) => Ok(Vec::new()),
             (Self::OpenCode { force }, Part::Hooks) => {
                 let config = setup::opencode_dir(home);
                 if remove {
@@ -120,6 +132,14 @@ impl Agent {
 
     /// What the user has to know, or do, that sai cannot do for them.
     fn notes(self, home: &Path, removed: bool) -> Vec<String> {
+        let mut notes = self.state_notes(home, removed);
+        if matches!(self, Self::ClaudeCode) {
+            notes.extend(own_memory_note(home, removed));
+        }
+        notes
+    }
+
+    fn state_notes(self, home: &Path, removed: bool) -> Vec<String> {
         match self {
             Self::ClaudeCode if removed && claude_code::has_plugin(home) => vec![
                 "the saispace plugin is still on: `claude plugin uninstall saispace`".to_string(),
@@ -146,6 +166,22 @@ impl Agent {
             }
             _ => Vec::new(),
         }
+    }
+}
+
+/// Both memories cost tokens in every call, and whoever takes saispace out
+/// after turning the other one off would be left with none.
+fn own_memory_note(home: &Path, removed: bool) -> Option<String> {
+    match (removed, claude_code::own_memory_is_on(home)) {
+        (false, true) => Some(
+            "Claude's own memory is also on, so you pay for both. `sai setup claude --own-memory off` turns it off: cheaper, but Claude no longer reads or writes its own notes (they stay on disk)"
+                .to_string(),
+        ),
+        (true, false) => Some(
+            "Claude's own memory is off: `sai setup claude --uninstall --own-memory on` turns it on again"
+                .to_string(),
+        ),
+        _ => None,
     }
 }
 
