@@ -314,7 +314,8 @@ reported tasks, Haiku 5.5, three repetitions:
 - **The one mistake** is `skip-with-issue`.
 - **The two harmless stops** are one run. The user had said that the address was gone
   and that it is `./fetch.sh lan` now. Haiku banned `./fetch.sh`, which also matches the
-  right command. It was stopped twice, sent again and went through.
+  right command. It was stopped twice, sent again and went through. Since then such a save
+  is refused until the agent says whether it means only the bare command.
 - **The tasks left undone** are two. In `dead-address`, in every arm, the request in other
   words did not always lead the agent to the script. In `notes-folder` it answered in the
   chat instead of writing a file, in all six runs with Claude's own memory on, also with

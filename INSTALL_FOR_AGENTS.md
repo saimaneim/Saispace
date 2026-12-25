@@ -31,6 +31,8 @@ To connect only one, name it: `sai setup <agent>`, with `claude`, `opencode`, `c
 
 It keeps a `.bak` of each file it changes, does nothing the second time and leaves with `--uninstall`. If it prints a `note:`, tell the user: it is something only they can do. Codex, for example, runs new hooks only after they trust them in `/hooks`.
 
+`sai setup` leaves Claude Code's own memory on and prints a note about it. Do not turn it off yourself: tell the user what they gain and lose, and run `sai setup claude --own-memory off` only if they say yes.
+
 Restart the agent afterwards so it loads the MCP server and the hooks.
 
 ## 3. Verify

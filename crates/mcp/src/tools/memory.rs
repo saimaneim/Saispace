@@ -383,7 +383,9 @@ impl SaiSpaceServer {
         &self,
         Parameters(params): Parameters<SaveMemoryParams>,
     ) -> CallToolResult {
+        let lesson = format!("{}\n{}", params.title, params.content);
         let forbidden = Forbidden {
+            lesson: &lesson,
             run: params.never_run.as_deref().unwrap_or_default(),
             edit: params.never_edit.as_deref().unwrap_or_default(),
             write: params.never_write.as_deref().unwrap_or_default(),

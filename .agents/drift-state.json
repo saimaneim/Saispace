@@ -1,17 +1,17 @@
 [
   {
     "link_id": "cli-docs-drift",
-    "source_hash": "bcb5bf94f3cc39dc",
+    "source_hash": "6a0cbb4cdd1c9a66",
     "target_ref": "docs/cli.md##CLI reference",
     "status": "acked",
-    "ack_reason": "main.rs only declares the module of the Stop gate: no command or flag changed"
+    "ack_reason": "the own-memory option and the bare command form are documented"
   },
   {
     "link_id": "mcp-docs-drift",
-    "source_hash": "00985377dc713337",
+    "source_hash": "bd2afef810c77d72",
     "target_ref": "docs/mcp.md##Tools",
     "status": "acked",
-    "ack_reason": "two descriptions got shorter; tools and arguments are the same"
+    "ack_reason": "never_run takes 'with no arguments', in the save_memory paragraph; no tool or argument changed"
   },
   {
     "link_id": "release-docs-drift",

@@ -43,6 +43,15 @@ pub fn has_plugin(home: &Path) -> bool {
         })
 }
 
+/// Whether Claude Code keeps notes of its own, as it does unless its user
+/// settings say otherwise.
+#[must_use]
+pub fn own_memory_is_on(home: &Path) -> bool {
+    read_json(&config_dir(home).join("settings.json"))
+        .and_then(|settings| settings.get("autoMemoryEnabled")?.as_bool())
+        .unwrap_or(true)
+}
+
 #[must_use]
 pub fn has_hooks(home: &Path) -> bool {
     fs::read_to_string(config_dir(home).join("settings.json"))

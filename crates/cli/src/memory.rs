@@ -44,16 +44,20 @@ pub struct Forbidden {
 impl Forbidden {
     fn as_core(&self) -> saispace_core::promote::Forbidden<'_> {
         saispace_core::promote::Forbidden {
+            lesson: "",
             run: &self.run,
             edit: &self.edit,
             write: &self.write,
         }
     }
 
-    fn guards(&self, kind: MemoryKind) -> CliResult<Vec<String>> {
+    fn guards(&self, kind: MemoryKind, title: &str, content: &str) -> CliResult<Vec<String>> {
         let root = saispace_rules::find_root(&std::env::current_dir()?);
-        saispace_core::promote::guards_for(kind, self.as_core(), Some(&root))
-            .map_err(CliError::Usage)
+        let forbidden = saispace_core::promote::Forbidden {
+            lesson: &format!("{title}\n{content}"),
+            ..self.as_core()
+        };
+        saispace_core::promote::guards_for(kind, forbidden, Some(&root)).map_err(CliError::Usage)
     }
 }
 
@@ -644,12 +648,12 @@ async fn save(db: &Db, request: SaveRequest) -> CliResult<Uuid> {
             .ok_or_else(|| CliError::Usage(format!("unknown memory kind '{raw}'")))?,
         None => forbidden.as_core().default_kind(),
     };
-    let guards = forbidden.guards(kind)?;
     let content = if content == "-" {
         std::io::read_to_string(std::io::stdin())?
     } else {
         content
     };
+    let guards = forbidden.guards(kind, &title, &content)?;
     let project = if global {
         None
     } else {
@@ -1885,7 +1889,7 @@ async fn run_async(cmd: MemoryCommand) -> CliResult<()> {
                 set_until(&db, id, until.as_deref()).await?;
             }
             let lesson = db.get_memory(id).await?;
-            let guards = forbidden.guards(lesson.kind)?;
+            let guards = forbidden.guards(lesson.kind, &lesson.title, &lesson.content)?;
             if expiry_only
                 && (until.is_some() || no_until || personal || shared || !guards.is_empty())
             {

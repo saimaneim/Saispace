@@ -3064,6 +3064,21 @@
           "false"
         ],
         "hidden": false
+      },
+      {
+        "id": "own_memory",
+        "long": "own-memory",
+        "short": null,
+        "aliases": [],
+        "positional": false,
+        "required": false,
+        "takes_value": true,
+        "multiple": false,
+        "possible_values": [
+          "on",
+          "off"
+        ],
+        "hidden": false
       }
     ]
   },

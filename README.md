@@ -89,7 +89,8 @@ In the other two saispace takes the place of the other tool.
   in long ones. In 69 real sessions of one user the hooks would have added about 1,500
   tokens. One session in four also took an extra turn to save a lesson.
 - **With Claude's own memory off it costs less:** 0 of 60 mistakes and 15 % less money
-  than that memory alone. You would lose what Claude notes by itself.
+  than that memory alone. `sai setup claude --own-memory off` does it, and `on` undoes
+  it. You would lose what Claude notes by itself.
 - **It rarely gets in the way.** In 120 runs of everyday work it stopped nothing and
   every task was finished. In the runs above it stopped the right command in 1 of
   120; the agent sent it again.
