@@ -3,7 +3,12 @@
 //!
 //! ```sh
 //! cargo run --release -p saispace-core --example train_corrections -- real.jsonl [extra.jsonl]
+//! cargo run --release -p saispace-core --example train_corrections -- real.jsonl \
+//!     --min-recall 0.8 --max-other-asked 0.2
 //! ```
+//!
+//! It ends with what each threshold would ask for. With `--max-other-asked`,
+//! a data set that cannot reach both targets leaves the model as it was.
 //!
 //! Each file holds labelled prompts, one JSON object per line:
 //! `{"prompt": "...", "correction": true, "session": "..."}`. The first has
@@ -16,6 +21,7 @@
 use saispace_core::correction_model::{WEIGHTS, features};
 use saispace_core::learning::{is_correction, own_words, written_by_harness};
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::Path;
 
 const FOLDS: usize = 5;
@@ -24,8 +30,62 @@ const DECAY: f64 = 3e-4;
 /// How much a prompt of the second file counts next to one of the first.
 const EXTRA_WEIGHT: f64 = 0.2;
 /// Share of the corrections in sessions the model did not see that have to
-/// reach the agent, by a rule or by the filter.
+/// reach the agent, by a rule or by the filter. `--min-recall` changes it.
 const MIN_RECALL: f64 = 0.85;
+/// Recalls that the table of thresholds shows.
+const TABLE_RECALLS: [f64; 10] = [0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5];
+
+#[derive(Debug, PartialEq)]
+struct Arguments {
+    real: String,
+    extra: Option<String>,
+    min_recall: f64,
+    max_other_asked: Option<f64>,
+}
+
+impl Arguments {
+    fn parse(arguments: impl Iterator<Item = String>) -> Result<Self, String> {
+        let mut files = Vec::new();
+        let mut min_recall = MIN_RECALL;
+        let mut max_other_asked = None;
+        let mut arguments = arguments;
+        while let Some(argument) = arguments.next() {
+            let (name, inline) = match argument.split_once('=') {
+                Some((name, value)) if name.starts_with("--") => (name, Some(value.to_string())),
+                _ => (argument.as_str(), None),
+            };
+            if !name.starts_with("--") {
+                files.push(argument);
+                continue;
+            }
+            if !["--min-recall", "--max-other-asked"].contains(&name) {
+                return Err(format!("unknown option {name}"));
+            }
+            let share = inline
+                .or_else(|| arguments.next())
+                .and_then(|value| value.parse().ok())
+                .filter(|share| (0.0..=1.0).contains(share))
+                .ok_or(format!("{name} takes a share from 0 to 1"))?;
+            if name == "--min-recall" {
+                min_recall = share;
+            } else {
+                max_other_asked = Some(share);
+            }
+        }
+        let mut files = files.into_iter();
+        let real = files.next().ok_or("a file of real prompts is missing")?;
+        let extra = files.next();
+        if files.next().is_some() {
+            return Err("at most two files".to_string());
+        }
+        Ok(Self {
+            real,
+            extra,
+            min_recall,
+            max_other_asked,
+        })
+    }
+}
 
 #[derive(serde::Deserialize)]
 struct Labelled {
@@ -175,13 +235,43 @@ fn shares(judged: &[Judged], accepts: impl Fn(&Judged) -> bool) -> (f64, f64) {
     (share(true), share(false))
 }
 
-/// The highest limit that still lets `MIN_RECALL` of the corrections through.
-fn choose(judged: &[Judged]) -> f64 {
+fn asked(judged: &[Judged], limit: f64) -> (f64, f64) {
+    shares(judged, |j| j.example.rule || j.score > limit)
+}
+
+/// The highest limit that still lets `min_recall` of the corrections through.
+fn choose(judged: &[Judged], min_recall: f64) -> Option<f64> {
     (-100..100)
         .rev()
         .map(|step| f64::from(step) / 20.0)
-        .find(|limit| shares(judged, |j| j.example.rule || j.score > *limit).0 >= MIN_RECALL)
-        .expect("a limit")
+        .find(|limit| asked(judged, *limit).0 >= min_recall)
+}
+
+/// Precision is what share of the prompts asked about are corrections.
+fn threshold_table(judged: &[Judged]) -> String {
+    let mut table = String::from("limit   recall  precision  other_asked\n");
+    let mut last = None;
+    for limit in TABLE_RECALLS
+        .iter()
+        .filter_map(|recall| choose(judged, *recall))
+    {
+        if last.replace(limit) == Some(limit) {
+            continue;
+        }
+        let (recall, others) = asked(judged, limit);
+        let taken = |correction: bool| {
+            let of_kind = judged.iter().filter(|j| j.example.correction == correction);
+            of_kind
+                .filter(|j| j.example.rule || j.score > limit)
+                .count() as f64
+        };
+        let precision = taken(true) / (taken(true) + taken(false)).max(1.0);
+        let _ = writeln!(
+            table,
+            "{limit:>5.2}   {recall:.3}   {precision:.3}      {others:.3}"
+        );
+    }
+    table
 }
 
 fn average_precision(judged: &[Judged]) -> f64 {
@@ -215,17 +305,19 @@ fn write_model(weights: &[f64], limit: f64) -> usize {
     model.len()
 }
 
-fn main() {
-    let mut files = std::env::args().skip(1);
-    let real = load(&files.next().expect("a file of real prompts"), 1.0);
-    let extra = files
-        .next()
-        .map_or_else(Vec::new, |path| load(&path, EXTRA_WEIGHT));
+fn main() -> Result<(), String> {
+    let arguments = Arguments::parse(std::env::args().skip(1))?;
+    let real = load(&arguments.real, 1.0);
+    let extra = arguments
+        .extra
+        .as_deref()
+        .map_or_else(Vec::new, |path| load(path, EXTRA_WEIGHT));
 
     let judged = cross_validate(&real, &extra);
-    let limit = choose(&judged);
+    let limit = choose(&judged, arguments.min_recall)
+        .ok_or("no threshold reaches that recall: the model stays as it was")?;
     let rules = shares(&judged, |j| j.example.rule);
-    let asked = shares(&judged, |j| j.example.rule || j.score > limit);
+    let asked = asked(&judged, limit);
     println!(
         "{} prompts of sessions the model did not see, average precision {:.3}",
         judged.len(),
@@ -234,7 +326,83 @@ fn main() {
     for (name, (corrections, others)) in [("rules", rules), ("rules or filter", asked)] {
         println!("{name:<16} {corrections:.3} of the corrections, {others:.3} of the rest");
     }
+    println!("\n{}", threshold_table(&judged));
+    if let Some(most) = arguments.max_other_asked
+        && asked.1 > most
+    {
+        return Err(format!(
+            "with a recall of {:.3} it asks about {:.3} of the rest, over {most}: the model stays as it was",
+            asked.0, asked.1
+        ));
+    }
 
     let weights = train(&real.iter().chain(&extra).collect::<Vec<_>>());
     println!("model: {} bytes", write_model(&weights, limit));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arguments, Example, Judged, MIN_RECALL, asked, choose, threshold_table};
+
+    fn parse(arguments: &[&str]) -> Result<Arguments, String> {
+        Arguments::parse(arguments.iter().map(ToString::to_string))
+    }
+
+    #[test]
+    fn the_targets_are_optional_and_go_anywhere() {
+        let plain = parse(&["real.jsonl", "extra.jsonl"]).expect("files");
+        assert_eq!(plain.extra.as_deref(), Some("extra.jsonl"));
+        assert!((plain.min_recall - MIN_RECALL).abs() < f64::EPSILON);
+        assert_eq!(plain.max_other_asked, None);
+        let aimed = parse(&["--min-recall", "0.8", "real.jsonl", "--max-other-asked=0.2"]);
+        let aimed = aimed.expect("targets");
+        assert_eq!(aimed.real, "real.jsonl");
+        assert!((aimed.min_recall - 0.8).abs() < f64::EPSILON);
+        assert_eq!(aimed.max_other_asked, Some(0.2));
+        for wrong in [
+            &[][..],
+            &["a", "b", "c"],
+            &["a", "--min-recall"],
+            &["a", "--min-recall", "80"],
+            &["a", "--recall", "0.8"],
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn a_lower_recall_asks_about_fewer_of_the_rest() {
+        let example = |correction, rule| Example {
+            slots: Vec::new(),
+            rule,
+            correction,
+            session: String::new(),
+            weight: 1.0,
+        };
+        let examples = [
+            (example(true, true), -2.0),
+            (example(true, false), 1.0),
+            (example(true, false), 0.4),
+            (example(true, false), -1.0),
+            (example(false, false), 0.6),
+            (example(false, false), -0.5),
+            (example(false, false), -3.0),
+            (example(false, false), -3.0),
+        ];
+        let judged: Vec<Judged> = examples
+            .iter()
+            .map(|(example, score)| Judged {
+                example,
+                score: *score,
+            })
+            .collect();
+        let others = |recall| asked(&judged, choose(&judged, recall).expect("a limit")).1;
+        assert!((others(0.5) - 0.0).abs() < 1e-9);
+        assert!((others(0.75) - 0.25).abs() < 1e-9);
+        assert!((others(1.0) - 0.5).abs() < 1e-9);
+        let table = threshold_table(&judged);
+        assert!(table.contains("0.750   0.750      0.250"), "{table}");
+        assert!(table.contains("0.500   1.000      0.000"), "{table}");
+    }
 }

@@ -34,6 +34,10 @@ unicode-ident = "1"
 [lints]
 workspace = true
 
+[[example]]
+name = "train_corrections"
+test = true
+
 [dev-dependencies]
 tempfile = "3"
 proptest = "1.12"
