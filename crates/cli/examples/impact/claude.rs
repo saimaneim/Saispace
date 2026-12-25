@@ -55,7 +55,7 @@ pub fn watch(
     let started = Instant::now();
     let (mut program, tools) = if let Some(rival) = &lab.rival {
         // Its plugin and its server are in the settings of the box.
-        let mut program = rival.command(lab, "claude")?;
+        let mut program = rival.command(lab.root(), "claude")?;
         program.args(["--setting-sources", "user"]);
         (program, rival.tools())
     } else {
@@ -118,8 +118,8 @@ pub fn watch(
         drop(stdin);
         while events.recv_timeout(TURN_LIMIT).is_ok() {}
         claude.0.wait()?;
-        let before = Rival::measured(lab, "before")?;
-        let after = Rival::measured(lab, "after")?;
+        let before = Rival::measured(lab.root(), "before")?;
+        let after = Rival::measured(lab.root(), "after")?;
         session.background_usd = after.usd - before.usd;
         session.background_tokens = after.tokens - before.tokens;
         session.usd += session.background_usd;

@@ -655,7 +655,11 @@ pub fn run_from_arguments() -> io::Result<()> {
     }
     let mut out = results::append(arguments.out.as_deref())?;
     let programs = built_programs()?;
-    let stamp = Provenance::read(&programs, &arguments.rival, arguments.seed);
+    let stamp = Provenance::read(
+        &programs,
+        arguments.rival.iter().map(Rival::named_version),
+        arguments.seed,
+    );
     let limit = arguments.max_usd.unwrap_or(f64::INFINITY);
     let ended = run_all(
         &pending,

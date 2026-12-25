@@ -20,6 +20,7 @@ use crate::evaluation::{built_programs, in_parallel};
 use crate::lab::Lab;
 use crate::provenance::Provenance;
 use crate::results;
+use crate::rival::Rival;
 use crate::stats::{Random, bootstrap, count, mean};
 use crate::tasks::Task;
 
@@ -431,7 +432,11 @@ pub fn evaluate(plan: &Plan, dry_run: bool) -> io::Result<()> {
             .collect();
         Random::new(plan.seed, "traps order").shuffle(&mut pending);
         let programs = built_programs()?;
-        let stamp = Provenance::read(&programs, rivals(&plan.arms), plan.seed);
+        let stamp = Provenance::read(
+            &programs,
+            rivals(&plan.arms).map(Rival::named_version),
+            plan.seed,
+        );
         let mut out = results::append(plan.out)?;
         in_parallel(
             &pending,

@@ -8,8 +8,6 @@ use std::process::{Command, Stdio};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::rival::Rival;
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Provenance {
     /// When the run ended, UTC.
@@ -22,9 +20,10 @@ pub struct Provenance {
 }
 
 impl Provenance {
-    pub fn read<'r>(
+    /// `others` are the tools that saispace is compared with, and their version.
+    pub fn read(
         programs: &Path,
-        rivals: impl IntoIterator<Item = &'r Rival>,
+        others: impl IntoIterator<Item = (String, String)>,
         seed: u64,
     ) -> Self {
         let repository = env!("CARGO_MANIFEST_DIR");
@@ -38,14 +37,7 @@ impl Provenance {
             ("sai".to_string(), said(sai, &["--version"])),
             ("claude".to_string(), said("claude", &["--version"])),
         ]);
-        for rival in rivals {
-            let version = if rival.name.starts_with("engram") {
-                said("engram", &["version"])
-            } else {
-                installed_plugin(rival.home(), &rival.name)
-            };
-            versions.insert(rival.name.clone(), version);
-        }
+        versions.extend(others);
         Self {
             at: String::new(),
             commit,
@@ -64,7 +56,7 @@ impl Provenance {
 }
 
 /// The first line that `program` prints, or nothing.
-fn said(program: impl AsRef<std::ffi::OsStr>, arguments: &[&str]) -> String {
+pub fn said(program: impl AsRef<std::ffi::OsStr>, arguments: &[&str]) -> String {
     Command::new(program)
         .args(arguments)
         .stdin(Stdio::null())
@@ -79,7 +71,7 @@ fn said(program: impl AsRef<std::ffi::OsStr>, arguments: &[&str]) -> String {
 }
 
 /// The version that Claude Code wrote down when it installed the plugin.
-fn installed_plugin(home: &Path, name: &str) -> String {
+pub fn installed_plugin(home: &Path, name: &str) -> String {
     let list = home.join(".claude/plugins/installed_plugins.json");
     std::fs::read(list)
         .ok()

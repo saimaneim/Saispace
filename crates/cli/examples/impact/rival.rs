@@ -4,14 +4,13 @@
 use std::collections::BTreeSet;
 use std::io;
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
 use serde::Deserialize;
-use serde_json::json;
 
-use crate::lab::{Lab, other_memories};
+use crate::provenance::{installed_plugin, said};
 
 const BOX: &str = include_str!("rival.sh");
 
@@ -47,7 +46,7 @@ static GIVEN: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
 
 /// Both tools leave a server in the box, and the boxes share the network: a
 /// port that nobody has, and that no other box was given.
-fn free_port() -> io::Result<u16> {
+pub fn free_port() -> io::Result<u16> {
     let mut given = GIVEN
         .lock()
         .map_err(|_| io::Error::other("a run crashed"))?;
@@ -76,11 +75,6 @@ fn has_core_profile(help: &str) -> bool {
 }
 
 impl Rival {
-    /// Where its own installer left it.
-    pub fn home(&self) -> &std::path::Path {
-        &self.home
-    }
-
     pub fn parse(text: &str) -> Result<Self, String> {
         let (name, home) = text.split_once('=').ok_or("write it as name=home")?;
         if !NAMES.contains(&name) {
@@ -110,52 +104,35 @@ impl Rival {
         }
     }
 
-    pub fn command(&self, lab: &Lab, action: &str) -> io::Result<Command> {
-        let script = lab.root().join("rival.sh");
+    pub fn command(&self, lab: &Path, action: &str) -> io::Result<Command> {
+        self.command_on(free_port()?, lab, action)
+    }
+
+    pub fn command_on(&self, port: u16, lab: &Path, action: &str) -> io::Result<Command> {
+        let script = lab.join("rival.sh");
         std::fs::write(&script, BOX)?;
-        let port = free_port()?;
         let mut command = Command::new("sh");
         command
             .arg(script)
             .args(["box", &self.name])
-            .args([self.home.as_path(), lab.root()])
+            .args([self.home.as_path(), lab])
             .args([&port.to_string(), action]);
         Ok(command)
     }
 
-    /// The same lessons about something else that the other memories start with.
-    pub fn seed(&self, lab: &Lab) -> io::Result<usize> {
-        let seeds = lab.root().join("seeds");
-        std::fs::create_dir_all(&seeds)?;
-        let others = other_memories()?;
-        for memory in &others {
-            std::fs::write(
-                seeds.join(format!("{}.json", memory.key)),
-                json!({
-                    "kind": memory.kind,
-                    "title": memory.title,
-                    "content": memory.content,
-                })
-                .to_string(),
-            )?;
-        }
-        let seeded = self.command(lab, "seed")?.stdin(Stdio::null()).output()?;
-        let held = Self::measured(lab, "after")?.memories;
-        if seeded.status.success() && held == others.len() {
-            Ok(held)
+    /// What its installer wrote down, or the binary says.
+    pub fn named_version(&self) -> (String, String) {
+        let version = if self.name.starts_with("engram") {
+            said("engram", &["version"])
         } else {
-            Err(io::Error::other(format!(
-                "{} holds {held} of {} memories: {}",
-                self.name,
-                others.len(),
-                String::from_utf8_lossy(&seeded.stderr)
-            )))
-        }
+            installed_plugin(&self.home, &self.name)
+        };
+        (self.name.clone(), version)
     }
 
     /// `before` or `after` the last session in the box.
-    pub fn measured(lab: &Lab, moment: &str) -> io::Result<Measure> {
-        let text = std::fs::read_to_string(lab.root().join(moment))?;
+    pub fn measured(lab: &Path, moment: &str) -> io::Result<Measure> {
+        let text = std::fs::read_to_string(lab.join(moment))?;
         let mut lines = text.lines();
         let spent: Spent = serde_json::from_str(lines.next().unwrap_or_default())?;
         Ok(Measure {
