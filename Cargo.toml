@@ -4,7 +4,7 @@ members = ["crates/core", "crates/mcp", "crates/rules", "crates/cli", "crates/tu
 
 [workspace.package]
 license = "MIT"
-version = "0.8.0"
+version = "0.8.1"
 edition = "2024"
 repository = "https://github.com/saimaneim/saispace"
 readme = "README.md"
