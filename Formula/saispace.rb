@@ -1,24 +1,24 @@
 class Saispace < Formula
   desc "Memory that keeps coding agents from making the same mistake twice"
   homepage "https://github.com/saimaneim/saispace"
-  version "0.8.0"
+  version "0.8.1"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/saimaneim/saispace/releases/download/v0.8.0/saispace-v0.8.0-macos-arm64.tar.gz"
-      sha256 "47c53c40e6813b598c95ec9244209f3d4d5eb1b2cc6d6653ed8d079a2598db80"
+      url "https://github.com/saimaneim/saispace/releases/download/v0.8.1/saispace-v0.8.1-macos-arm64.tar.gz"
+      sha256 "462cf4f5941b01334a05f376a8c723361b58994a19a249d2f88dd2569e1c7582"
     end
     on_intel do
-      url "https://github.com/saimaneim/saispace/releases/download/v0.8.0/saispace-v0.8.0-macos-x64.tar.gz"
-      sha256 "7bf9882491053c3589ca4405c83bb0e7b37347560c9103ba5e492e5ba6f9e65d"
+      url "https://github.com/saimaneim/saispace/releases/download/v0.8.1/saispace-v0.8.1-macos-x64.tar.gz"
+      sha256 "7f653e4c4fc59a1c1f5b7f1f818192bee84ff90cbf49b12e0086d95fc3475967"
     end
   end
 
   on_linux do
     on_intel do
-      url "https://github.com/saimaneim/saispace/releases/download/v0.8.0/saispace-v0.8.0-linux-x64.tar.gz"
-      sha256 "78ebd2a3f2f51d1e207f45597c93180aa0762169e499cbfc31dfce2e173f0d82"
+      url "https://github.com/saimaneim/saispace/releases/download/v0.8.1/saispace-v0.8.1-linux-x64.tar.gz"
+      sha256 "833265bb2c92c9be8706102eca58fe9333786b4c02a88aedd0b85dc67a32a89e"
     end
   end
 
