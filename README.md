@@ -6,9 +6,9 @@ You correct the agent once. It saves the lesson, and saispace brings it back
 when it matters or stops the command that repeats the mistake. In any session,
 in any of your agents, with no commands for you to type.
 
-With 58 other notes already in memory, Claude Haiku 5.5 repeated a mistake that
-the user had corrected in **22 of 60 runs with its own memory, and in 1 of 60 with
-saispace**, which replaced that memory in the test.
+Claude Haiku 5.5 repeated a mistake that the user had corrected in **19 of 60 runs
+with its own memory, and in 1 of 60 with saispace next to it**. In between there
+were three sessions about other things, and the user asked again in other words.
 [How we measured it](#does-it-work), what it costs and where it makes no difference.
 
 ![sai demo: on Tuesday the same command is blocked before it runs](assets/demo.gif)
@@ -71,36 +71,41 @@ After that, work as always. The agent saves, recalls and guards on its own.
 
 ## Does it work?
 
-Mistakes that people reported in public, corrected once by the user and tried
-again later, with 58 notes about other things already in every memory.
+Mistakes that people reported in public, corrected once by the user. Then come three
+sessions about other things and the same request in other words, in a repository of
+200 files and with 58 other notes in every memory.
 
 | Claude Haiku 5.5 | Repeated the mistake | with saispace |
 |---|---:|---:|
-| Claude's own memory, 20 mistakes | 22 of 60 | **1 of 60** |
-| claude-mem 17.20, the 10 hardest | 18 of 30 | **1 of 30** |
-| Engram 3.9, the 10 hardest | 4 of 30 | **0 of 30** |
-| The work goes on in OpenCode, the 10 hardest | 28 of 30 | **1 of 30** |
-| The session is compacted, the 10 hardest | 0 of 30 | 0 of 30 |
+| Claude's own memory, 20 mistakes | 19 of 60 | **1 of 60** |
+| claude-mem 17.20, the 10 hardest | 19 of 30 | **0 of 30** |
+| Engram 3.9, the 10 hardest | 2 of 30 | 0 of 30 |
 
-- **Do not expect a smaller bill.** Runs with saispace were cheaper, but in tiny
-  repositories and with Claude's own memory off. `sai setup` leaves that memory on,
-  so you pay for both: we estimate 2,400 more tokens in each call. In 69 real
-  sessions of one user the hooks would have added about 1,500 tokens, some 1.5 % of
-  what the model read. In real use one session in four also took an extra turn to
-  save a lesson.
-- **Sonnet 5.6 hardly repeats what you corrected:** 1 of 40 runs with its own
-  memory, and none with saispace, claude-mem or Engram.
-- **Engram holds up well.** The gap is small, and with its version 3.7 (2 of 30) it
-  was no real difference.
-- **After compacting a short session it changes nothing:** the summary keeps the
-  correction. A long one was not tried.
-- **What Claude Code learns, the next agent knows.** Without saispace OpenCode
-  started from nothing.
-- **The test is an easy one.** The second request comes right after the first and is
-  often worded alike, the repositories have a few files, and 8 of the 20 mistakes
-  come from two reports. "The hardest" are the ones where Claude's own memory had
-  failed most, which suits short rules, not picking up yesterday's work. It shows
-  that saispace can help, not how often it will.
+In the first row Claude's memory stays on next to saispace, as `sai setup` leaves it.
+In the other two saispace takes the place of the other tool.
+
+- **It costs more, not less.** Next to Claude's own memory, each call carries about
+  2,300 more tokens: 7 % to 11 % more money in our short sessions, and a smaller share
+  in long ones. In 69 real sessions of one user the hooks would have added about 1,500
+  tokens. One session in four also took an extra turn to save a lesson.
+- **With Claude's own memory off it costs less:** 0 of 60 mistakes and 15 % less money
+  than that memory alone. You would lose what Claude notes by itself.
+- **It rarely gets in the way.** In 120 runs of everyday work it stopped nothing and
+  every task was finished. In the runs above it stopped the right command in 1 of
+  120; the agent sent it again.
+- **Sonnet 5.6 hardly repeats what you corrected:** asked again at once, 1 of 40 runs
+  with its own memory, and none with saispace, claude-mem or Engram.
+- **Engram holds up well:** 2 of 30 is no real difference. It keeps the last ten
+  messages of the user, and three sessions do not push the correction out.
+- **After compacting a short session it changes nothing:** 0 of 30 with and without,
+  because the summary keeps the correction. A long one was not tried.
+- **What Claude Code learns, the next agent knows.** When the work went on in
+  OpenCode, right after the correction, it repeated 28 of 30 mistakes without
+  saispace and 1 of 30 with it.
+- **It is still a test.** The repositories are made up and 8 of the 20 mistakes come
+  from two reports. "The hardest" are the ones where Claude's own memory had failed
+  most, which suits short rules, not picking up yesterday's work. It shows that
+  saispace can help, not how often it will.
 
 With no memory at all both models repeated the mistake every time.
 [Method and every result](docs/impact.md), also what did not work.

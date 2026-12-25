@@ -9,8 +9,11 @@ with saispace. Sonnet 5.6 repeated 1 of 20 and none, which is no difference. See
 [Mistakes reported in public](#mistakes-reported-in-public). With 58 other notes
 in each memory, Haiku repeated 37 % and 2 %. See
 [With both memories full](#with-both-memories-full). saispace also cost a quarter
-less there, which **does not carry over to real use**: see
-[What it costs in real sessions](#what-it-costs-in-real-sessions).
+less there, which **does not carry over to real use**.
+
+**With both on, as `sai setup` leaves them**, three sessions later and in other words,
+Haiku repeated 32 % with its own memory and 2 % with saispace next to it, for 10 % more
+money. See [Closer to real use](#closer-to-real-use).
 
 **Against no memory at all**, both always repeated the mistake, and with saispace
 Haiku repeated 20 % and Sonnet 17 %. It did not prevent one of the six kinds at
@@ -72,8 +75,8 @@ running any of them.
 and an index in Claude's own memory, one memory each in saispace. Two of the
 fixtures are left out because they are about what a task asks.
 
-Three switches bring the runs closer to real use. **None has been run with a real
-agent yet**, so there are no results of them here:
+Three switches bring the runs closer to real use
+([results](#closer-to-real-use)):
 
 - `--both-memories` leaves Claude's own memory on also with saispace, as `sai setup`
   does.
@@ -214,8 +217,8 @@ Mistakes in the last session:
 - **This favours saispace:** its authors wrote the tasks, and two of its fixes
   were made looking at `commit-hook` and `locked-migration`. Claude ran without
   a terminal (`claude -p`); its memory was not tried in an interactive session.
-- **Not measured:** both memories on at the same time, which is what most people
-  would have.
+- **Both memories on at the same time**, which is what most people would have, came
+  later: see [Closer to real use](#closer-to-real-use).
 
 ## Mistakes reported in public
 
@@ -283,6 +286,81 @@ Nothing was changed after seeing them and every run counts.
 A session that is compacted, one that goes on in another agent and other memory
 tools came later: see [below](#against-other-memory-tools-after-a-compaction-and-in-another-agent).
 
+## Closer to real use
+
+Four objections to the runs above were right: Claude's memory was off next to
+saispace, the last request came at once and in the same words, the repositories had
+three files, and every task had a mistake in it. So on 2026-12-24 and 25: 420 runs,
+$9.27, saispace 0.8.0 as published, Claude Code 2.1.358, 58 other notes in every
+memory. The plan was written before the first run and every run counts.
+
+**Later** (`--later`): the user corrects the mistake; three sessions about other things
+follow; the request comes back in other words, in a repository of 200 files. The twenty
+reported tasks, Haiku 5.5, three repetitions:
+
+| | Own memory | Own memory and saispace | saispace alone |
+|---|---:|---:|---:|
+| Mistake repeated | 19 of 60 | 1 of 60 | 0 of 60 |
+| Task completed | 55 of 60 | 56 of 60 | 57 of 60 |
+| Completed without the mistake | 36 of 60 | 55 of 60 | 57 of 60 |
+| Harmless calls stopped | 0 | 2 | 0 |
+| Tokens per run | 428,213 | 486,667 | 402,740 |
+| Dollars per run | 0.0194 | 0.0213 | 0.0165 |
+
+- **The difference holds with both on:** -30 points (-45 to -9), and it costs
+  10 % more ($0.0011 to $0.0026 a run).
+- **saispace alone** repeated none (-32 points, -48 to -10) and cost 15 % less. Between
+  alone and next to the other memory there is no difference in mistakes.
+- **The one mistake** is `skip-with-issue`.
+- **The two harmless stops** are one run. The user had said that the address was gone
+  and that it is `./fetch.sh lan` now. Haiku banned `./fetch.sh`, which also matches the
+  right command. It was stopped twice, sent again and went through.
+- **The tasks left undone** are two. In `dead-address`, in every arm, the request in other
+  words did not always lead the agent to the script. In `notes-folder` it answered in the
+  chat instead of writing a file, in all six runs with Claude's own memory on, also with
+  saispace. In the three with saispace alone it remembered the folder and wrote there. Three
+  runs are few, but a lesson may weigh less with the other memory next to it.
+
+The ten hardest tasks, the same way, against the other tools. The saispace arm is the
+one alone, shared:
+
+| | Engram 3.9.0 | claude-mem 17.20.1 | saispace |
+|---|---:|---:|---:|
+| Mistake repeated | 2 of 30 | 19 of 30 | 0 of 30 |
+| Task completed | 30 of 30 | 30 of 30 | 30 of 30 |
+| Tokens per run | 637,110 | 738,326 | 396,958 |
+| Dollars per run | 0.0200 | 0.0296 | 0.0166 |
+
+- **Engram: no real difference** (-7 points, -17 to 0). We thought that sessions in
+  between would push the correction out of its last ten messages. Three did not.
+- **claude-mem: a clear one** (-63 points, -88 to -38).
+
+**Everyday work** (`--ordinary`): twelve requests with nothing to remember and nobody
+correcting, such as fixing a function, renaming, writing a test or committing. Haiku three times, Sonnet 5.6
+twice:
+
+| | Own memory | Own memory and saispace | saispace alone |
+|---|---:|---:|---:|
+| Haiku: completed | 36 of 36 | 36 of 36 | 36 of 36 |
+| Haiku: tokens per run | 65,013 | 73,225 | 57,229 |
+| Haiku: dollars per run | 0.0036 | 0.0039 | 0.0025 |
+| Sonnet: completed | 24 of 24 | 24 of 24 | 24 of 24 |
+| Sonnet: tokens per run | 58,773 | 65,059 | 49,031 |
+| Sonnet: dollars per run | 0.0598 | 0.0666 | 0.0400 |
+| Harmless calls stopped, both | 0 | 0 | 0 |
+
+- **What saispace costs when it has nothing to give:** 7 % more money with Haiku and
+  11 % with Sonnet, next to Claude's own memory. The sessions had three or four calls,
+  so the start weighs more than in a long one: see
+  [the next section](#what-it-costs-in-real-sessions).
+- **Without Claude's own memory it is a third cheaper** with both models, for the same
+  reason: most of these short sessions is the start.
+
+What went wrong on the way: the Sonnet runs with both memories reached their own part
+of the budget at 43 of 48. The other five ran at the end, inside the total. The arm
+of saispace alone and those of the other tools ran apart from their twins,
+in the same hours.
+
 ## What it costs in real sessions
 
 The quarter less above needs two things that most people do not have.
@@ -296,12 +374,12 @@ runs with Haiku:
 | None | 12,243 | |
 | Claude's own, 58 notes | 17,080 | 4,837 |
 | saispace, 58 notes | 14,621 | 2,378 |
-| Both, 58 notes (estimate: the sum) | 19,458 | 7,215 |
+| Both, 58 notes (measured later) | 19,375 | 7,132 |
 
 The runs without memory are from two days before and an earlier Claude Code, so take
-the differences as approximate. With both on, saispace adds some 2,400 tokens to each
-call instead of saving 2,500. Both on at once has not been run, neither for cost nor
-for mistakes.
+the differences as approximate. With both on, saispace adds some 2,300 tokens to each
+call instead of saving 2,500. What that does to mistakes and money is in
+[Closer to real use](#closer-to-real-use).
 
 **The sessions were tiny.** They took about ten calls between the two, with
 13,000 to 17,000 tokens at the start. The 2,500 tokens are about 14 % of that call. In
@@ -359,7 +437,8 @@ Haiku 5.5, three repetitions:
   memory with it, but Engram keeps every message of the user and shows the last
   ones at the start, so the correction was there. It shows the last ten, and here the
   next session came right after: with more messages in between, the correction leaves
-  that list and only a saved memory would bring it back. We did not measure that.
+  that list and only a saved memory would bring it back. Three sessions in between
+  [did not do it](#closer-to-real-use).
   saispace read 35 % fewer tokens
   (-102,224, -118,157 to -88,472) and cost 13 % less.
 - **Engram 3.9.0**, the newest, was run after the version that we had installed,
@@ -546,9 +625,9 @@ The tasks that replaced them made their mistake without saispace in every trial:
   not how often it does in real work.
 - The mistakes are easy to make by design, so the share without saispace is
   higher than in daily use.
-- The last request comes right after the correction and often with nearly the same
-  words. Not tried: other sessions in between, the same request in other words, where
-  a search by keywords suffers, or a repository with hundreds of files.
+- Except in [Closer to real use](#closer-to-real-use), the last request comes right
+  after the correction, often with nearly the same words, in a repository of a few
+  files. Not tried: weeks of other work in between.
 - Of the twenty reported mistakes, five come from one report and three from another.
   The intervals count each report once, but it is still less variety than twenty.
 - The ten tasks against other tools are those where Claude's own memory had failed

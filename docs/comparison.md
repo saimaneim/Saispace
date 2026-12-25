@@ -56,7 +56,11 @@ session the difference is a much smaller share of the bill
 Claude's own memory had failed most: short rules, the strong point of saispace. None
 is about picking up unfinished work, the strong point of claude-mem.
 
-Engram comes close, and with 3.7.2 there is no real difference: it keeps what the
+Later we tried again with three sessions in between, other words and a larger repository:
+Engram 3.9.0 repeated 2 of 30, claude-mem 19 of 30 and saispace none
+([results](impact.md#closer-to-real-use)).
+
+Engram comes close, with no real difference in that last try nor with 3.7.2: it keeps what the
 user says word for word, and shows the last ten messages.
 claude-mem wrote down what had been done rather than the rule. It is made to pick
 up the work where it was left, which this does not measure.
