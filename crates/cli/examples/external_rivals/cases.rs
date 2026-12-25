@@ -5,6 +5,7 @@ use std::path::Path;
 
 use crate::dataset::{CATEGORY_ADVERSARIAL, LongMemEvalItem, category_name, chunks, parse_file};
 use crate::results::wrong;
+use crate::stats::Random;
 
 /// Of the questions without anything to find: scored, and never in the total.
 pub const ADVERSARIAL: &str = "adversarial";
@@ -25,13 +26,21 @@ impl Dataset {
         }
     }
 
-    /// The first `limit` haystacks, in the order of the file.
-    pub fn read(self, path: &Path, limit: Option<usize>) -> io::Result<Vec<Case>> {
+    /// The first `limit` haystacks in the order of the file, or drawn with a seed.
+    pub fn read(
+        self,
+        path: &Path,
+        limit: Option<usize>,
+        seed: Option<u64>,
+    ) -> io::Result<Vec<Case>> {
         let text = std::fs::read_to_string(path)?;
         let mut cases = match self {
             Self::LongmemevalS => longmemeval(&text)?,
             Self::Locomo => locomo(&text)?,
         };
+        if let Some(seed) = seed {
+            Random::new(seed, self.name()).shuffle(&mut cases);
+        }
         cases.truncate(limit.unwrap_or(usize::MAX));
         Ok(cases)
     }

@@ -11,6 +11,7 @@ use clap::{Parser, ValueEnum};
 
 use crate::arms::Arm;
 use crate::claude;
+use crate::compare::{self, Source};
 use crate::guards;
 use crate::lab::Lab;
 use crate::opencode;
@@ -134,6 +135,13 @@ struct Arguments {
     /// `engram=<home>`, `engram-core=<home>` or `claude-mem=<home>`
     #[arg(long = "arm", value_name = "ARM", value_parser = Arm::parse)]
     arms: Vec<Arm>,
+    /// Runs nothing: the table of a results file of `--token-tax` or `--traps`.
+    #[arg(long, value_name = "FILE")]
+    table: Option<PathBuf>,
+    /// Runs nothing: the table of several results files, each one of one memory,
+    /// as `name=file`. Every one is compared with the first.
+    #[arg(long, value_name = "NAME=FILE", value_parser = Source::parse)]
+    compare: Vec<Source>,
     /// Say what would run and stop
     #[arg(long)]
     dry_run: bool,
@@ -489,6 +497,23 @@ fn arms_or(arguments: &Arguments, names: &[&str]) -> Vec<Arm> {
     }
 }
 
+/// The kind of results file is in its records.
+fn table(file: &Path, seed: u64) -> io::Result<String> {
+    let first: Vec<serde_json::Value> = results::read(Some(file))?;
+    match first.first() {
+        Some(record) if record.get("trap").is_some() => {
+            Ok(traps::markdown(&results::read(Some(file))?, seed))
+        }
+        Some(record) if record.get("turns").is_some() => {
+            Ok(token_tax::markdown(&results::read(Some(file))?))
+        }
+        _ => Err(results::wrong(&format!(
+            "{} holds no runs of --token-tax or --traps",
+            file.display()
+        ))),
+    }
+}
+
 fn compare_costs(arguments: &Arguments) -> io::Result<()> {
     let longest = token_tax::LONGEST;
     if arguments
@@ -597,6 +622,13 @@ fn agent_of(arguments: &Arguments, jobs: usize) -> io::Result<Agent> {
 pub fn run_from_arguments() -> io::Result<()> {
     let arguments = Arguments::parse();
     let usage = |problem: String| io::Error::new(io::ErrorKind::InvalidInput, problem);
+    if let Some(file) = &arguments.table {
+        print!("{}", table(file, arguments.seed)?);
+        return Ok(());
+    }
+    if !arguments.compare.is_empty() {
+        return compare::print(&arguments.compare, arguments.seed);
+    }
     if !arguments.guards.is_empty() {
         return compare_guards(&arguments);
     }

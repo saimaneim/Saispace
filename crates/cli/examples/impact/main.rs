@@ -13,6 +13,8 @@ mod arms;
 #[cfg(unix)]
 mod claude;
 #[cfg(unix)]
+mod compare;
+#[cfg(unix)]
 mod evaluation;
 #[cfg(unix)]
 mod guards;

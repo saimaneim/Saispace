@@ -30,6 +30,10 @@ struct Arguments {
     /// Only the first haystacks: questions of `LongMemEval`, conversations of `LoCoMo`.
     #[arg(long)]
     limit: Option<usize>,
+    /// With `--limit`, draws them with this seed instead of taking the first
+    /// ones: `LongMemEval` comes sorted by kind of question.
+    #[arg(long)]
+    seed: Option<u64>,
     /// One JSON line per question. What it already holds is not asked again.
     #[arg(long)]
     out: PathBuf,
@@ -81,12 +85,18 @@ fn ask_what_is_left(arguments: &Arguments) -> io::Result<()> {
         .map(|arm| Tool::parse(arm, &programs).map_err(|problem| wrong(&problem)))
         .collect::<io::Result<_>>()?;
     let input = arguments.input.as_deref().unwrap_or(Path::new(""));
-    let cases = arguments.dataset.read(input, arguments.limit)?;
+    let cases = arguments
+        .dataset
+        .read(input, arguments.limit, arguments.seed)?;
     let done: BTreeSet<(String, String, String)> = results::read::<Record>(Some(&arguments.out))?
         .into_iter()
         .map(|record| (record.dataset, record.case, record.arm))
         .collect();
-    let stamp = Provenance::read(&programs, tools.iter().filter_map(Tool::named_version), 0);
+    let stamp = Provenance::read(
+        &programs,
+        tools.iter().filter_map(Tool::named_version),
+        arguments.seed.unwrap_or(0),
+    );
     let mut out = results::append(Some(&arguments.out))?;
     let pending: Vec<(&Case, &Tool)> = cases
         .iter()

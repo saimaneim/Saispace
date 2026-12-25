@@ -28,11 +28,15 @@ mod report;
 #[cfg(target_os = "linux")]
 #[path = "../impact/results.rs"]
 mod results;
-/// The evaluation with an agent uses more of it.
+/// The evaluation with an agent uses more of these.
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
 #[path = "../impact/rival.rs"]
 mod rival;
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+#[path = "../impact/stats.rs"]
+mod stats;
 #[cfg(target_os = "linux")]
 mod tools;
 
