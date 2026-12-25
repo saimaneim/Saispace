@@ -256,6 +256,8 @@ What to know before reading its figures:
   the server and all under it in claude-mem.
 - **LongMemEval is slow for claude-mem:** about a minute of processor per question, to index
   the haystack. `QUESTIONS=100` draws a sample with `SEED`; more haystacks at once do not help.
+- **`--split`** searches on half of the processors while the sessions use the other half.
+  All the tools search under the same limit, and `meta.json` says it.
 - `--limit` alone takes the first questions, and the file is sorted by kind of question.
 
 ## Measured: LongMemEval-S
