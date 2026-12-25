@@ -46,7 +46,7 @@ Save the lesson when it happens, not at the end:
 - Before handing a step to the user (a password, a command for their terminal), check whether a saved lesson already solves it.
 - `memory_context` lists pairs under `consolidate` (the CLI index calls it "Para consolidar"): settle them as above before finishing.
 
-Hooks remind you. `sai setup claude` installs `sai memory context` on SessionStart and `sai memory nudge` on UserPromptSubmit (a reminder when the prompt looks like a correction) and Stop (blocks once per session if there was a correction or 3+ failed tools and nothing was saved). PostToolUse and PostToolUseFailure run the same command to recall lessons whose triggers match the call (once per session each), and to say which rule of `.agents/checks` a change just broke; Stop also names errors that repeated in the session so you save their fix with a trigger. The OpenCode plugin (`sai setup opencode`) adds the reminder on each user message and the recall after each tool call.
+Hooks remind you. `sai setup claude` installs `sai memory context` on SessionStart and `sai memory nudge` on UserPromptSubmit (a reminder when the prompt looks like a correction) and Stop (blocks once per session if there was a correction or an error that came back and nothing was saved). PostToolUse and PostToolUseFailure run the same command to recall lessons whose triggers match the call (once per session each), and to say which rule of `.agents/checks` a change just broke; Stop also names errors that repeated in the session so you save their fix with a trigger. The OpenCode plugin (`sai setup opencode`) adds the reminder on each user message and the recall after each tool call.
 
 ## Verifiable code rules (`sai`)
 

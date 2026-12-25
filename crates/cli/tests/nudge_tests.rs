@@ -1,5 +1,5 @@
 use saispace_core::learning::{
-    CORRECTION_REMINDER, CORRECTION_REMINDER_AGAIN, RULE_REMINDER, STOP_REMINDER,
+    CORRECTION_REMINDER, CORRECTION_REMINDER_AGAIN, DOUBT_REMINDER, RULE_REMINDER, STOP_REMINDER,
 };
 use std::fs;
 use std::io::Write;
@@ -124,7 +124,7 @@ fn nudge_user_prompt_submit_and_opencode_shape() {
         &[],
     );
     assert!(maybe.status.success());
-    assert_eq!(stdout_str(&maybe).trim(), CORRECTION_REMINDER);
+    assert_eq!(stdout_str(&maybe).trim(), DOUBT_REMINDER);
     assert_eq!(events(), logged, "a doubt is not counted as a correction");
 
     let rule = sb.run_sai(
@@ -329,9 +329,9 @@ fn nudge_stop_blocks_once_per_session_and_respects_saves_and_stop_hook_active() 
 
     let failing_tools = [
         r#"{"type":"user","message":{"content":"revisa esto"}}"#,
-        r#"{"type":"user","message":{"content":[{"type":"tool_result","is_error":true}]}}"#,
-        r#"{"type":"user","message":{"content":[{"type":"tool_result","is_error":true}]}}"#,
-        r#"{"type":"user","message":{"content":[{"type":"tool_result","is_error":true}]}}"#,
+        r#"{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"Exit code 1\ncompile failed"}]}}"#,
+        r#"{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"Exit code 2\nno such file: a.rs"}]}}"#,
+        r#"{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"Exit code 101\nlinker not found"}]}}"#,
     ]
     .join("\n");
     let transcript_2 = sb.root.join("session-2.jsonl");
@@ -345,9 +345,12 @@ fn nudge_stop_blocks_once_per_session_and_respects_saves_and_stop_hook_active() 
     .to_string();
     let fail_stop = sb.run_sai(&["memory", "nudge"], Some(&fail_payload), &[]);
     assert!(fail_stop.status.success());
-    let fail_decision: serde_json::Value =
-        serde_json::from_slice(&fail_stop.stdout).expect("fail block json");
-    assert_eq!(fail_decision["decision"], "block");
+    assert_eq!(
+        stdout_str(&fail_stop),
+        "",
+        "ordinary failures are no lesson"
+    );
+    assert!(!sb.root.join("data/nudged/sess-2").exists());
 
     let saved = [
         r#"{"type":"user","message":{"content":"No hagas eso"}}"#,
@@ -627,4 +630,42 @@ fn a_session_reads_the_whole_question_once() {
     let compacted = r#"{"hook_event_name":"SessionStart","session_id":"s1","source":"compact"}"#;
     sb.run_sai(&["memory", "context"], Some(compacted), &[]);
     assert_eq!(ask("s1"), CORRECTION_REMINDER, "it left the context");
+}
+
+#[test]
+fn a_doubt_gets_one_short_line_and_does_not_use_up_the_whole_question() {
+    let sb = NudgeSandbox::new("doubt");
+    let list = sb.run_sai(&["memory", "list"], None, &[]);
+    assert!(list.status.success() && sb.db_path().exists());
+    let ask = |prompt: &str| {
+        let payload = serde_json::json!({
+            "hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": prompt,
+        });
+        let out = sb.run_sai(&["memory", "nudge"], Some(&payload.to_string()), &[]);
+        stdout_str(&out).trim().to_string()
+    };
+    let doubt = "I said the footer, not the header";
+    assert_eq!(ask(doubt), DOUBT_REMINDER);
+    assert_eq!(ask("No hagas eso, usa bun"), CORRECTION_REMINDER);
+    assert_eq!(ask("No hagas eso, usa bun"), CORRECTION_REMINDER_AGAIN);
+    assert_eq!(ask(doubt), DOUBT_REMINDER);
+}
+
+#[test]
+fn an_error_that_came_back_asks_until_its_fix_is_saved() {
+    let sb = NudgeSandbox::new("owed");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/fixtures/transcripts");
+    for (name, asks) in [
+        ("05_three_failed_tools_unsaved", false),
+        ("13_repeated_error_unsaved", true),
+        ("14_repeated_error_then_save", false),
+    ] {
+        let payload = serde_json::json!({
+            "hook_event_name": "Stop",
+            "session_id": name,
+            "transcript_path": fixtures.join(name).with_extension("jsonl"),
+        });
+        let out = sb.run_sai(&["memory", "nudge"], Some(&payload.to_string()), &[]);
+        assert_eq!(!stdout_str(&out).is_empty(), asks, "{name}");
+    }
 }

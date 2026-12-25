@@ -2,7 +2,9 @@ use crate::{CliError, CliResult};
 use chrono::Utc;
 use clap::Args;
 use saispace_core::Db;
-use saispace_core::learning::{PromptReading, analyze_transcript, is_correction, read_prompt};
+use saispace_core::learning::{
+    PromptReading, analyze_transcript, is_correction, owes_a_lesson, read_prompt, repeated_errors,
+};
 use saispace_core::memory_render::render_context;
 use saispace_core::models::{
     CreateProjectInput, MemoryKind, MemoryScope, SaveMemoryInput, SearchKind,
@@ -694,9 +696,7 @@ fn score_corrections(items: &[CorrectionFixture]) -> (f64, f64, f64) {
 fn score_stop_hook(transcripts: &[(String, String, bool)]) -> f64 {
     let mut correct = 0;
     for (_, jsonl, expected_block) in transcripts {
-        let signals = analyze_transcript(jsonl);
-        let predicted_block = !signals.saved_after_last_correction
-            && (signals.corrections > 0 || signals.failed_tools >= 3);
+        let predicted_block = owes_a_lesson(&analyze_transcript(jsonl), &repeated_errors(jsonl));
         if predicted_block == *expected_block {
             correct += 1;
         }

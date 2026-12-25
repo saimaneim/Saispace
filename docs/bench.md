@@ -38,8 +38,11 @@ decision has two steps:
    wordings, and a linear model over words and pieces of words lets through
    whatever resembles a correction. It is built into the binary (32 KiB): no
    network, no API key.
-2. The hook adds a short conditional reminder (about 75 tokens) to those
-   prompts, and the agent, who has read the conversation, decides.
+2. The hook adds a conditional reminder to those prompts, and the agent, who has
+   read the conversation, decides. A prompt that a phrase rule matches gets the
+   whole question once per session (about 75 tokens) and one line afterwards. One
+   that only resembles a correction gets a line of about 23 tokens, because most
+   of those are not one.
 
 A rule for later work can come without a complaint ("run the linter before every
 push"). A sentence that both gives an order and says that it lasts gets its own
@@ -52,7 +55,14 @@ that reach the agent. The second one is high on purpose (0.505): asking about a
 prompt that was no correction costs a short reminder, and missing one loses the
 lesson. It is only reported, and the filter is not tuned on this set.
 
+At the end of a session, the Stop hook asks for a lesson when a correction or an
+error that came back was left unsaved. Commands that failed in different ways do
+not count.
+
 ### Measured on real sessions
+
+These runs gave the whole question to every prompt they asked about, before the
+short line for the doubtful ones. The path has not been scored again with it.
 
 The last set is 216 prompts of 61 real coding sessions of one user, mostly in
 Spanish, that share no prompt with the training data. Everything was frozen
@@ -109,7 +119,13 @@ conversations about software.
 
 ```sh
 cargo run --release -p saispace-core --example train_corrections -- real.jsonl wildfeedback.jsonl
+cargo run --release -p saispace-core --example train_corrections -- real.jsonl wildfeedback.jsonl \
+    --min-recall 0.8 --max-other-asked 0.2
 ```
+
+It prints recall, precision and the share of other prompts asked about for a row
+of thresholds. With `--max-other-asked` it only writes the model when the
+cross-validation reaches both targets.
 
 The weights come from 1,371 labelled prompts of that same user's other sessions,
 which are private and not in the repository, and from 4,000 prompts of

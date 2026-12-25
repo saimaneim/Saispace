@@ -9,10 +9,15 @@ pub const CORRECTION_REMINDER: &str = r#"Is the user unhappy with what you did, 
 /// prompts get it, and each one stays in the context.
 pub const CORRECTION_REMINDER_AGAIN: &str = "Again: is the user unhappy with your work? Once resolved, save the rule or the cause. If not, ignore this.";
 
+/// For a prompt that only resembles a correction: most of them are not one, and
+/// the line stays in the context whatever the answer.
+pub const DOUBT_REMINDER: &str =
+    "If this corrects you, save the rule or your mistake's cause once resolved. Else ignore this.";
+
 /// For a rule set without a complaint, which the reminder above rules out.
 pub const RULE_REMINDER: &str = "Does the user set a rule for later work too, not only for this task? Then save it as a `preference` (or update it through its `topic_key`). Otherwise ignore this.";
 
-pub const STOP_REMINDER: &str = "There were corrections or tool errors with no lesson saved in saispace. Save a lasting rule as a `preference` (or update it through its `topic_key`) and a non-obvious cause as a `bugfix`; if nothing lasting came out of it, finish without saving.";
+pub const STOP_REMINDER: &str = "There were corrections or repeated errors with no lesson saved in saispace. Save a lasting rule as a `preference` (or update it through its `topic_key`) and a non-obvious cause as a `bugfix`; if nothing lasting came out of it, finish without saving.";
 
 /// Every rule reads the same start of a prompt: past it, a long message quotes
 /// logs, code and other people.
@@ -1401,11 +1406,19 @@ pub fn repeated_errors(jsonl: &str) -> RepeatedErrors {
     }
 }
 
+/// Whether the session ends owing a lesson. Commands that fail in different
+/// ways are ordinary work: only a correction or an error that came back counts.
+#[must_use]
+pub fn owes_a_lesson(signals: &TranscriptSignals, errors: &RepeatedErrors) -> bool {
+    (signals.corrections > 0 && !signals.saved_after_last_correction) || !errors.unsaved.is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        CORRECTION_REMINDER, PromptReading, RULE_REMINDER, STOP_REMINDER, TranscriptSignals,
-        analyze_transcript, is_correction, read_prompt,
+        CORRECTION_REMINDER, CORRECTION_REMINDER_AGAIN, DOUBT_REMINDER, PromptReading,
+        RULE_REMINDER, STOP_REMINDER, TranscriptSignals, analyze_transcript, is_correction,
+        read_prompt,
     };
 
     #[test]
@@ -1452,6 +1465,9 @@ mod tests {
         assert!(CORRECTION_REMINDER.chars().count() <= 300);
         assert!(STOP_REMINDER.chars().count() <= 300);
         assert!(RULE_REMINDER.chars().count() <= 200);
+        assert!(DOUBT_REMINDER.chars().count() <= 100);
+        assert!(DOUBT_REMINDER.len() < CORRECTION_REMINDER_AGAIN.len());
+        assert!(!DOUBT_REMINDER.contains('\n'));
         assert!(STOP_REMINDER.contains("if nothing lasting came out of it, finish without saving"));
     }
 
