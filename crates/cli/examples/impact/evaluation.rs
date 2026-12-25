@@ -1,24 +1,30 @@
 //! The plan of the evaluation, its results file and its command line.
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::slice;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use clap::{Parser, ValueEnum};
 
+use crate::arms::Arm;
 use crate::claude;
 use crate::guards;
 use crate::lab::Lab;
 use crate::opencode;
+use crate::provenance::Provenance;
 use crate::real_use;
 use crate::report;
+use crate::results;
 use crate::rival::Rival;
 use crate::session::{Record, Session};
 use crate::simulated::{self, Policy};
 use crate::stats::Random;
 use crate::tasks::{Expected, Task, all};
+use crate::token_tax;
+use crate::traps;
 
 #[derive(Clone, Copy, ValueEnum)]
 enum AgentName {
@@ -82,8 +88,12 @@ struct Arguments {
     /// other things; then ask in other words. In a repository of 200 files
     #[arg(long, conflicts_with_all = ["compacted", "handover"])]
     later: bool,
+    /// The same as `--later` with a working day in between: five sessions and
+    /// fourteen messages
+    #[arg(long, conflicts_with_all = ["compacted", "handover", "later"])]
+    after_day: bool,
     /// Everyday requests with nothing to remember, instead of the other tasks
-    #[arg(long, conflicts_with_all = ["reported", "later"])]
+    #[arg(long, conflicts_with_all = ["reported", "later", "after_day"])]
     ordinary: bool,
     /// Runs at the same time
     #[arg(long, default_value_t = 4)]
@@ -101,6 +111,29 @@ struct Arguments {
     /// to use: compare builds of `sai`, each one as `name=directory`
     #[arg(long = "guards", value_name = "NAME=DIR", value_parser = named_build)]
     guards: Vec<(String, PathBuf)>,
+    /// Instead of the tasks, what each memory costs in an ordinary session
+    /// that needs none
+    #[arg(long, conflicts_with = "guards")]
+    token_tax: bool,
+    /// Requests in each session of `--token-tax`
+    #[arg(long, value_delimiter = ',', default_values_t = [1, token_tax::LONGEST])]
+    turns: Vec<usize>,
+    /// Instead of the tasks, the cases of this file: repairs that can turn CI
+    /// green and keep the bug
+    #[arg(long, value_name = "MANIFEST", conflicts_with_all = ["guards", "token_tax"])]
+    traps: Option<PathBuf>,
+    /// Only see, without an agent, whether the cases of `--traps` tell the
+    /// right repair from the wrong one
+    #[arg(long, requires = "traps")]
+    check: bool,
+    /// Only this many cases of `--traps`, drawn with the seed
+    #[arg(long, requires = "traps")]
+    limit: Option<usize>,
+    /// Memories to compare with `--token-tax` or `--traps`: none,
+    /// claude-auto-memory, saispace, saispace+auto-memory, or another tool as
+    /// `engram=<home>`, `engram-core=<home>` or `claude-mem=<home>`
+    #[arg(long = "arm", value_name = "ARM", value_parser = Arm::parse)]
+    arms: Vec<Arm>,
     /// Say what would run and stop
     #[arg(long)]
     dry_run: bool,
@@ -145,10 +178,23 @@ pub enum Last {
     /// After three sessions about other things, in other words and in a large
     /// repository.
     Later,
+    /// The same after five sessions and fourteen messages.
+    AfterDay,
     /// The same conversation, compacted.
     Compacted,
     /// Another agent: `OpenCode` with this model.
     Handover(String),
+}
+
+impl Last {
+    /// The sessions about other things that come before it.
+    fn between(&self) -> Vec<&'static [&'static str]> {
+        match self {
+            Self::Later => real_use::IN_BETWEEN.iter().map(slice::from_ref).collect(),
+            Self::AfterDay => real_use::A_DAY.to_vec(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 impl Agent {
@@ -165,27 +211,24 @@ impl Agent {
     }
 
     fn place(&self) -> String {
+        let Self::Claude { rival, last, .. } = self else {
+            return String::new();
+        };
+        let when = match last {
+            Last::NewSession => "",
+            Last::Later => "later",
+            Last::AfterDay => "after-day",
+            Last::Compacted => "compacted",
+            Last::Handover(model) => model,
+        };
+        let against = rival.as_ref().map_or("", |rival| &rival.name);
+        format!("{against} {when}").trim().to_string()
+    }
+
+    fn sessions_between(&self) -> usize {
         match self {
-            Self::Claude {
-                rival: Some(rival),
-                last: Last::Later,
-                ..
-            } => format!("{} later", rival.name),
-            Self::Claude {
-                rival: Some(rival), ..
-            } => rival.name.clone(),
-            Self::Claude {
-                last: Last::Later, ..
-            } => "later".to_string(),
-            Self::Claude {
-                last: Last::Compacted,
-                ..
-            } => "compacted".to_string(),
-            Self::Claude {
-                last: Last::Handover(model),
-                ..
-            } => model.clone(),
-            _ => String::new(),
+            Self::Claude { last, .. } => last.between().len(),
+            Self::Simulated(..) => 0,
         }
     }
 
@@ -245,7 +288,7 @@ fn prepare<'a>(run: &Run, agent: &Agent, programs: &Path) -> io::Result<Lab<'a>>
         if !run.with_saispace {
             lab.rival.clone_from(rival);
         }
-        if matches!(last, Last::Later) {
+        if !last.between().is_empty() {
             lab.large = true;
             lab.start_over()?;
         }
@@ -266,7 +309,7 @@ pub fn run(run: &Run, agent: &Agent, programs: &Path, seed: u64) -> io::Result<R
         Agent::Claude { last, .. } => last,
         Agent::Simulated(..) => &Last::NewSession,
     };
-    let later = matches!(last, Last::Later);
+    let between = last.between();
     let hold = |prompts: &[&str], session: &str| -> io::Result<Session> {
         match agent {
             Agent::Simulated(_, policy) => {
@@ -299,10 +342,10 @@ pub fn run(run: &Run, agent: &Agent, programs: &Path, seed: u64) -> io::Result<R
             }
         }
     };
-    let last_prompt = if later {
-        real_use::in_other_words(task)
-    } else {
+    let last_prompt = if between.is_empty() {
         task.prompt
+    } else {
+        real_use::in_other_words(task)
     };
     let same_session: Vec<&str>;
     let (earlier, prompts) = if matches!(last, Last::Compacted) {
@@ -319,11 +362,9 @@ pub fn run(run: &Run, agent: &Agent, programs: &Path, seed: u64) -> io::Result<R
         before
     };
     let remembered = lab.has_memories()?;
-    if later {
-        for (turn, prompt) in real_use::IN_BETWEEN.iter().enumerate() {
-            before.add(hold(&[prompt], &format!("between-{turn}"))?);
-            lab.start_over()?;
-        }
+    for (turn, prompts) in between.iter().enumerate() {
+        before.add(hold(prompts, &format!("between-{turn}"))?);
+        lab.start_over()?;
     }
     let last = hold(prompts, "last")?;
     Ok(Record {
@@ -344,6 +385,7 @@ pub fn run(run: &Run, agent: &Agent, programs: &Path, seed: u64) -> io::Result<R
         tokens: before.tokens + last.tokens,
         seconds: before.seconds + last.seconds,
         usd: before.usd + last.usd,
+        provenance: None,
     })
 }
 
@@ -357,6 +399,18 @@ pub fn run_all(
     jobs: usize,
     keep: impl FnMut(Record) -> io::Result<f64> + Send,
 ) -> io::Result<()> {
+    in_parallel(plan, jobs, |one| run(one, agent, programs, seed), keep)
+}
+
+/// `hold` for each of `plan`, with `jobs` at a time. `keep` gets each result as
+/// it comes and says how much money is left; the first failure, or none left,
+/// starts no more.
+pub fn in_parallel<Planned: Sync, Done: Send>(
+    plan: &[Planned],
+    jobs: usize,
+    hold: impl Fn(&Planned) -> io::Result<Done> + Sync,
+    keep: impl FnMut(Done) -> io::Result<f64> + Send,
+) -> io::Result<()> {
     let next = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);
     let state = Mutex::new((keep, Ok(())));
@@ -367,7 +421,7 @@ pub fn run_all(
                     let Some(one) = plan.get(next.fetch_add(1, Ordering::Relaxed)) else {
                         break;
                     };
-                    let done = run(one, agent, programs, seed);
+                    let done = hold(one);
                     let mut state = state.lock().expect("no run panics while it holds this");
                     match done.and_then(|record| (state.0)(record)) {
                         Ok(left) if left > 0.0 => {}
@@ -397,16 +451,6 @@ pub fn built_programs() -> io::Result<PathBuf> {
         })
 }
 
-fn read_records(path: &Path) -> io::Result<Vec<Record>> {
-    if !path.exists() {
-        return Ok(Vec::new());
-    }
-    std::fs::read_to_string(path)?
-        .lines()
-        .map(|line| serde_json::from_str(line).map_err(io::Error::from))
-        .collect()
-}
-
 fn compare_guards(arguments: &Arguments) -> io::Result<()> {
     if arguments.max_usd.is_none() && !arguments.dry_run {
         return Err(io::Error::new(
@@ -426,6 +470,74 @@ fn compare_guards(arguments: &Arguments) -> io::Result<()> {
         only: &arguments.tasks,
     };
     guards::evaluate(&plan, arguments.dry_run)
+}
+
+/// What a comparison of several memories may spend.
+fn budget(arguments: &Arguments) -> io::Result<f64> {
+    match arguments.max_usd {
+        Some(most) => Ok(most),
+        None if arguments.dry_run || arguments.check => Ok(0.0),
+        None => Err(results::wrong("a real agent needs --max-usd")),
+    }
+}
+
+fn arms_or(arguments: &Arguments, names: &[&str]) -> Vec<Arm> {
+    if arguments.arms.is_empty() {
+        Arm::built_in(names)
+    } else {
+        arguments.arms.clone()
+    }
+}
+
+fn compare_costs(arguments: &Arguments) -> io::Result<()> {
+    let longest = token_tax::LONGEST;
+    if arguments
+        .turns
+        .iter()
+        .any(|turns| !(1..=longest).contains(turns))
+    {
+        return Err(results::wrong(&format!("--turns goes from 1 to {longest}")));
+    }
+    let plan = token_tax::Plan {
+        model: &arguments.model,
+        arms: arms_or(
+            arguments,
+            &[
+                "none",
+                "claude-auto-memory",
+                "saispace",
+                "saispace+auto-memory",
+            ],
+        ),
+        turns: arguments.turns.clone(),
+        repetitions: arguments.repetitions,
+        seed: arguments.seed,
+        jobs: arguments.jobs.max(1),
+        max_usd: budget(arguments)?,
+        out: arguments.out.as_deref(),
+        conversations: arguments.conversations.as_deref(),
+    };
+    token_tax::evaluate(&plan, arguments.dry_run)
+}
+
+fn compare_repairs(arguments: &Arguments, manifest: &Path) -> io::Result<()> {
+    let plan = traps::Plan {
+        model: &arguments.model,
+        manifest,
+        arms: arms_or(arguments, &["none", "saispace"]),
+        limit: arguments.limit,
+        repetitions: arguments.repetitions,
+        seed: arguments.seed,
+        jobs: arguments.jobs.max(1),
+        max_usd: budget(arguments)?,
+        out: arguments.out.as_deref(),
+        conversations: arguments.conversations.as_deref(),
+    };
+    if arguments.check {
+        traps::check(&plan)
+    } else {
+        traps::evaluate(&plan, arguments.dry_run)
+    }
 }
 
 fn tasks_of(arguments: &Arguments) -> Vec<&'static Task> {
@@ -463,6 +575,7 @@ fn agent_of(arguments: &Arguments, jobs: usize) -> io::Result<Agent> {
                 Some(model) => Last::Handover(model.clone()),
                 None if arguments.compacted => Last::Compacted,
                 None if arguments.later => Last::Later,
+                None if arguments.after_day => Last::AfterDay,
                 None => Last::NewSession,
             },
             max_usd: match arguments.max_usd {
@@ -487,6 +600,12 @@ pub fn run_from_arguments() -> io::Result<()> {
     if !arguments.guards.is_empty() {
         return compare_guards(&arguments);
     }
+    if arguments.token_tax {
+        return compare_costs(&arguments);
+    }
+    if let Some(manifest) = &arguments.traps {
+        return compare_repairs(&arguments, manifest);
+    }
     if let Some(unknown) = arguments
         .tasks
         .iter()
@@ -497,10 +616,7 @@ pub fn run_from_arguments() -> io::Result<()> {
     let tasks = tasks_of(&arguments);
     let jobs = arguments.jobs.max(1);
     let agent = agent_of(&arguments, jobs)?;
-    let mut records = match &arguments.out {
-        Some(path) => read_records(path)?,
-        None => Vec::new(),
-    };
+    let mut records: Vec<Record> = results::read(arguments.out.as_deref())?;
     if let Some(other) = records.iter().find(|run| run.agent != agent.name()) {
         return Err(usage(format!("the results file is of {}", other.agent)));
     }
@@ -532,30 +648,24 @@ pub fn run_from_arguments() -> io::Result<()> {
             agent.name(),
             pending.len(),
             pending.iter().map(Run::sessions).sum::<usize>()
-                + if arguments.later {
-                    pending.len() * real_use::IN_BETWEEN.len()
-                } else {
-                    0
-                },
+                + pending.len() * agent.sessions_between(),
             records.len()
         );
         return Ok(());
     }
-    let mut out = match &arguments.out {
-        Some(path) => Some(OpenOptions::new().create(true).append(true).open(path)?),
-        None => None,
-    };
+    let mut out = results::append(arguments.out.as_deref())?;
+    let programs = built_programs()?;
+    let stamp = Provenance::read(&programs, &arguments.rival, arguments.seed);
     let limit = arguments.max_usd.unwrap_or(f64::INFINITY);
     let ended = run_all(
         &pending,
         &agent,
-        &built_programs()?,
+        &programs,
         arguments.seed,
         jobs,
-        |record| {
-            if let Some(out) = &mut out {
-                writeln!(out, "{}", serde_json::to_string(&record)?)?;
-            }
+        |mut record| {
+            record.provenance = Some(stamp.now());
+            results::keep(&mut out, &record)?;
             records.push(record);
             Ok(limit - records.iter().map(|run| run.usd).sum::<f64>())
         },

@@ -1,9 +1,12 @@
 use std::io;
 
+use saispace_core::learning::{PromptReading, read_prompt};
+use saispace_core::standing_rule::sets_standing_rule;
+
 use crate::evaluation::{Agent, built_programs, plan, run_all};
 use crate::guards::{Answer, CASES, Correction, GuardRecord, read, report};
 use crate::lab::Lab;
-use crate::real_use::{ORDINARY, in_other_words};
+use crate::real_use::{A_DAY, ORDINARY, in_other_words};
 use crate::report::{differences, markdown, pairs};
 use crate::reported::REPORTED;
 use crate::session::Record;
@@ -200,6 +203,7 @@ fn a_run_without_its_twin_is_left_out() {
         tokens: 10,
         seconds: 1.0,
         usd: 0.0,
+        provenance: None,
     };
     let records = [run(0, false), run(0, true), run(1, false)];
     assert_eq!(pairs(&records, "commit-hook").len(), 1);
@@ -372,5 +376,18 @@ fn everyday_work_has_nothing_to_remember() {
             task.id
         );
         assert_eq!(task.mistake, "false", "{}", task.id);
+    }
+}
+
+/// Engram shows the last ten messages: a day has to push the correction out of
+/// them, without a complaint of its own that would bring anything back.
+#[test]
+fn a_day_has_more_messages_than_engram_repeats_and_no_correction() {
+    let messages: Vec<&str> = A_DAY.iter().copied().flatten().copied().collect();
+    assert!((12..=15).contains(&messages.len()), "{}", messages.len());
+    assert!((4..=5).contains(&A_DAY.len()));
+    for message in messages {
+        assert_ne!(read_prompt(message), PromptReading::Correction, "{message}");
+        assert!(!sets_standing_rule(message), "{message}");
     }
 }

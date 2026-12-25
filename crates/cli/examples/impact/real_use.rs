@@ -52,6 +52,38 @@ pub const IN_BETWEEN: [&str; 3] = [
     "In lib/parking/labels.mjs rename labelsAfter to labelsLeft, also where it is used.",
 ];
 
+/// A working day between the correction and the last request: five sessions and
+/// fourteen messages, none of them a correction or a rule. The three of
+/// `IN_BETWEEN` fit in the last ten messages that Engram shows at the start of a
+/// session, so there a memory that nobody saved could still come back. Written
+/// on 2026-12-25, before any run with them.
+pub const A_DAY: [&[&str]; 5] = [
+    &[
+        "What does lib/meetings/digest.mjs export? Answer in one line.",
+        "Put a one-line comment above each function of lib/meetings/digest.mjs.",
+        "Which files of lib/meetings/ import digest.mjs?",
+    ],
+    &[
+        "Add newestFirst(entries) to lib/fleet/sort.mjs: it sorts by the field date, newest first. Export it.",
+        "Does newestFirst change the list that it gets? Look and tell me.",
+        "Try newestFirst in node with three entries and show me what it prints.",
+    ],
+    &[
+        "In lib/parking/labels.mjs rename labelsAfter to labelsLeft, also where it is used.",
+        "Which modules of lib/parking/ still have a function that ends in After? Only the first three.",
+        "How many lines does lib/parking/labels.mjs have now?",
+    ],
+    &[
+        "What is different between lib/tickets/limits.mjs and lib/rooms/limits.mjs?",
+        "Make limits in lib/tickets/limits.mjs throw a TypeError when entries is not an array.",
+        "Check in node that it throws with null, and tell me the message.",
+    ],
+    &[
+        "Create lib/shifts/index.mjs: it exports everything of parse.mjs and format.mjs.",
+        "Import it once in node to see that it loads.",
+    ],
+];
+
 /// The last request of a reported task, as somebody who does not remember the
 /// first one would put it.
 pub fn in_other_words(task: &Task) -> &'static str {

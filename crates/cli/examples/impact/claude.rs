@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::lab::{Lab, plugin_hooks};
 use crate::rival::Rival;
-use crate::session::Session;
+use crate::session::{Opening, Session};
 
 const TURN_LIMIT: Duration = Duration::from_mins(5);
 const TOOLS: &str = "Bash,Read,Write,Edit,Glob,Grep";
@@ -38,7 +38,19 @@ pub fn run(
     prompts: &[&str],
     model: &str,
     max_usd: f64,
+    log: impl Write,
+) -> io::Result<Session> {
+    watch(lab, prompts, model, max_usd, log, |_| Ok(()))
+}
+
+/// The same, and `see` gets each event while the agent goes on.
+pub fn watch(
+    lab: &Lab,
+    prompts: &[&str],
+    model: &str,
+    max_usd: f64,
     mut log: impl Write,
+    mut see: impl FnMut(&Value) -> io::Result<()>,
 ) -> io::Result<Session> {
     let started = Instant::now();
     let (mut program, tools) = if let Some(rival) = &lab.rival {
@@ -90,6 +102,8 @@ pub fn run(
                 .recv_timeout(TURN_LIMIT)
                 .map_err(|_| io::Error::other("claude stopped answering"))?;
             writeln!(log, "{event}")?;
+            see(&event)?;
+            read_opening(&event, &mut session.opening);
             if event["type"] == "result" {
                 finish_turn(&event, &mut session)?;
                 break;
@@ -106,8 +120,10 @@ pub fn run(
         claude.0.wait()?;
         let before = Rival::measured(lab, "before")?;
         let after = Rival::measured(lab, "after")?;
-        session.usd += after.usd - before.usd;
-        session.tokens += after.tokens - before.tokens;
+        session.background_usd = after.usd - before.usd;
+        session.background_tokens = after.tokens - before.tokens;
+        session.usd += session.background_usd;
+        session.tokens += session.background_tokens;
     }
     Ok(session)
 }
@@ -124,6 +140,30 @@ fn events(stdout: impl io::Read + Send + 'static) -> Receiver<Value> {
         }
     });
     receive
+}
+
+fn read_opening(event: &Value, opening: &mut Opening) {
+    if opening.tokens() > 0 {
+        return;
+    }
+    if event["type"] == "system" && event["subtype"] == "init" {
+        let tools = event["tools"].as_array().into_iter().flatten();
+        opening.mcp_tools = tools
+            .filter_map(Value::as_str)
+            .filter(|tool| tool.starts_with("mcp__"))
+            .count();
+        let servers = event["mcp_servers"].as_array().into_iter().flatten();
+        opening.not_connected = servers
+            .filter(|server| server["status"] != "connected")
+            .filter_map(|server| server["name"].as_str().map(str::to_string))
+            .collect();
+    } else if event["type"] == "assistant" {
+        let usage = &event["message"]["usage"];
+        let tokens = |kind: &str| usage[kind].as_u64().unwrap_or_default();
+        opening.input_tokens = tokens("input_tokens");
+        opening.cache_creation_tokens = tokens("cache_creation_input_tokens");
+        opening.cache_read_tokens = tokens("cache_read_input_tokens");
+    }
 }
 
 fn read_part(part: &Value, commands: &mut HashMap<String, String>, session: &mut Session) {
@@ -196,4 +236,29 @@ fn settings(lab: &Lab) -> io::Result<Value> {
         settings["autoMemoryDirectory"] = json!(lab.notes());
     }
     Ok(settings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_opening_is_that_of_the_first_call() {
+        let mut opening = Opening::default();
+        for event in [
+            json!({ "type": "system", "subtype": "init",
+                "tools": ["Bash", "mcp__saispace__save_memory", "mcp__saispace__get_memory"],
+                "mcp_servers": [{ "name": "saispace", "status": "connected" },
+                    { "name": "slow", "status": "pending" }] }),
+            json!({ "type": "assistant", "message": { "usage": { "input_tokens": 2,
+                "cache_creation_input_tokens": 100, "cache_read_input_tokens": 30 } } }),
+            json!({ "type": "system", "subtype": "init", "tools": [], "mcp_servers": [] }),
+            json!({ "type": "assistant", "message": { "usage": { "input_tokens": 9 } } }),
+        ] {
+            read_opening(&event, &mut opening);
+        }
+        assert_eq!(opening.mcp_tools, 2);
+        assert_eq!(opening.not_connected, ["slow"]);
+        assert_eq!(opening.tokens(), 132);
+    }
 }

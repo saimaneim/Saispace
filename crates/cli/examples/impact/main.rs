@@ -9,6 +9,8 @@ fn main() {
 }
 
 #[cfg(unix)]
+mod arms;
+#[cfg(unix)]
 mod claude;
 #[cfg(unix)]
 mod evaluation;
@@ -19,11 +21,15 @@ mod lab;
 #[cfg(unix)]
 mod opencode;
 #[cfg(unix)]
+mod provenance;
+#[cfg(unix)]
 mod real_use;
 #[cfg(unix)]
 mod report;
 #[cfg(unix)]
 mod reported;
+#[cfg(unix)]
+mod results;
 #[cfg(unix)]
 mod rival;
 #[cfg(unix)]
@@ -36,6 +42,10 @@ mod stats;
 mod tasks;
 #[cfg(all(test, unix))]
 mod tests;
+#[cfg(unix)]
+mod token_tax;
+#[cfg(unix)]
+mod traps;
 
 #[cfg(unix)]
 fn main() -> std::io::Result<()> {
