@@ -176,4 +176,43 @@ mod tests {
         let given: BTreeSet<_> = ports.iter().collect();
         assert_eq!(given.len(), ports.len());
     }
+
+    #[test]
+    fn a_paused_claude_mem_observer_is_refused() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let script = dir.path().join("rival.sh");
+        std::fs::write(&script, BOX)?;
+        let check = |logs: &Path| {
+            Command::new("sh")
+                .arg(&script)
+                .args(["check-observer"])
+                .arg(logs)
+                .output()
+        };
+        let logs = dir.path().join("logs");
+        assert!(check(&logs)?.status.success());
+
+        std::fs::create_dir(&logs)?;
+        std::fs::write(logs.join("ok.log"), "[INFO] saved observation\n")?;
+        assert!(check(&logs)?.status.success());
+
+        std::fs::write(
+            logs.join("quota.log"),
+            "[WARN] [SDK] Aborting session for quota guard: quota:seven_day utilization 99.0% >= 93%\n",
+        )?;
+        let quota = check(&logs)?;
+        assert!(!quota.status.success());
+        assert!(
+            String::from_utf8_lossy(&quota.stderr).contains("observer paused"),
+            "{}",
+            String::from_utf8_lossy(&quota.stderr)
+        );
+
+        std::fs::write(
+            logs.join("quota.log"),
+            "[WARN] [SESSION] Skipping generator start while the provider cooldown is active\n",
+        )?;
+        assert!(!check(&logs)?.status.success());
+        Ok(())
+    }
 }

@@ -20,7 +20,26 @@
 # in the box is the login of Claude Code, read only: both tools and the agent
 # itself need it. Linux only (bubblewrap).
 set -eu
-what=$1 name=$2 home=$3
+check_observer() {
+  dir=$1
+  [ -d "$dir" ] || return 0
+  for log in "$dir"/*.log; do
+    [ -f "$log" ] || continue
+    hit=$(grep -m1 -E 'Aborting session for quota guard|Skipping generator start while the provider cooldown is active' "$log" || true)
+    if [ -n "$hit" ]; then
+      echo "rival: claude-mem observer paused: $hit" >&2
+      return 1
+    fi
+  done
+  return 0
+}
+
+what=$1 name=$2
+if [ "$what" = check-observer ]; then
+  check_observer "$name"
+  exit $?
+fi
+home=$3
 shift 3
 profile=
 if [ "$name" = engram-core ]; then
@@ -176,6 +195,10 @@ claude)
       [ "$calm" -lt 4 ] || break
       sleep 1
     done
+    if ! paused=$(check_observer "$HOME/.claude-mem/logs" 2>&1); then
+      printf '%s\n' "$paused" | tee "$lab/observer-paused" >&2
+      [ "$status" -ne 0 ] || status=1
+    fi
   fi
   measure >"$lab/after"
   finish

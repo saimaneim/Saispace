@@ -105,8 +105,16 @@ In the other two saispace takes the place of the other tool.
   120; the agent sent it again.
 - **Sonnet 5.6 hardly repeats what you corrected:** asked again at once, 1 of 40 runs
   with its own memory, and none with saispace, claude-mem or Engram.
-- **Engram holds up well:** 2 of 30 is no real difference. It keeps the last ten
-  messages of the user, and three sessions do not push the correction out.
+- **Engram holds up well at three sessions:** 2 of 30 above, and in a second suite
+  (2026-12-25, 60 runs each) `engram-core` repeated 0 % (`$0.0144`) vs 5 % for
+  saispace (`$0.0156`). After a working day (14 messages in between), Engram
+  repeated 60 % (default) and 62 % (core) vs 3 % for saispace — with two caveats:
+  14 messages pushes unsaved corrections past Engram's 10-message window, and
+  the compressed run never reaches its 15-minute save reminder.
+  [Full 2026-12-25 suite, token tax and green-CI traps](docs/impact.md#full-rival-suite-2026-12-25).
+- **The verify gate did not help on green-CI traps:** on 48 cases from
+  arXiv:2612.02421 (144 runs), it stopped every session (119 already right),
+  leaving 25 escaped bugs vs 26 without memory for 30 % more money.
 - **After compacting a short session it changes nothing:** 0 of 30 with and without,
   because the summary keeps the correction. A long one was not tried.
 - **What Claude Code learns, the next agent knows.** When the work went on in

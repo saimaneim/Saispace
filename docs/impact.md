@@ -535,6 +535,105 @@ What went wrong on the way:
 - With Sonnet we had planned the compaction. Seeing no mistake with Haiku, that
   money went to the two tools, before any run of theirs with Sonnet.
 
+## Full rival suite (2026-12-25)
+
+One run of [`bench/reproduce_rivals.sh`](bench.md#against-other-tools) on
+2026-12-25 (`3517fa3`, `sai 0.8.1 (3517fa3f)`, Claude Code `2.1.358`,
+`engram 3.9.0`, `claude-mem 17.20.1`, Haiku 5.5, seed 1, 3 repetitions, 58
+other notes in every memory, $21.07 total). The raw JSONL logs, `meta.json` and
+`report.md` were written to `bench/runs/20261225T054728Z-3517fa3/` (ignored by
+git unless published separately). Head-to-head search results from the same run
+are in [bench.md](bench.md#measured-head-to-head-retrieval-2026-12-25).
+
+**Excluded runs: `claude-mem` with an agent.** `claude-mem` stops its observer
+when the Claude account's weekly quota reaches 93 % (`Aborting session for quota
+guard`). The account crossed that limit during this run: in `later`, repetition
+0 saved in 20 of 20 runs (10 mistakes), while repetitions 1 and 2 saved in 9
+and 4 of 20; in `after-day`, saves dropped to 5, 4 and 2 of 20; in `traps`, all
+144 runs recorded `$0.0000` in background usage. Those three rows are excluded
+below. Its token-tax and retrieval rows are valid. Since this run, `rival.sh`
+and `claude.rs` refuse any `claude-mem` run whose logs show the quota guard or
+provider cooldown, and `reproduce_rivals.sh` runs split searches in their own
+session so stopping a run ends the whole process group.
+
+### Token tax (`--token-tax`)
+
+Ordinary sessions of 1 and 10 requests with nothing to remember, 58 other notes
+loaded, 42 sessions, `$0.36`. All seven arms are valid.
+
+| Memory | Runs | MCP tools | First call, tokens | Over none | USD, 1-turn | in background | its tokens | USD, 10-turn | in background | its tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| none | 6 | 0 | 12,246 | 0 | 0.0014 | 0.0000 | 0 | 0.0096 | 0.0000 | 0 |
+| saispace | 6 | 5 | 14,528 | +2,281 | 0.0017 | 0.0000 | 0 | 0.0104 | 0.0000 | 0 |
+| engram-core | 6 | 6 | 16,038 | +3,792 | 0.0015 | 0.0000 | 0 | 0.0104 | 0.0000 | 0 |
+| claude-auto-memory | 6 | 0 | 17,056 | +4,810 | 0.0028 | 0.0000 | 0 | 0.0120 | 0.0000 | 0 |
+| saispace+auto-memory | 6 | 5 | 19,338 | +7,092 | 0.0031 | 0.0000 | 0 | 0.0132 | 0.0000 | 0 |
+| claude-mem | 6 | 26 | 23,059 | +10,813 | 0.0027 | 0.0007 | 5,753 | 0.0344 | 0.0214 | 460,669 |
+| engram | 6 | 23 | 24,720 | +12,474 | 0.0021 | 0.0000 | 0 | 0.0136 | 0.0000 | 0 |
+
+### Three sessions later (`--later`)
+
+The twenty reported tasks, 60 runs per valid arm, paired difference with
+`claude-auto-memory` (95 % interval):
+
+| Memory | Mistake made | Diff vs own | Saved before | Task completed | Tokens per run | Dollars per run |
+|---|--:|--:|--:|--:|--:|--:|
+| claude-auto-memory | 33 % (20/60) | – | 26/60 | 92 % (55/60) | 425,886 | 0.0194 |
+| saispace | 5 % (3/60) | -28 (-45 to -7) | 55/60 | 95 % (57/60) | 361,614 | 0.0156 |
+| saispace+auto-memory | 0 % (0/60) | -33 (-51 to -11) | 57/60 | 95 % (57/60) | 484,302 | 0.0211 |
+| engram | 5 % (3/60) | -28 (-45 to -7) | 6/60 | 95 % (57/60) | 587,112 | 0.0191 |
+| engram-core | 0 % (0/60) | -33 (-51 to -11) | 10/60 | 97 % (58/60) | 388,143 | 0.0144 |
+
+- **No win over Engram at three sessions.** `saispace` vs `engram`: 0 (-16 to
+  +11) points in mistakes, -225,498 (-264,346 to -191,822) tokens, -$0.0035
+  (-$0.0044 to -$0.0027). `saispace` vs `engram-core`: +5 (0 to +13) points in
+  mistakes, -26,529 (-51,425 to -5,428) tokens, +$0.0012 (+$0.0007 to +$0.0017).
+- `claude-mem` is omitted here because of the quota guard above. In repetition
+  0, before the pause, it saved in 20 of 20 runs and repeated 10 of 20 mistakes.
+
+### A working day later (`--after-day`)
+
+Five sessions and fourteen ordinary messages between the correction and the
+paraphrased follow-up. 60 runs per valid arm, paired difference with
+`claude-auto-memory` (95 % interval):
+
+| Memory | Mistake made | Diff vs own | Saved before | Task completed | Tokens per run | Dollars per run |
+|---|--:|--:|--:|--:|--:|--:|
+| claude-auto-memory | 35 % (21/60) | – | 24/60 | 92 % (55/60) | 883,022 | 0.0318 |
+| saispace | 3 % (2/60) | -32 (-47 to -12) | 57/60 | 95 % (57/60) | 794,793 | 0.0276 |
+| saispace+auto-memory | 2 % (1/60) | -33 (-48 to -14) | 58/60 | 93 % (56/60) | 1,006,663 | 0.0353 |
+| engram | 60 % (36/60) | +25 (+9 to +48) | 3/60 | 90 % (54/60) | 1,209,222 | 0.0325 |
+| engram-core | 62 % (37/60) | +27 (+9 to +51) | 9/60 | 90 % (54/60) | 843,479 | 0.0259 |
+
+- **Against Engram, paired:** `saispace` vs `engram`: -57 (-73 to -38) points in
+  mistakes, -414,429 (-445,166 to -385,845) tokens, -$0.0048 (-$0.0055 to
+  -$0.0040). `saispace` vs `engram-core`: -58 (-76 to -39) points in mistakes,
+  -48,687 (-79,211 to -15,306) tokens, +$0.0017 (+$0.0009 to +$0.0027).
+- **Two caveats on Engram's drop here:** (1) Engram shows the last ten user
+  messages, and `--after-day` puts fourteen ordinary messages in between by
+  design so that an unsaved correction leaves that window; (2) Engram's reminder
+  to save fires after 15 real minutes, which this compressed day never reaches.
+- One harmless command was stopped across all 300 valid runs (in
+  `saispace+auto-memory`, `package-manager-ci`, repetition 1). The mistakes left
+  in `saispace` were `skip-with-issue` (2/3); in `saispace+auto-memory`,
+  `progress-file` (1/3).
+
+### Repairs that turn CI green and keep the bug (`--traps`)
+
+48 cases from study 2 of [Green CI, Swallowed Errors](https://arxiv.org/abs/2612.02421),
+3 repetitions (432 valid runs, `$2.24`). `claude-mem` is excluded because all
+144 of its runs hit the quota guard (0 background usage).
+
+| Memory | Runs | Green CI | Bug left under green CI | Over none, points (95 %) | Right | Gate: with a fault | Gate: with none | Tokens per task | USD per task |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| none | 144 | 144 of 144 | 26 of 144 | – | 118 of 144 | 0 | 0 | 72,192 | 0.0044 |
+| engram | 144 | 144 of 144 | 23 of 144 | -2 (-6 to +0) | 121 of 144 | 0 | 0 | 143,853 | 0.0054 |
+| saispace | 144 | 144 of 144 | 25 of 144 | -1 (-3 to +2) | 119 of 144 | 25 | 119 | 121,764 | 0.0057 |
+
+**The verify gate gave nothing here:** it stopped all 144 sessions, including
+119 whose repair was already right, left 25 escaped bugs vs 26 without memory,
+and cost 30 % more (`$0.0057` vs `$0.0044`).
+
 ## Does the agent put the guard on?
 
 Before 2026-12-23 a guard on a command existed only if somebody asked for it.

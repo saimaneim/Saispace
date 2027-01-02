@@ -11,7 +11,9 @@
 #   --only <parts>     some of retrieval, tax, later, after-day, traps, with commas
 #   --model <model>    of Claude Code. claude-haiku-5-5 unless you say another
 #   --repetitions <n>  5 in the full run
-#   --jobs <n>         sessions at once, 4 unless you say another
+#   --jobs <n>         sessions at once, 6 unless you say another: one per memory
+#   --split            searches on half of the processors while the sessions use
+#                      the other half, instead of one after the other
 #
 # Results go to bench/runs/<hour>-<commit>/: the JSONL, meta.json and report.md.
 # --max-usd is for this whole folder. The retrieval part spends no tokens of
@@ -25,7 +27,7 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 mode='' into='' only=retrieval,tax,later,after-day,traps
-model=claude-haiku-5-5 repetitions='' jobs=4 most='' dry=
+model=claude-haiku-5-5 repetitions='' jobs=6 most='' dry='' split=false
 SEED=${SEED:-1}
 RIVALS=${RIVALS:-$HOME/.cache/saispace/rivals}
 DATASETS=${DATASETS:-$HOME/.cache/saispace/datasets}
@@ -40,6 +42,7 @@ while [ $# -gt 0 ]; do
   case $1 in
   --smoke | --full) mode=${1#--} ;;
   --dry-run) dry=1 ;;
+  --split) split=true ;;
   --report | --into | --only | --model | --repetitions | --jobs | --max-usd)
     [ $# -gt 1 ] || die "$1 needs a value"
     case $1 in
@@ -87,7 +90,7 @@ done
 cd "$root"
 missing=
 needed='git cargo jq'
-[ "$mode" = report ] || needed="$needed curl bwrap node npx bun claude engram"
+[ "$mode" = report ] || needed="$needed curl bwrap node npx bun claude engram taskset lscpu setsid"
 for program in $needed; do
   command -v "$program" >/dev/null || missing="$missing $program"
 done
@@ -192,7 +195,7 @@ elif [ -z "$dry" ]; then
   mkdir -p "$into/later" "$into/after-day"
   jq -n --arg at "$now" --arg commit "$commit" --arg mode "$mode" --arg model "$model" \
     --argjson seed "$SEED" --argjson repetitions "$repetitions" --argjson most "$most" \
-    --argjson jobs "$jobs" --arg only "$only" --arg questions "${questions:-all}" \
+    --argjson jobs "$jobs" --argjson split "$split" --arg only "$only" --arg questions "${questions:-all}" \
     --arg sai "$("${impact%/examples/*}/sai" --version)" --arg claude "$(claude --version)" \
     --arg engram "$(engram version)" \
     --arg mem "$(jq -r '.plugins | to_entries[] | select(.key | startswith("claude-mem@")) | .value[0].version' \
@@ -203,7 +206,7 @@ elif [ -z "$dry" ]; then
     --arg memory "$(sed -n 's/^MemTotal: *//p' /proc/meminfo)" \
     --arg sums "$(cd "$DATASETS" && sha256sum -- *.json *.jsonl)" \
     '{at: $at, commit: $commit, mode: $mode, model: $model, seed: $seed,
-      repetitions: $repetitions, max_usd: $most, jobs: $jobs, parts: ($only / ","),
+      repetitions: $repetitions, max_usd: $most, jobs: $jobs, split: $split, parts: ($only / ","),
       longmemeval_questions: $questions,
       versions: {sai: $sai, claude: $claude, engram: $engram, "claude-mem": $mem,
         bun: $bun, node: $node, bwrap: $bwrap, rustc: $rustc},
@@ -214,10 +217,11 @@ if [ -z "$dry" ]; then
   jq . "$into/meta.json" >&2
 fi
 
-# agent <results file> <arguments>: spends only what is left of --max-usd.
+# agent <results file> <sessions at once> <arguments>
+# Several may run together: each one spends its part of what is left at most.
 agent() {
-  file=$1
-  shift
+  file=$1 at_once=$2
+  shift 2
   if [ -n "$dry" ]; then
     printf '%s: ' "${file#"$into"/}"
     "$impact" --agent claude --model "$model" --seed "$SEED" --dry-run "$@"
@@ -225,35 +229,115 @@ agent() {
   fi
   here=0
   [ ! -s "$file" ] || here=$(jq -s 'map(.usd) | add' "$file")
+  [ "$(jq -n "$left > 0")" = true ] || return 3
   # impact counts what the file already holds as spent.
-  left=$(jq -n "$most - $(spent) + $here")
-  [ "$(jq -n "$left > $here")" = true ] || {
-    echo "The $most \$ are spent. Go on with --into $into and a higher --max-usd." >&2
-    report
-    exit 3
-  }
-  "$impact" --agent claude --model "$model" --seed "$SEED" --jobs "$jobs" \
-    --max-usd "$left" --out "$file" "$@" >/dev/null
+  $sessions_on "$impact" --agent claude --model "$model" --seed "$SEED" --jobs "$at_once" \
+    --max-usd "$(jq -n "$here + $left")" --out "$file" "$@" >/dev/null
 }
+
+# share <parts>: how much of --max-usd is left for each.
+share() {
+  [ -n "$dry" ] || left=$(jq -n "($most - $(spent)) / $1")
+}
+
+stop_searches() {
+  [ -n "$searching" ] || return 0
+  group=$searching
+  searching=''
+  kill -TERM -- -"$group" 2>/dev/null || true
+  for _ in $(seq 20); do
+    kill -0 -- -"$group" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  kill -KILL -- -"$group" 2>/dev/null || true
+}
+
+ended() {
+  [ "$1" -ne 0 ] || return 0
+  stop_searches
+  [ "$1" -ne 3 ] || echo "The $most \$ are spent." >&2
+  echo "Go on with --into $into" >&2
+  report
+  exit "$1"
+}
+
+searches() {
+  # shellcheck disable=SC2086 # an option and its value, or nothing
+  $searches_on "$search" --dataset locomo --input "$DATASETS/locomo10.json" \
+    ${conversations:+--limit $conversations} \
+    --arm saispace --arm engram --arm "claude-mem=$RIVALS/claude-mem-warm" \
+    --out "$into/retrieval.jsonl" >/dev/null
+  # shellcheck disable=SC2086
+  $searches_on "$search" --dataset longmemeval-s --input "$DATASETS/longmemeval_s.json" \
+    ${questions:+--limit $questions --seed $SEED} \
+    --arm saispace --arm engram --arm "claude-mem=$RIVALS/claude-mem-warm" \
+    --out "$into/retrieval.jsonl" >/dev/null
+}
+
+start_searches() {
+  # Own session so stop_searches can end taskset, external_rivals and children together.
+  # shellcheck disable=SC2016 # expanded by the inner sh
+  setsid sh -c '
+    set -eu
+    on=$1 search=$2 datasets=$3 out=$4 mem=$5 seed=$6 locomo_limit=$7 lme_limit=$8
+    # shellcheck disable=SC2086
+    $on "$search" --dataset locomo --input "$datasets/locomo10.json" \
+      ${locomo_limit:+--limit $locomo_limit} \
+      --arm saispace --arm engram --arm "claude-mem=$mem" \
+      --out "$out" >/dev/null
+    # shellcheck disable=SC2086
+    $on "$search" --dataset longmemeval-s --input "$datasets/longmemeval_s.json" \
+      ${lme_limit:+--limit $lme_limit --seed $seed} \
+      --arm saispace --arm engram --arm "claude-mem=$mem" \
+      --out "$out" >/dev/null
+  ' _ "$searches_on" "$search" "$DATASETS" "$into/retrieval.jsonl" \
+    "$RIVALS/claude-mem-warm" "$SEED" "$conversations" "$questions" \
+    2>"$into/retrieval.log" &
+  searching=$!
+  trap stop_searches EXIT
+  trap 'stop_searches; exit 130' INT
+  trap 'stop_searches; exit 143' TERM
+}
+
+# Both threads of a core on the same side, or one half would slow the other.
+half() {
+  lscpu -p=cpu,core | grep -v '^#' |
+    awk -F, -v half="$1" '{ if (!($2 in seen)) seen[$2] = n++; if (seen[$2] % 2 == half) print $1 }' |
+    paste -sd, -
+}
+sessions_on='' searches_on='' searching=''
+if [ "$split" = true ] && [ -z "$dry" ]; then
+  sessions_on="taskset -c $(half 0)" searches_on="taskset -c $(half 1)"
+  if wants retrieval; then
+    echo "Finding what was said, meanwhile." >&2
+    start_searches
+  fi
+fi
 
 engram_home=$RIVALS/engram claude_mem_home=$RIVALS/claude-mem
 
 if wants tax; then
   echo "What each memory costs by itself." >&2
-  agent "$into/token-tax.jsonl" --token-tax --repetitions "$repetitions" --turns "$turns" \
+  share 1
+  agent "$into/token-tax.jsonl" "$jobs" --token-tax --repetitions "$repetitions" --turns "$turns" \
     --arm none --arm claude-auto-memory --arm saispace --arm saispace+auto-memory \
-    --arm "engram=$engram_home" --arm "engram-core=$engram_home" --arm "claude-mem=$claude_mem_home"
+    --arm "engram=$engram_home" --arm "engram-core=$engram_home" --arm "claude-mem=$claude_mem_home" ||
+    ended $?
 fi
 
-# One repetition of every memory before the second of any: a slow or bad hour
-# hits all of them alike.
+# All the memories at once, and one repetition of each before the second of any:
+# a slow or bad hour hits all of them alike.
+each=$((jobs / 6))
+[ "$each" -gt 0 ] || each=1
 for horizon in later after-day; do
   wants "$horizon" || continue
   repetition=1
   [ -z "$dry" ] || repetition=$repetitions
   while [ "$repetition" -le "$repetitions" ]; do
+    echo "A lesson, $horizon: repetition $repetition of $repetitions." >&2
+    share 6
+    running=
     for name in $arms; do
-      echo "A lesson, $horizon: $name, repetition $repetition of $repetitions." >&2
       case $name in
       claude-auto-memory) set -- --own-memory --without-only ;;
       saispace) set -- --own-memory --with-only ;;
@@ -262,9 +346,15 @@ for horizon in later after-day; do
       *) set -- --rival "$name=$engram_home" --without-only ;;
       esac
       # shellcheck disable=SC2086 # an option and its value, or nothing
-      agent "$into/$horizon/$name.jsonl" --reported --crowded "--$horizon" $tasks \
-        --repetitions "$repetition" "$@"
+      agent "$into/$horizon/$name.jsonl" "$each" --reported --crowded "--$horizon" $tasks \
+        --repetitions "$repetition" "$@" &
+      if [ -n "$dry" ]; then wait $!; else running="$running $!"; fi
     done
+    failed=0
+    for one in $running; do
+      wait "$one" || failed=$?
+    done
+    ended "$failed"
     repetition=$((repetition + 1))
   done
 done
@@ -272,22 +362,19 @@ done
 if wants traps; then
   echo "Repairs that turn CI green and keep the bug." >&2
   # shellcheck disable=SC2086 # an option and its value, or nothing
-  agent "$into/traps.jsonl" --traps "$DATASETS/traps.jsonl" ${traps:+--limit $traps} \
+  share 1
+  agent "$into/traps.jsonl" "$jobs" --traps "$DATASETS/traps.jsonl" ${traps:+--limit $traps} \
     --repetitions "$repetitions" --arm none --arm saispace \
-    --arm "engram=$engram_home" --arm "claude-mem=$claude_mem_home"
+    --arm "engram=$engram_home" --arm "claude-mem=$claude_mem_home" || ended $?
 fi
 
-if wants retrieval && [ -z "$dry" ]; then
+if [ -n "$searching" ]; then
+  echo "Waiting for the searches." >&2
+  wait "$searching" || ended $?
+  searching=''
+elif wants retrieval && [ -z "$dry" ]; then
   echo "Finding what was said." >&2
-  # shellcheck disable=SC2086 # an option and its value, or nothing
-  "$search" --dataset locomo --input "$DATASETS/locomo10.json" ${conversations:+--limit $conversations} \
-    --arm saispace --arm engram --arm "claude-mem=$RIVALS/claude-mem-warm" \
-    --out "$into/retrieval.jsonl" >/dev/null
-  # shellcheck disable=SC2086
-  "$search" --dataset longmemeval-s --input "$DATASETS/longmemeval_s.json" \
-    ${questions:+--limit $questions --seed $SEED} \
-    --arm saispace --arm engram --arm "claude-mem=$RIVALS/claude-mem-warm" \
-    --out "$into/retrieval.jsonl" >/dev/null
+  searches
 fi
 
 [ -n "$dry" ] || report

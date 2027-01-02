@@ -256,7 +256,42 @@ What to know before reading its figures:
   the server and all under it in claude-mem.
 - **LongMemEval is slow for claude-mem:** about a minute of processor per question, to index
   the haystack. `QUESTIONS=100` draws a sample with `SEED`; more haystacks at once do not help.
+- **`--split`** searches on half of the processors while the sessions use the other half.
+  All the tools search under the same limit, and `meta.json` says it.
 - `--limit` alone takes the first questions, and the file is sorted by kind of question.
+
+### Measured: head-to-head retrieval (2026-12-25)
+
+From the same run (`3517fa3`, `sai 0.8.1 (3517fa3f)`, `engram 3.9.0`,
+`claude-mem 17.20.1`, seed 1, `--split` across half the CPU cores). Every
+question started each tool empty, saved the same memories through its own API,
+and queried word for word. All three arms had 0 errors and 0 word-only
+fallbacks (every `claude-mem` query ran with its semantic model warmed).
+
+**LoCoMo** (10 conversations, 1,536 questions with evidence; 446 adversarial
+questions reported separately below):
+
+| Tool | any-hit@5 | any-hit@10 | recall-all@5 | Search p50 | Search p95 | Save, each | Index, p50 | Database, p50 | Peak memory |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| saispace | 0.595 | 0.670 | 0.477 | 14.4 ms | 21.0 ms | 15.5 ms | 0.0 s | 1.4 MiB | 15 MiB |
+| claude-mem | 0.575 | 0.660 | 0.462 | 31.9 ms | 47.9 ms | 8.0 ms | 17.5 s | 2.5 MiB | 782 MiB |
+| engram | 0.510 | 0.591 | 0.419 | 15.8 ms | 22.3 ms | 15.5 ms | 0.0 s | 1.4 MiB | 21 MiB |
+
+On the 446 adversarial questions, `any-hit@5` was 0.621 for saispace, 0.558 for
+engram and 0.513 for claude-mem.
+
+**LongMemEval-S** (random sample of 50 questions drawn with seed 1, not all
+500):
+
+| Tool | any-hit@5 | any-hit@10 | recall-all@5 | Search p50 | Search p95 | Save, each | Index, p50 | Database, p50 | Peak memory |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| claude-mem | 1.000 | 1.000 | 0.840 | 159.0 ms | 271.7 ms | 35.0 ms | 93.7 s | 2.3 MiB | 999 MiB |
+| saispace | 1.000 | 1.000 | 0.820 | 13.6 ms | 21.9 ms | 18.1 ms | 0.0 s | 2.4 MiB | 16 MiB |
+| engram | 1.000 | 1.000 | 0.780 | 39.3 ms | 65.8 ms | 55.9 ms | 0.0 s | 2.3 MiB | 27 MiB |
+
+On LongMemEval-S, 50 questions is a small sample, so read the 0.02–0.06 gap in
+`recall-all@5` as indicative only. Background LLM usage was 0 for all three
+tools because the memories were pre-seeded.
 
 ## Measured: LongMemEval-S
 
