@@ -65,6 +65,35 @@ user says word for word, and shows the last ten messages.
 claude-mem wrote down what had been done rather than the rule. It is made to pick
 up the work where it was left, which this does not measure.
 
+On 2026-12-25 we ran the full reproducible suite (`reproduce_rivals.sh`) with
+Engram's six-tool `engram-core` profile added, a longer working-day horizon (five
+sessions, fourteen messages), fixed token-tax probes, head-to-head search on
+LoCoMo and a 50-question LongMemEval-S sample, and the 48 green-CI traps of
+arXiv:2612.02421 ([results](impact.md#full-rival-suite-2026-12-25),
+[search](bench.md#measured-head-to-head-retrieval-2026-12-25)):
+
+- **Fixed overhead (58 notes, 10-turn session):** saispace +2,281 opening tokens
+  (`$0.0104`), `engram-core` +3,792 (`$0.0104`), Claude's own memory +4,810
+  (`$0.0120`), saispace + own memory +7,092 (`$0.0132`), claude-mem +10,813
+  (`$0.0344`, `$0.0214` in background), Engram default +12,474 (`$0.0136`).
+- **Three sessions later (60 runs each):** `engram-core` repeated 0 %
+  (`$0.0144`), saispace 5 % (`$0.0156`), Engram default 5 % (`$0.0191`).
+- **After a working day (14 messages):** saispace repeated 3 % (`$0.0276`),
+  Engram default 60 % (`$0.0325`), `engram-core` 62 % (`$0.0259`). Two caveats
+  on Engram's drop: 14 messages pushes unsaved corrections past its 10-message
+  window, and the compressed day never hits its 15-minute save reminder.
+- **Head-to-head search (LoCoMo `any-hit@5`, 1,536 questions):** saispace 0.595
+  (14.4 ms, 15 MiB), claude-mem 0.575 (31.9 ms, 782 MiB, 17.5 s indexing),
+  Engram 0.510 (15.8 ms, 21 MiB). On the 50-question LongMemEval-S sample all
+  three hit 1.000 `any-hit@5`; `recall-all@5` was 0.840 claude-mem, 0.820
+  saispace, 0.780 Engram.
+- **Green-CI traps (48 cases, 3 reps):** saispace's verify gate stopped 144 of
+  144 sessions (119 already right), leaving 25 escaped bugs vs 26 without memory
+  and 23 with Engram, for 30 % more money.
+- **`claude-mem` agent runs from 2026-12-25 are excluded:** its observer aborted
+  when the weekly Claude quota crossed 93 %. Its search and token-tax figures
+  are valid.
+
 We have not run agentmemory. Published retrieval scores use different questions,
 budgets and definitions of a hit, so putting them in one table would mislead.
 
