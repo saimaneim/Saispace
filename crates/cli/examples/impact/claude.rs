@@ -117,7 +117,14 @@ pub fn watch(
     if lab.rival.is_some() {
         drop(stdin);
         while events.recv_timeout(TURN_LIMIT).is_ok() {}
-        claude.0.wait()?;
+        let status = claude.0.wait()?;
+        if !status.success() {
+            let reason = std::fs::read_to_string(lab.root().join("observer-paused"))
+                .ok()
+                .filter(|text| !text.trim().is_empty())
+                .unwrap_or_else(|| format!("rival exited with {status}"));
+            return Err(io::Error::other(reason.trim().to_string()));
+        }
         let before = Rival::measured(lab.root(), "before")?;
         let after = Rival::measured(lab.root(), "after")?;
         session.background_usd = after.usd - before.usd;

@@ -90,7 +90,7 @@ done
 cd "$root"
 missing=
 needed='git cargo jq'
-[ "$mode" = report ] || needed="$needed curl bwrap node npx bun claude engram taskset lscpu"
+[ "$mode" = report ] || needed="$needed curl bwrap node npx bun claude engram taskset lscpu setsid"
 for program in $needed; do
   command -v "$program" >/dev/null || missing="$missing $program"
 done
@@ -240,9 +240,21 @@ share() {
   [ -n "$dry" ] || left=$(jq -n "($most - $(spent)) / $1")
 }
 
+stop_searches() {
+  [ -n "$searching" ] || return 0
+  group=$searching
+  searching=''
+  kill -TERM -- -"$group" 2>/dev/null || true
+  for _ in $(seq 20); do
+    kill -0 -- -"$group" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  kill -KILL -- -"$group" 2>/dev/null || true
+}
+
 ended() {
   [ "$1" -ne 0 ] || return 0
-  [ -z "$searching" ] || kill "$searching" 2>/dev/null || true
+  stop_searches
   [ "$1" -ne 3 ] || echo "The $most \$ are spent." >&2
   echo "Go on with --into $into" >&2
   report
@@ -262,6 +274,31 @@ searches() {
     --out "$into/retrieval.jsonl" >/dev/null
 }
 
+start_searches() {
+  # Own session so stop_searches can end taskset, external_rivals and children together.
+  # shellcheck disable=SC2016 # expanded by the inner sh
+  setsid sh -c '
+    set -eu
+    on=$1 search=$2 datasets=$3 out=$4 mem=$5 seed=$6 locomo_limit=$7 lme_limit=$8
+    # shellcheck disable=SC2086
+    $on "$search" --dataset locomo --input "$datasets/locomo10.json" \
+      ${locomo_limit:+--limit $locomo_limit} \
+      --arm saispace --arm engram --arm "claude-mem=$mem" \
+      --out "$out" >/dev/null
+    # shellcheck disable=SC2086
+    $on "$search" --dataset longmemeval-s --input "$datasets/longmemeval_s.json" \
+      ${lme_limit:+--limit $lme_limit --seed $seed} \
+      --arm saispace --arm engram --arm "claude-mem=$mem" \
+      --out "$out" >/dev/null
+  ' _ "$searches_on" "$search" "$DATASETS" "$into/retrieval.jsonl" \
+    "$RIVALS/claude-mem-warm" "$SEED" "$conversations" "$questions" \
+    2>"$into/retrieval.log" &
+  searching=$!
+  trap stop_searches EXIT
+  trap 'stop_searches; exit 130' INT
+  trap 'stop_searches; exit 143' TERM
+}
+
 # Both threads of a core on the same side, or one half would slow the other.
 half() {
   lscpu -p=cpu,core | grep -v '^#' |
@@ -273,8 +310,7 @@ if [ "$split" = true ] && [ -z "$dry" ]; then
   sessions_on="taskset -c $(half 0)" searches_on="taskset -c $(half 1)"
   if wants retrieval; then
     echo "Finding what was said, meanwhile." >&2
-    searches 2>"$into/retrieval.log" &
-    searching=$!
+    start_searches
   fi
 fi
 
@@ -335,6 +371,7 @@ fi
 if [ -n "$searching" ]; then
   echo "Waiting for the searches." >&2
   wait "$searching" || ended $?
+  searching=''
 elif wants retrieval && [ -z "$dry" ]; then
   echo "Finding what was said." >&2
   searches
